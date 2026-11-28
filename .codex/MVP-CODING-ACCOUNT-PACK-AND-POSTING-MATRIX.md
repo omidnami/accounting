@@ -1,10 +1,11 @@
 # Coding، Account Pack و ماتریس ثبت MVP پایهٔ حسابداری
 
-تسک: `P0-02`
+تسک: `P0-02` (با اصلاحات ممیزی در `P0-03`)
 تاریخ: ۲۰۲۶-۱۱-۲۸
 وضعیت: طراحی نهایی؛ اجرایی‌نشده
 وابستگی: `P0-01`
-خروجی بعدی: `P0-03` — مدل فیزیکی Dimension و Party Role
+خروجی بعدی: `P0-04` — قرارداد Module، Permission و Menu
+مرجع Dimension و Party Role: `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md`
 
 این سند مرجع Coding، نمودار حساب پایه، mapping منطقی و ثبت تمام عملیات مالی MVP است. این سند مجوز تغییر کد یا اجرای migration نیست؛ قرارداد طراحی برای فاز ۱ و مهاجرت `P0-05` است.
 
@@ -13,7 +14,7 @@
 ## ۱. دامنه و تصمیم‌های نهایی
 
 1. Coding فعلی چهاررقمی و ساختار دو سطحی `Group/Subsidiary` حفظ می‌شود؛ هیچ حساب تاریخی renumber نمی‌شود.
-2. Account Pack پایه `BASE_IR@1.0.0` شامل ۳۹ حساب و ۳۵ کلید mapping است.
+2. Account Pack پایه `BASE_IR@1.0.0` شامل ۴۱ حساب و ۳۷ کلید mapping است.
 3. Serviceها هرگز کد عددی حساب را hard-code نمی‌کنند؛ resolver فقط از mapping فعال همان Store استفاده می‌کند.
 4. GL همیشه در ارز پایه و متوازن ثبت می‌شود؛ مبلغ اصلی، نرخ و مبلغ پایه snapshot می‌شوند.
 5. Party، Cost Center، Profit Center، Project، Treasury Account و Warehouse از موتور Dimension استفاده می‌کنند؛ Store/Branch/Fiscal Year/Period ساختار native باقی می‌مانند.
@@ -103,7 +104,7 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 
 ### ۴.۱ حساب‌های هدف
 
-`BASE_IR@1.0.0` مجموعاً ۳۹ حساب دارد: ۵ Group و ۳۴ Subsidiary. حساب‌های `جدید` به‌صورت additive ایجاد می‌شوند و کد موجود تغییر نمی‌کند.
+`BASE_IR@1.0.0` مجموعاً ۴۱ حساب دارد: ۵ Group و ۳۶ Subsidiary. حساب‌های `جدید` به‌صورت additive ایجاد می‌شوند و کد موجود تغییر نمی‌کند.
 
 | Code | نام | نوع | Level | مانده | Party | سیاست |
 |---|---|---|---|---|---|---|
@@ -135,6 +136,7 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 | `4104` | درآمد تعدیل موجودی | revenue | Subsidiary | credit | — | postable |
 | `4201` جدید | سایر درآمدها | revenue | Subsidiary | credit | — | postable |
 | `4202` جدید | درآمد بهره | revenue | Subsidiary | credit | — | postable |
+| `4203` جدید | سود تسعیر تسویه | revenue | Subsidiary | credit | — | postable |
 | `5000` | هزینه‌ها | expense | Group | debit | — | non-postable |
 | `5101` | بهای تمام‌شده کالای فروش‌رفته | expense | Subsidiary | debit | — | postable |
 | `5102` | هزینه اجاره | expense | Subsidiary | debit | — | postable |
@@ -146,13 +148,15 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 | `5108` | هزینه خدمات و کالای غیرانباری | expense | Subsidiary | debit | — | postable |
 | `5201` جدید | هزینه‌های بانکی و مالی | expense | Subsidiary | debit | — | postable |
 | `5202` جدید | اختلاف گرد کردن ارز | expense | Subsidiary | debit | — | postable |
+| `5203` جدید | زیان تسعیر تسویه | expense | Subsidiary | debit | — | postable |
 
 نکات:
 
 - `1105` برای prepaid عمومی می‌ماند و با `1108` پیش‌پرداخت تأمین‌کننده اشتباه نمی‌شود.
 - وجود `1201` یا `5103` ماژول دارایی ثابت یا حقوق و دستمزد را فعال نمی‌کند؛ این حساب‌ها برای Opening، mapping و گزارش پایه هستند.
 - `3103` فقط در Opening/Migration مجاز است و جایگزین انتخاب خودکار `retained_earnings` برای افتتاح نیست.
-- `5202` فقط گرد کردن تبدیل ارز است؛ سود/زیان تسعیر بازار بازیابی‌شده خارج از MVP است.
+- `5202` فقط گرد کردن تبدیل ارز است؛ سود/زیان واقعی تسویه در `4203/5203` ثبت می‌شود.
+- سود/زیان تسعیر بازار بازیابی‌شده خارج از MVP است، اما اختلاف نرخ تحقق‌یافته هنگام دریافت/پرداخت، تخصیص و تهاتر جزو قرارداد MVP است.
 - `income_summary` در Pack پایه وجود ندارد؛ Closing مستقیم به `3102` منتقل می‌شود.
 - `purchase_discounts` حساب جدا ندارد؛ سیاست پایه، تخفیف خرید را خالص در بهای خرید می‌گنجاند.
 
@@ -160,13 +164,13 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 
 | Pack | مسئولیت | حساب‌های contributeشده |
 |---|---|---|
-| `core.accounting@1.0.0` | اسکلت، سرمایه، درآمد/هزینه عمومی و ارز | `1000`, `2000`, `3000`, `4000`, `5000`؛ `1105`, `1201`, `2104`؛ `3101..3103`, `3201`؛ `4201`, `4202`؛ `5102..5105`, `5202` |
+| `core.accounting@1.0.0` | اسکلت، سرمایه، درآمد/هزینه عمومی و ارز | `1000`, `2000`, `3000`, `4000`, `5000`؛ `1105`, `1201`, `2104`؛ `3101..3103`, `3201`؛ `4201..4203`؛ `5102..5105`, `5202`, `5203` |
 | `trade@1.0.0` | فروش/خرید/انبار و بازگشت | `1103`, `1104`, `2101`؛ `4101..4104`؛ `5101`, `5106..5108` |
 | `treasury@1.0.0` | نقد، بانک، چک، Advance و هزینه بانکی | `1101`, `1102`, `1107`, `1108`, `2103`, `2105`, `5201` |
 | `tax.vat@1.0.0` | VAT خرید و فروش | `1106`, `2102` |
 | `opening@1.0.0` | سیاست و mapping افتتاح | حساب جدید ندارد؛ `opening_balance_equity` را به `3103` متصل می‌کند |
 
-مجموع Packهای حساب‌دار ۳۹ حساب است. Pack صنفی آینده فقط حساب/کلید namespace‌دار خود را اضافه می‌کند و نباید حساب یا mapping پایه را overwrite کند.
+مجموع Packهای حساب‌دار ۴۱ حساب است. Pack صنفی آینده فقط حساب/کلید namespace‌دار خود را اضافه می‌کند و نباید حساب یا mapping پایه را overwrite کند.
 
 ### ۴.۳ قرارداد فیزیکی Account Pack
 
@@ -210,7 +214,7 @@ account_mappings
 
 ## ۵. mapping keys پایه
 
-هر ۳۴ حساب Subsidiary یک mapping دارد؛ `card` یک alias سازگاری برای `bank` است و در مجموع ۳۵ کلید ایجاد می‌کند.
+هر ۳۶ حساب Subsidiary یک mapping دارد؛ `card` یک alias سازگاری برای `bank` است و در مجموع ۳۷ کلید ایجاد می‌کند.
 
 | دامنه | mapping_key | حساب پیش‌فرض | ملاحظه |
 |---|---|---:|---|
@@ -243,12 +247,14 @@ account_mappings
 | General | `accrued_expenses` | `2104` | Opening/commitment |
 | General | `other_income` | `4201` | سایر درآمد |
 | General | `interest_income` | `4202` | بهره/درآمد بانکی |
+| Currency | `realized_fx_gain` | `4203` | سود واقعی تسویه/تخصیص/تهاتر |
 | General | `misc_expense` | `5105` | fallback هزینه عمومی، نه suspense |
 | General | `rent_expense` | `5102` | هزینه اجاره |
 | General | `payroll_expense` | `5103` | expense پایه؛ ماژول حقوق فعال نمی‌شود |
 | General | `utilities_expense` | `5104` | آب/برق/گاز |
 | Treasury | `bank_fees_expense` | `5201` | کارمزد و هزینه بانکی |
 | Currency | `currency_rounding_difference` | `5202` | فقط گرد کردن تبدیل ارز |
+| Currency | `realized_fx_loss` | `5203` | زیان واقعی تسویه/تخصیص/تهاتر |
 
 قواعد resolver:
 
@@ -264,14 +270,42 @@ account_mappings
 
 ### ۶.۱ ارز
 
+#### ثبات ارز پایه و دقت
+
 - هر Store یک `base_currency_id` دارد؛ برای دادهٔ فعلی `IRR` با نرخ ۱ backfill می‌شود.
+- تغییر ارز پایه قبل از اولین Posted JE یا Opening، فقط با Audit و بررسی نرخ ۱ مجاز است.
+- پس از اولین Posted JE، ارز پایه قفل می‌شود؛ تغییر آن در MVP مجاز نیست و نیازمند مهاجرت رسمی یا Store/database جدید است، چون GL تاریخی به ارز پایهٔ قبلی ثبت شده است.
+- مبلغ اصلی: `decimal(24,4)`؛ مبلغ پایه و `debit/credit`: `decimal(24,2)`؛ نرخ: `decimal(28,8)`؛ MVP فقط precision بین ۰ تا ۴ را پشتیبانی می‌کند.
+- گرد کردن مبلغ اصلی به `currencies.precision` و مبلغ پایه به دو رقم اعشار، با نصف‌به‌بالا انجام می‌شود؛ float در محاسبات مالی استفاده نمی‌شود.
 - نرخ به شکل `base_per_quote` تعریف می‌شود: `base_amount = original_amount × exchange_rate_snapshot`.
 - اسناد تجاری و Treasury: `currency_id`, `exchange_rate_snapshot`, `original_amount`, `base_amount`.
 - JE Line: `currency_id`, `exchange_rate_snapshot`, `original_debit`, `original_credit`؛ `debit/credit` موجود مبلغ ارز پایه است.
 - تراز فقط بر اساس `debit/credit` پایه کنترل می‌شود؛ جمع مبلغ‌های اصلی چندارزی لزوماً متوازن نیست.
-- نرخ در تاریخ سند انتخاب و با `source` snapshot می‌شود؛ نرخ امروز برای سند تاریخی استفاده نمی‌شود.
-- اختلاف گرد کردن هر سند در یک خط مجزا به `currency_rounding_difference` ثبت می‌شود و `non_cash` است.
-- Netting در MVP فقط برای همان Party و همان ارز اصلی مجاز است؛ تهاتر چندارزی و revaluation خارج از MVP است.
+- نرخ در تاریخ سند انتخاب و با `rate_source_snapshot`, `rate_effective_at_snapshot` و `currency_rate_id nullable` ثبت می‌شود؛ نرخ امروز برای سند تاریخی استفاده نمی‌شود.
+- TreasuryAccount در MVP یک `currency_id` دارد و Receipt/Payment باید هم‌ارز آن باشد؛ Check و ReturnRefund نیز ارز و نرخ snapshot دارند.
+- Invoice fields موجود به‌عنوان base حفظ می‌شوند و fields اصلی مانند `original_total/original_tax_total` و line equivalents اضافه می‌شوند.
+- `IRT` در backfill خودکار با `IRR` یکی فرض نمی‌شود و نیازمند تأیید صریح است.
+- اختلاف ناشی صرفاً از گرد کردن در یک خط مجزا به `currency_rounding_difference` ثبت می‌شود و `non_cash` است.
+
+#### تسویه ارزی واقعی
+
+هر مانده پولی ارزی یک `settlement lot` با مبلغ اصلی، نرخ تاریخی و carrying amount پایه دارد. invoice، Receipt/Payment، Advance و Check مبدأ/مقصد، lot خود را نگه می‌دارند.
+
+قواعد:
+
+1. هنگام recognition، AR/AP/Advance/Check با نرخ تاریخ سند ثبت می‌شود.
+2. هنگام تسویه، وجه واقعی با نرخ تاریخ تسویه ثبت می‌شود و مانده مرجع با carrying amount تاریخی بسته می‌شود.
+3. اختلاف نرخ واقعی به `realized_fx_gain` یا `realized_fx_loss` می‌رود؛ هرگز به `currency_rounding_difference` منتقل نمی‌شود.
+4. تسویه جزئی، carrying amount را متناسب با اصل مبلغ تسویه‌شده کاهش می‌دهد.
+5. خط FX در Cash Flow `non_cash` است؛ وجه نقدی/بانکی واقعی دستهٔ همان عملیات را دارد.
+6. On-account، Advance Application، Netting و Check Settlement نیز در صورت اختلاف carrying amount، FX واقعی می‌سازند.
+7. Netting و Advance Setoff در MVP فقط با ارز اصلی یکسان مجازند؛ تهاتر چندارزی و revaluation مانده‌ها خارج از MVP است.
+
+مثال:
+
+- فاکتور ۱۰۰ دلاری با نرخ ۸۰٬۰۰۰: AR = ۸٬۰۰۰٬۰۰۰.
+- دریافت ۱۰۰ دلاری با نرخ ۹۰٬۰۰۰: Dr Bank ۹٬۰۰۰٬۰۰۰ / Cr AR ۸٬۰۰۰٬۰۰۰ / Cr realized_fx_gain ۱٬۰۰۰٬۰۰۰.
+- اگر نرخ ۷۰٬۰۰۰ باشد: Dr Bank ۷٬۰۰۰٬۰۰۰ + Dr realized_fx_loss ۱٬۰۰۰٬۰۰۰ / Cr AR ۸٬۰۰۰٬۰۰۰.
 
 ### ۶.۲ Dimension
 
@@ -343,12 +377,16 @@ invoice.return.post
 manual.post
 receipt.post
 payment.post
+on_account_application.post
+on_account_application.reverse
 advance_receipt.post
 advance_receipt.reverse
 advance_payment.post
 advance_payment.reverse
 advance_application.post
+advance_application.reverse
 netting.post
+netting.reverse
 transfer.post
 expense.post
 other_income.post
@@ -435,7 +473,13 @@ Dimensionهای اجباری:
 | انتقال زیان سال | `retained_earnings` = `abs(P)` | — | `P < 0` | در همان Closing JE |
 | برگشت Closing | همهٔ بستانکارهای Closing | همهٔ بدهکارهای Closing | JE معکوس متصل | `reversal` / `closing.reverse` |
 
-Opening جدید فقط اولین روز نخستین سال مالی و قبل از Posted Activity مجاز است. Manual Opening و Inventory Opening دیگر credit جداگانه Retained Earnings نمی‌سازند.
+Opening جدید در سه scope مجاز است:
+
+1. `fiscal_year`: اولین روز نخستین سال مالی Store و قبل از هر Posted Activity.
+2. `branch_inception`: `branch.activated_on` و قبل از اولین Posted Activity همان شعبه؛ حتی اگر Store فعالیت تاریخی دارد. مانده‌ها باید شواهد و تأیید مستقل داشته باشند.
+3. `warehouse_inception`: `warehouse.activated_on` و قبل از اولین Movement همان انبار؛ فقط خطوط Inventory و با نقل‌قول از انبار مبدأ یا شمارش افتتاحیهٔ تأییدشده.
+
+شعبه و انبار جدید تا ثبت Opening یا اعلام صریح `zero_opening/empty` فعال نمی‌شوند؛ zero opening هیچ JE صفر ندارد. اگر موجودی از انبار دیگری منتقل می‌شود، از Inventory Transfer استفاده می‌شود، نه Opening. سال مالی بعدی با Closing و سند افتتاح خودکار Balance Sheet شروع می‌شود و Opening دستی ندارد. Manual Opening و Inventory Opening جدید credit جداگانه Retained Earnings نمی‌سازند.
 
 ---
 
@@ -462,19 +506,27 @@ Opening جدید فقط اولین روز نخستین سال مالی و قبل
 
 | رویداد | بدهکار | بستانکار | Treasury leg | event |
 |---|---|---|---|---|
-| Advance Application مشتری به فاکتور فروش | `customer_advances` | `accounts_receivable` | ندارد / `non_cash` | `advance_application.post` |
-| Advance Application تأمین‌کننده به فاکتور خرید | `accounts_payable` | `supplier_advances` | ندارد / `non_cash` | `advance_application.post` |
-| تهاتر پیش‌دریافت مشتری با بدهی خرید | `accounts_payable` | `customer_advances` | ندارد / `non_cash` | `netting.post` |
-| تهاتر پیش‌پرداخت تأمین‌کننده با مطالبه فروش | `supplier_advances` | `accounts_receivable` | ندارد / `non_cash` | `netting.post` |
-| تهاتر AR/AP همان Party | `accounts_payable` | `accounts_receivable` | ندارد / `non_cash` | `netting.post` |
+| Advance Application مشتری به فاکتور فروش | `customer_advances` به carrying amount مبدأ | `accounts_receivable` به carrying amount مقصد | ندارد / `non_cash` | `advance_application.post` |
+| Advance Application تأمین‌کننده به فاکتور خرید | `accounts_payable` به carrying amount مقصد | `supplier_advances` به carrying amount مبدأ | ندارد / `non_cash` | `advance_application.post` |
+| On-account Application دریافت مشتری به فاکتور | `accounts_receivable` به carrying amount سند on-account | `accounts_receivable` به carrying amount فاکتور | ندارد / `non_cash` | `on_account_application.post` |
+| On-account Application پرداخت تأمین‌کننده به فاکتور | `accounts_payable` به carrying amount فاکتور | `accounts_payable` به carrying amount سند on-account | ندارد / `non_cash` | `on_account_application.post` |
+| تهاتر AR/AP همان Party | `accounts_payable` به carrying amount فاکتور خرید | `accounts_receivable` به carrying amount فاکتور فروش | ندارد / `non_cash` | `netting.post` |
+| تهاتر پیش‌دریافت مشتری با پیش‌پرداخت تأمین‌کننده همان Party | `customer_advances` به carrying amount پیش‌دریافت | `supplier_advances` به carrying amount پیش‌پرداخت | ندارد / `non_cash` | `netting.post` |
+
+در هر ردیف بالا، اختلاف carrying amount مبدأ و مقصد به `realized_fx_gain/loss` می‌رود؛ اگر نرخها یکسان باشند، خط FX ساخته نمی‌شود.
 
 قواعد Allocation:
 
-- Direct Allocation گردش وجه یا JE دوم ندارد.
+- `allocation_kind` شامل `direct | on_account_application | advance_application | netting` است.
+- Direct Allocation هنگام Receipt/Payment انجام می‌شود، گردش وجه تکراری ندارد و مبنای تسویه، outstanding فاکتور است.
+- On-account Application بعدی، سند Receipt/Payment علی‌الحساب را به فاکتور متصل می‌کند؛ مستقل از Advance است و TreasuryAccount تغییر نمی‌کند.
+- On-account Receipt/Payment در AR/AP یک lot بدهکار/بستانکار ایجاد می‌کند؛ مبلغ قابل تخصیص آن فقط تا remaining amount همان سند است.
 - Advance Application فقط Advance ↔ AR/AP را منتقل می‌کند و TreasuryAccount را تغییر نمی‌دهد.
-- Netting دو سند فاکتور را به‌صورت دو Allocation متقابل نگه می‌دارد؛ مبلغ Event از Treasury Document خوانده می‌شود، نه جمع دو Allocation.
-- مجموع Allocationهای فعال از outstanding فاکتور و مجموع Advance Application از مانده Advance بیشتر نمی‌شود.
-- Netting فقط همان Store، Party و ارز اصلی در MVP مجاز است.
+- Netting فقط AR ↔ AP یا Customer Advance ↔ Supplier Advance را کاهش می‌دهد؛ دو Allocation متقابل دارد و مبلغ Event از Treasury Document خوانده می‌شود.
+- جفت‌های «AP ↔ Customer Advance» و «Supplier Advance ↔ AR» در MVP Netting نیستند؛ آنها انتقال مانده بین دو بدهی یا دو دارایی‌اند و فقط در صورت نیاز، با قرارداد جداگانه `balance_reclassification` بررسی می‌شوند.
+- مجموع Allocationهای فعال از remaining amount سند مبدأ، outstanding فاکتور مقصد و مانده قابل تخصیص Advance بیشتر نمی‌شود.
+- هر Application در همان Store، Party و ارز اصلی است؛ سقف‌ها با lock و در Transaction کنترل می‌شوند.
+- Allocation دارای `source_carrying_amount`, `target_carrying_amount`, `fx_gain_amount/fx_loss_amount` و snapshot نرخ مبدأ/مقصد است.
 
 ### ۱۰.۳ Transfer، Expense، Other Income و Capital
 
@@ -515,6 +567,19 @@ Transfer در MVP بین TreasuryAccountهای هم‌Branch است و فقط ی
 
 Check می‌تواند چند Treasury Document داشته باشد: Recognition، Settlement و Bounce. بنابراین رابطهٔ `CHECK ↔ TREASURY_DOCUMENT` یک‌به‌یک نیست و باید با `check_id` و `check_event` مدل شود.
 
+### ۱۰.۵ تسویه ارزی در Receipt/Payment و Check
+
+| رویداد | بدهکار | بستانکار | ملاحظه |
+|---|---|---|---|
+| Receipt ارزی با فاکتور | `T` به نرخ تسویه | AR به carrying amount فاکتور؛ `realized_fx_gain` در صورت سود | در صورت زیان، `realized_fx_loss` بدهکار می‌شود |
+| Payment ارزی با فاکتور | AP به carrying amount فاکتور؛ `realized_fx_loss` در صورت زیان | `T` به نرخ تسویه | در صورت سود، `realized_fx_gain` بستانکار می‌شود |
+| Recognition چک دریافتی ارزی | `checks_receivable` به نرخ recognition | AR به carrying amount فاکتور؛ خط FX در صورت نیاز | وجه به بانک منتقل نشده |
+| Settlement چک دریافتی ارزی | بانک به نرخ settlement | `checks_receivable` به carrying amount؛ خط FX در صورت نیاز | کارمزد بانک جداگانه |
+| Recognition چک پرداختنی ارزی | AP به carrying amount فاکتور؛ خط FX در صورت نیاز | `checks_payable` به نرخ recognition | بانک هنوز کاهش نکرده |
+| Settlement چک پرداختنی ارزی | `checks_payable` به carrying amount | بانک به نرخ settlement؛ خط FX در صورت نیاز | کارمزد بانک جداگانه |
+
+خط FX فقط اختلاف نرخ واقعی است. اختلاف ناشی از گرد کردن جداگانه به `currency_rounding_difference` می‌رود.
+
 ---
 
 ## ۱۱. Cash Flow Category
@@ -550,10 +615,12 @@ Check می‌تواند چند Treasury Document داشته باشد: Recognitio
 5. `journal_entries.event_type` و event-key جدید اضافه شود.
 6. `treasury_document_legs.journal_entry_line_id` اجباری برای leg Posted و یکتا باشد.
 7. `treasury_documents.check_id/check_event` اضافه و رابطهٔ Check به Treasury Document یک‌به‌چند شود.
-8. `treasury_allocations` فیلدهای `allocation_role`, `counter_allocation_id`, `source_advance_document_id`, `journal_entry_line_id`, `base_amount` و `compatibility_key` بگیرد.
+8. `treasury_allocations` فیلدهای `invoice_id nullable`, `source/counter_treasury_document_id`, `source/target_settlement_lot_id`, `allocation_kind`, `allocation_role`, `counter_allocation_id`, سه JE Line مربوط به مبدأ/مقصد/FX، carrying amount، نرخ‌های snapshot، `fx_gain_amount/fx_loss_amount` و `compatibility_key` بگیرد.
 9. `journal_entry_line_inventory_movements` به ERD انبار/GL اضافه شود.
 10. `journal_entry_lines` فیلدهای ارزی و snapshot mapping/version دریافت کند.
 11. Opening تاریخی می‌تواند چند Batch سازگاری داشته باشد؛ invariant «یک Opening فعال» برای Opening جدید است و GL تاریخی تجمیع/بازنویسی نمی‌شود.
+12. `open_items` و settlement lot/balance برای AR/AP، on-account و Advance اضافه شوند.
+13. Dimension Valueهای source-backed و `document_party_roles.party_id` طبق P0-03 مدل شوند.
 
 ---
 
@@ -606,8 +673,8 @@ Gate: تعداد و مبلغ Receipt/Payment/Allocation، outstanding فاکتو
 
 ### ۱۳.۵ مرحلهٔ ۴ — Expand Opening
 
-1. `opening_batches`, `opening_balance_lines`, `inventory_openings.opening_batch_id`.
-2. backfill هر Opening JE موجود به Batch سازگاری متصل به همان JE.
+1. `opening_batches` با `opening_scope`، `opening_balance_lines`، `inventory_openings.opening_batch_id`.
+2. backfill هر Opening JE موجود به Batch سازگاری با `opening_scope=legacy_compatibility` متصل به همان JE.
 3. خطوط Balancing، شامل Retained Earnings تاریخی Inventory Opening، حفظ می‌شوند.
 4. Openingهای جدید از مسیر یکپارچه استفاده می‌کنند.
 
@@ -617,11 +684,21 @@ Gate: تعداد/مبلغ Opening JE، مقدار و بهای Opening Inventory 
 
 ### ۱۳.۶ مرحلهٔ ۵ — Dual-write
 
-- Service جدید در همان Transaction مدل هدف و compatibility view قدیمی را می‌نویسد.
+منبع حقیقت:
+
+- پیش از high-water mark: مدل legacy برای دادهٔ تاریخی.
+- پس از high-water mark: مدل هدف برای همهٔ اسناد جدید؛ جدول legacy فقط projection سازگاری است و نباید مستقل نوشته شود.
+
+قواعد:
+
+- Service جدید در همان Database Transaction مدل هدف، projection legacy و Outbox را می‌نویسد.
 - فقط یک مسیر GL مجاز است؛ dual-write به معنی دو JE نیست.
+- idempotency key و source-event key در هر دو مسیر مشترک است؛ ثبت دوباره در compatibility path ممنوع است.
 - Mapping و Dimension Requirement در posting جدید اجباری‌اند.
-- گزارش‌های قدیمی و جدید روی یک baseline مقایسه می‌شوند.
+- reconciliation job تعداد، مبلغ، status، شماره سند و checksum مدل هدف/projection را مقایسه می‌کند.
+- هر مغایرت، Cutover همان Store را متوقف و هشدار می‌دهد؛ اصلاح خودکار با ساختن JE دوم مجاز نیست.
 - Feature flag مربوط به Cutover per-store است و با high-water mark زمان ثبت می‌شود.
+- rollback پیش از Switch از legacy خوانده می‌شود؛ پس از Switch فقط forward-fix کنترل‌شده مجاز است.
 
 ### ۱۳.۷ مرحلهٔ ۶ — Switch
 
@@ -664,15 +741,17 @@ Gate: تعداد/مبلغ Opening JE، مقدار و بهای Opening Inventory 
 | config default accounts | account_mappings | mapping per-store؛ تداخل متوقف |
 | Receipt/Payment | treasury_documents | شماره، تاریخ، مبلغ، Party، status و JE موجود حفظ |
 | Receipt/Payment Allocation | treasury_allocations | `direct`؛ بدون JE |
+| Invoice/Receipt/Payment/Advance ارزی | settlement lots | نرخ و carrying amount فقط از snapshot تاریخی؛ نرخ مفقود quarantine |
+| Receipt/Payment علی‌الحساب | on-account source lot | بدون تبدیل به Advance و بدون تغییر GL |
 | Check Settlement/Bounce JE | Treasury Documentهای Check | event type فقط با شاهد تاریخچه/Audit |
 | POS Tender نقدی/کارت/چک | Treasury Document | فقط Tender دارای اثر GL |
 | Return Refund | Treasury Document | متصل به JE refund |
-| GL Opening JE | opening_batch + lines | همان JE؛ خطوط Balancing حفظ |
-| Inventory Opening + JE | opening_batch سازگاری | JE و credit Retained Earnings تاریخی حفظ |
+| GL Opening JE | opening_batch + lines با `legacy_compatibility` | همان JE؛ خطوط Balancing حفظ |
+| Inventory Opening + JE | opening_batch سازگاری با `legacy_compatibility` | JE و credit Retained Earnings تاریخی حفظ |
 | JE Line Party | Dimension Party | dual-write؛ snapshot از سند در صورت وجود |
 | InventoryMovement | JE Line pivot | فقط Movement دارای شاهد GL؛ بقیه unlinked گزارش می‌شوند |
 | Invoice Item VAT snapshot | Invoice Tax Line | نرخ/مبلغ snapshot؛ Tax Code مبهم quarantine |
-| stores.currency | Currency پایه | فقط کد معتبر؛ غیرمعتبر متوقف |
+| stores.currency | Currency پایه | `IRR` با نرخ ۱؛ `IRT` و کدهای نامشخص بدون تأیید صریح quarantine |
 | واحد متنی محصول | Unit Registry | فقط نگاشت یکتا و بدون ابهام |
 
 ### ۱۴.۳ فرمان‌های طراحی‌شده
@@ -708,6 +787,11 @@ php artisan accounting:parity --store=... --baseline=...
 | PAR-13 | Idempotency | اجرای مجدد backfill و posting هیچ ردیف/JE تکراری ایجاد نمی‌کند |
 | PAR-14 | Request hash | کلید یکسان با payload متفاوت رد می‌شود |
 | PAR-15 | Cross-DB | SQLite و MariaDB/MySQL با نتیجه منطقی یکسان؛ فقط تفاوت‌های فنی مستند |
+| PAR-16 | Realized FX | source/target carrying amount و سود/زیان واقعی با GL تطبیق دارد؛ rounding جدا است |
+| PAR-17 | Allocation caps | available original/base مبدأ و outstanding مقصد هم‌زمان کنترل می‌شوند |
+| PAR-18 | Netting | فقط AR/AP یا Customer Advance/Supplier Advance پذیرفته می‌شود؛ reclassification رد می‌شود |
+| PAR-19 | Opening scope | شعبه/انبار دیررس با تاریخ activation و zero-opening صحیح افتتاح می‌شود |
+| PAR-20 | Dual-write | count + event identity + business uniqueness برابرند؛ double GL با اختلاف صفر هم تشخیص داده می‌شود |
 
 Gate انتشار: هیچ اختلاف مالی صفرنشده، هیچ ردیف quarantine بدون تأیید صریح و هیچ خطای تکرار/idempotency مجاز نیست.
 
@@ -716,12 +800,13 @@ Gate انتشار: هیچ اختلاف مالی صفرنشده، هیچ ردیف
 ## ۱۶. معیار پذیرش P0-02
 
 - [x] Coding چهاررقمی، بلوک‌ها، regex و قفل‌های immutable نهایی شد.
-- [x] Account Pack پایه با ۳۹ حساب و ۳۵ mapping key تعریف شد.
+- [x] Account Pack پایه با ۴۱ حساب و ۳۷ mapping key تعریف شد.
 - [x] mapping خزانه، سرمایه، مالیات، Opening، Expense و Currency مشخص شد.
 - [x] ماتریس Dr/Cr تمام عملیات فروش، خرید، مرجوعی، انبار، خزانه، Advance، Netting، Transfer، Capital، Opening و Closing نوشته شد.
 - [x] سیاست ارز، Dimension، Cash Flow و reversal کامل تعیین شد.
 - [x] اصلاحات فیزیکی ERD برای Pack، Netting، Check، GL leg و Movement مشخص شد.
 - [x] طرح Expand/Contract، backfill و parity test بدون تغییر کد/schema مستند شد.
+- [x] اصلاحات ممیزی realized FX، on-account، Netting، ارز پایه، Opening دیررس و Dual-write اعمال شد.
 - [x] Print Agent، طراح فاکتور و ماژول‌های صنفی/تخصصی همچنان خارج از دامنه‌اند.
 
 این تسک فقط طراحی است؛ هیچ migration، Seeder، Service یا رفتار runtime تغییر نکرده است.

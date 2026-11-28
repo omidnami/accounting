@@ -1,10 +1,11 @@
 # مدل دامنه و ERD هدف MVP پایهٔ حسابداری
 
-تسک: `P0-01` (با اصلاحات طراحی `P0-02`)
+تسک: `P0-01` (با اصلاحات طراحی `P0-02` و `P0-03`)
 تاریخ: ۲۰۲۶-۱۱-۲۸
-وضعیت: نهایی‌شده؛ اصلاح‌شده در P0-02
-خروجی بعدی: `P0-03` — مدل فیزیکی Dimension و Party Role
+وضعیت: نهایی‌شده؛ اصلاح‌شده در P0-02/P0-03
+خروجی بعدی: `P0-04` — قرارداد Module، Permission و Menu
 مرجع Coding و ماتریس ثبت: `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md`
+مرجع Dimension و Party Role: `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md`
 
 ## ۱. هدف این سند
 
@@ -103,16 +104,20 @@ erDiagram
     STORE ||--o{ PARTY : owns
     PARTY ||--o{ PARTY_ROLE_ASSIGNMENT : has
     PARTY_ROLE ||--o{ PARTY_ROLE_ASSIGNMENT : defines
+    PARTY_ROLE ||--o{ PARTY_ROLE_ENTITY_TYPE : allows
     PARTY ||--o| CUSTOMER : customer_profile
     PARTY ||--o| SUPPLIER : supplier_profile
-    MODULE ||--o{ PARTY_ROLE : may_contribute
+    MODULE ||..o{ PARTY_ROLE : may_contribute
     STORE ||--o{ DIMENSION_TYPE : defines
     DIMENSION_TYPE ||--o{ DIMENSION_VALUE : values
     DIMENSION_VALUE ||--o{ DIMENSION_VALUE : parent
-    PARTY ||--o| DIMENSION_VALUE : party_backed_value
+    PARTY ||--o{ DIMENSION_VALUE : party_backed_value
+    WAREHOUSE ||--o{ DIMENSION_VALUE : warehouse_backed_value
+    TREASURY_ACCOUNT ||--o{ DIMENSION_VALUE : treasury_backed_value
     ACCOUNT ||--o{ ACCOUNT_DIMENSION_REQUIREMENT : requires
     DIMENSION_TYPE ||--o{ ACCOUNT_DIMENSION_REQUIREMENT : type
     PARTY ||--o{ DOCUMENT_PARTY_ROLE : historical_roles
+    PARTY_ROLE ||--o{ DOCUMENT_PARTY_ROLE : role_snapshot
 ```
 
 ## ۴.۳ خزانه، تخصیص و تسویه
@@ -129,6 +134,10 @@ erDiagram
     ACCOUNT ||--o{ TREASURY_DOCUMENT_LEG : gl_account
     TREASURY_DOCUMENT ||--o{ TREASURY_ALLOCATION : allocates
     INVOICE ||--o{ TREASURY_ALLOCATION : settles
+    PARTY ||--o{ OPEN_ITEM : owns
+    INVOICE ||--o| OPEN_ITEM : opens
+    TREASURY_DOCUMENT ||--o{ SETTLEMENT_LOT : creates
+    SETTLEMENT_LOT ||--o{ TREASURY_ALLOCATION : consumed_by
     JOURNAL_ENTRY ||--o| TREASURY_DOCUMENT : posts
     JOURNAL_ENTRY_LINE ||..o{ TREASURY_DOCUMENT_LEG : gl_link
     TREASURY_DOCUMENT ||--o{ TREASURY_DOCUMENT : reverses
@@ -226,9 +235,12 @@ erDiagram
 - GL همیشه در ارز پایه ثبت می‌شود.
 - نرخ به شکل `base_per_quote` است: `base_amount = original_amount × exchange_rate_snapshot`.
 - نرخ تسعیر در زمان سند snapshot می‌شود.
+- مبلغ اصلی `decimal(24,4)`، مبلغ پایه `decimal(24,2)` و نرخ `decimal(28,8)` است؛ گرد کردن half-up و بدون float انجام می‌شود.
 - اختلاف گرد کردن در خط مجزا `currency_rounding_difference` ثبت می‌شود.
+- اختلاف نرخ واقعی تسویه/تخصیص/تهاتر در `realized_fx_gain/loss` ثبت می‌شود و با گرد کردن خلط نمی‌شود.
+- تغییر ارز پایه پس از اولین Posted JE در MVP ممنوع است.
 - برای IRR نرخ پایه برابر ۱ است.
-- بازارش مجدد ارز و سود/زیان تسعیر پیشرفته خارج از MVP است.
+- بازارش مجدد ارز و revaluation مانده‌ها خارج از MVP است؛ تسویه معاملات ارزی داخل MVP است.
 
 ## ۵.۲ Account Pack و Coding
 
@@ -294,6 +306,8 @@ opening_balance_equity
 drawings
 other_income
 interest_income
+realized_fx_gain
+realized_fx_loss
 misc_expense
 rent_expense
 payroll_expense
@@ -307,39 +321,39 @@ currency_rounding_difference
 - Account Pack می‌تواند توسط Profile یا Module contribute شود؛ کلید تکراری بین Packهای فعال بدون migration رسمی مجاز نیست.
 - تغییر Account Pack پس از گردش، فقط با Pack version جدید و migration/نگاشت رسمی انجام می‌شود.
 - `accounts.is_contra` و `posting_policy` جای فهرست ثابت contra و سیاست‌های نهفته در کد را می‌گیرند.
-- Coding، فهرست ۳۹ حساب و ۳۵ کلید mapping در `P0-02` نهایی شده‌اند.
+- Coding، فهرست ۴۱ حساب و ۳۷ کلید mapping در `P0-02` نهایی شده‌اند.
 
 ## ۵.۳ Dimension و تفصیلی شناور
 
 ### `dimension_types`
-- `code`
-- `name`
-- `source_kind`: `party | store | branch | warehouse | custom`
-- `store_id nullable`
-- `is_active`
+- `code`, `name`
+- `source_kind`: `party | warehouse | treasury_account | custom`
+- `store_id nullable`, `module_code nullable`
+- `is_system`, `is_active`, `version`
+- یکتای `(code)` و `(id, source_kind)`
 
 ### `dimension_values`
-- `dimension_type_id`
-- `store_id`
-- `code`
-- `name`
-- `parent_id nullable`
-- `party_id nullable`
-- `valid_from`
-- `valid_to nullable`
+- `dimension_type_id`, `store_id`
+- `branch_id nullable`, `branch_scope_id = COALESCE(branch_id, 0)`
+- `source_kind`
+- `code`, `name`, `parent_id nullable`
+- `party_id nullable`, `warehouse_id nullable`, `treasury_account_id nullable`
+- `is_active`, `valid_from`, `valid_to nullable`, `version`
+- یکتای `(dimension_type_id, store_id, branch_scope_id, code)`
+- یکتای `(dimension_type_id, party_id)`, `(dimension_type_id, warehouse_id)` و `(dimension_type_id, treasury_account_id)`
+- FKهای مرکب Type/Source و Store/Branch/منبع
 
 ### `account_dimension_requirements`
-- `account_id`
-- `dimension_type_id`
-- `required`
-- `default_dimension_value_id nullable`
+- `account_id`, `store_id`, `dimension_type_id`
+- `required`, `default_dimension_value_id nullable`
+- `version`, `effective_from`, `effective_to nullable`, `created_by`
+- یکتای `(account_id, dimension_type_id, version)`
 
 ### `journal_entry_line_dimensions`
-- `journal_entry_line_id`
-- `dimension_type_id`
-- `dimension_value_id`
-- `value_code_snapshot`
-- `value_name_snapshot`
+- `journal_entry_line_id`, `dimension_type_id`, `dimension_value_id`
+- `dimension_type_code_snapshot`, `value_code_snapshot`, `value_name_snapshot`
+- `value_version_snapshot`
+- `snapshot_source`: `live | document | backfill_audit | legacy_current`
 - یکتای `(journal_entry_line_id, dimension_type_id)`
 
 ابعاد اولیهٔ MVP:
@@ -355,45 +369,51 @@ warehouse
 
 قواعد:
 - `store_id`, `branch_id`, `fiscal_year_id`, `accounting_period_id` ابعاد ساختاری native باقی می‌مانند.
-- `journal_entry_lines.party_id` در فاز مهاجرت dual-write می‌شود.
+- Party Value در Store و بدون Branch است؛ Warehouse/TreasuryAccount Value Branch مشتق‌شده از منبع دارند.
+- `journal_entry_lines.party_id` و Dimension Party در dual-write باید دقیقاً یکسان باشند.
+- requirement بر اساس تاریخ JE نسخه‌دار است و retroactive اعمال نمی‌شود.
+- reversal snapshot و pivot اصل را کپی می‌کند و Value فعلی را دوباره capture نمی‌کند.
 - Cost Center و Profit Center از همین موتور استفاده می‌کنند، نه ستون‌های جدا.
 - ماژول‌ها می‌توانند Dimension Type جدید contribute کنند.
 
 ## ۵.۴ Party Roles
 
 ### `party_roles`
-- `code`
-- `name`
-- `store_id nullable`
-- `module_id nullable`
-- `allowed_entity_types`
-- `is_system`
-- `is_active`
+- `code`, `name`
+- `store_id nullable`, `module_code nullable`
+- `is_system`, `is_active`
+- `profile_schema_json nullable`, `version`
+
+### `party_role_entity_types`
+- `party_role_id`
+- `entity_type`: `individual | organization`
+- کلید اصلی `(party_role_id, entity_type)`
 
 ### `party_role_assignments`
-- `party_id`
-- `party_role_id`
-- `store_id`
-- `is_active`
-- `valid_from`
-- `valid_to nullable`
-- `profile_json nullable`
-- `assigned_by nullable`
+- `party_id`, `party_role_id`, `store_id`
+- `is_active`, `active_role_id nullable`
+- `valid_from`, `valid_to nullable`
+- `profile_json nullable`, `assigned_by nullable`, `version`
+- یکتای `(party_id, party_role_id, valid_from)` و `(party_id, active_role_id)`
 
 ### `document_party_roles`
-- `document_type`
-- `document_id`
-- `party_role_id`
-- `party_role_snapshot`
-- `valid_from`
-- `valid_to nullable`
+- `document_type`, `document_id`, `store_id`
+- `party_id`, `party_role_id`, `party_role_assignment_id nullable`
+- `is_primary`, `primary_party_id nullable`
+- `party_role_snapshot`, `party_snapshot`
+- `assignment_valid_from nullable`, `assignment_valid_to nullable`
+- `document_date`, `captured_at nullable`, `captured_by nullable`
+- `capture_source`: `live | legacy_document_type | backfill_audit`
+- `provenance_json nullable`
+- یکتای `(document_type, document_id, party_id, party_role_id)` و `(document_type, document_id, primary_party_id)`
 
 قواعد:
 - Customer و Supplier به assignment نقش تبدیل می‌شوند، اما extension tableهای مالی آن‌ها حفظ می‌شوند.
 - یک Party می‌تواند چند نقش فعال داشته باشد.
-- نقش‌های صنفی از ماژول می‌آیند.
-- snapshot سند نهایی باید نقش‌های مؤثر همان زمان را نیز نگه دارد.
-- `national_id/tax_id` در فاز بعدی unique/required مشروط به entity type می‌شوند؛ این جزئیات در `P0-03` نهایی می‌شود.
+- نقش‌های صنفی از ماژول می‌آیند؛ `module_code` در P0-03 provenance است و پس از P0-04 به FK تبدیل می‌شود.
+- snapshot سند نهایی باید هویت Party، نقش‌های مؤثر، assignment و Role اصلی را نگه دارد.
+- `document_party_roles.party_id` اجباری است و با Party اصلی سند تطبیق داده می‌شود.
+- `national_id/tax_id` پس از preflight، مشروط به entity_type و unique در Store می‌شوند؛ جزئیات در `P0-03` نهایی شده‌اند.
 
 ## ۵.۵ Treasury یکپارچه
 
@@ -442,21 +462,39 @@ warehouse
 - `description`
 
 ### `treasury_allocations`
+- `store_id`, `branch_id`, `party_id`
 - `treasury_document_id`
-- `invoice_id`
-- `allocation_kind`: `direct | advance_application | netting`
+- `invoice_id nullable`
+- `source_treasury_document_id nullable`
+- `counter_treasury_document_id nullable`
+- `source_settlement_lot_id nullable`, `target_settlement_lot_id nullable`
+- `allocation_kind`: `direct | on_account_application | advance_application | netting`
 - `allocation_role`: `primary | counter`
 - `counter_allocation_id nullable` برای جفت Netting
-- `source_advance_document_id nullable`
-- `journal_entry_line_id nullable`
-- `currency_id`, `amount`, `base_amount`
+- `source_currency_id`, `source_original_amount`, `source_exchange_rate_snapshot`, `source_carrying_amount`
+- `target_currency_id`, `target_original_amount`, `target_exchange_rate_snapshot`, `target_carrying_amount`
+- `fx_gain_amount`, `fx_loss_amount`
+- `source_journal_entry_line_id nullable`, `target_journal_entry_line_id nullable`, `fx_journal_entry_line_id nullable`
 - `allocation_date`
 - `status`: `pending | posted | reversed`
-- `journal_entry_id nullable`
+- `application_journal_entry_id nullable`
 - `reversal_of_id nullable`
 - `compatibility_key nullable`
 - `idempotency_key`
 - `request_hash`
+
+### `open_items`
+- `store_id`, `branch_id`, `party_id`, `invoice_id`
+- `kind`: `receivable | payable`
+- `currency_id`, `original_amount`, `base_carrying_amount`
+- `settled_original`, `settled_base`, `status`, `due_date`
+- projection قابل بازسازی از Invoice و Allocation/Return/Refund events
+
+### `settlement_lots`
+- `store_id`, `branch_id`, `party_id`, `treasury_document_id nullable`, `invoice_id nullable`
+- `lot_kind`: `invoice | on_account | advance | check`
+- `currency_id`, `original_amount`, `exchange_rate_snapshot`, `carrying_amount`
+- `available_original`, `available_base`, `status`
 
 ### `treasury_balances`
 - projection قابل بازسازی از GL و Treasury legs
@@ -466,22 +504,27 @@ warehouse
 
 قواعد:
 - `direct allocation` هنگام صدور Receipt/Payment انجام می‌شود و JE اضافه ندارد.
+- `on_account_application` مستقل از Advance است و فقط در صورت FX واقعی JE جداگانه دارد.
 - `advance application` JE انتقال Advance ↔ AR/AP دارد.
-- `netting` هیچ TreasuryAccount یا گردش وجه ندارد.
+- `netting` فقط AR/AP یا Customer Advance/Supplier Advance را کاهش می‌دهد و هیچ TreasuryAccount یا گردش وجه ندارد.
 - `transfer` فقط یک JE دارد و در Cash Flow به‌عنوان internal transfer دسته‌بندی می‌شود.
 - Expense/Other Income/Capital از Customer/Supplier مصنوعی استفاده نمی‌کنند.
 - Receipt/Paymentهای فعلی به‌عنوان compatibility child باقی می‌مانند تا migration کامل شود.
 - Check، POS Tender و ReturnRefund به Treasury Document متصل می‌شوند؛ Check می‌تواند برای Recognition، Settlement و Bounce چند Document داشته باشد.
 - Netting دقیقاً دو Allocation با نقش `primary/counter` دارد؛ مبلغ رویداد از Treasury Document خوانده می‌شود تا در گزارش دو بار شمرده نشود.
 - Treasury leg فقط با `journal_entry_line_id` به GL متصل است و Cash Flow از همین رابطه بازسازی می‌شود.
+- available مبدأ و outstanding مقصد هم در ارز اصلی و هم در ارز پایه زیر lock کنترل می‌شوند.
+- اختلاف نرخ واقعی به realized FX و اختلاف گرد کردن به currency rounding می‌رود.
 
 ## ۵.۶ Opening Balance یکپارچه
 
 ### `opening_batches`
 - `store_id`, `branch_id`, `fiscal_year_id`, `accounting_period_id`
+- `opening_scope`: `fiscal_year | branch_inception | warehouse_inception | legacy_compatibility`
+- `warehouse_id nullable`
 - `opening_date`
-- `status`
-- `journal_entry_id`
+- `status`: `draft | posted | zero | reversed | cancelled`
+- `journal_entry_id nullable`
 - `idempotency_key`
 - `request_hash`
 - `created_by`, `posted_by`, `posted_at`
@@ -492,20 +535,26 @@ warehouse
 - `party_id nullable`
 - `invoice_id nullable`
 - `treasury_account_id nullable`
+- `warehouse_id nullable`
 - `debit`
 - `credit`
 - `party_snapshot nullable`
 - `description`
 - `sort_order`
 
-### اتصال انبار
+### اتصال انبار و lifecycle
 - `inventory_openings.opening_batch_id`
 - `inventory_opening_items` منبع خطوط Inventory Opening هستند.
+- Branch: `activation_status`, `activated_on`, `opening_status`, `opening_completed_at`
+- Warehouse: `initialization_status`, `activated_on`
 
 قواعد:
-- برای Opening جدید، یک Opening Batch فعال برای هر Store/Branch/FiscalYear.
+- برای Opening جدید، یک Batch فعال برای هر scope مجاز است: `(store_id, branch_id, fiscal_year_id)` برای `fiscal_year`، `(store_id, branch_id)` برای `branch_inception` و `(store_id, warehouse_id)` برای `warehouse_inception`.
+- `fiscal_year` فقط اولین روز نخستین سال مالی و قبل از Posted Activity Store است.
+- `branch_inception` در `branch.activated_on` و قبل از اولین Posted Activity همان شعبه مجاز است، حتی اگر Store فعالیت تاریخی داشته باشد.
+- `warehouse_inception` فقط Inventory و قبل از اولین Movement انبار جدید است؛ انتقال از انبار دیگر باید با Inventory Transfer انجام شود.
+- شعبه/انبار جدید پیش از فعال‌سازی در حالت pending است و باید Opening Posted یا اعلام صریح `zero_opening/empty` داشته باشد؛ zero opening یک Batch با `status=zero` و `journal_entry_id=null` دارد و هیچ JE صفر نمی‌سازد.
 - Openingهای تاریخی چندگانه به Batchهای سازگاری متصل به JE اصلی خود backfill می‌شوند و GL تاریخی ادغام یا بازنویسی نمی‌شود.
-- فقط اولین روز نخستین سال مالی و قبل از هر Posted Activity.
 - فقط حساب‌های Balance Sheet.
 - Inventory فقط از مسیر Inventory Opening.
 - AR/AP نیازمند Party و در صورت لازم Invoice reference.
@@ -682,17 +731,23 @@ warehouse
 - Expense/Other Income/Capital Party مصنوعی ندارند.
 - Transfer دقیقاً یک بار در GL ثبت می‌شود.
 - Allocation مستقیم گردش وجه ندارد.
-- Advance Application فقط JE انتقال دارد.
-- Netting هیچ گردش وجه ندارد و دقیقاً دو Allocation متقابل دارد.
-- مجموع allocationهای فعال از outstanding بیشتر نمی‌شود.
+- On-account Application مستقل از Advance است و فقط در صورت FX واقعی JE جداگانه دارد.
+- Advance Application فقط JE انتقال Advance ↔ AR/AP دارد.
+- Netting فقط AR/AP یا Customer Advance/Supplier Advance را کاهش می‌دهد و دقیقاً دو Allocation متقابل دارد.
+- reclassification بین دو دارایی یا دو بدهی Netting نیست.
+- مجموع allocationهای فعال از available مبدأ و outstanding مقصد، هم در ارز اصلی و هم در ارز پایه، بیشتر نمی‌شود.
+- اختلاف نرخ واقعی به realized FX و اختلاف گرد کردن به currency rounding می‌رود.
 - TreasuryAccount balance با GL reconcile می‌شود.
 
 ## ۷.۳ طرف‌حساب و ابعاد
 - یک Party می‌تواند چند نقش داشته باشد.
 - نقش غیرفعال، تاریخچهٔ مالی را حذف نمی‌کند.
-- Dimension Value متعلق به Store صحیح است.
-- Account Dimension Requirement پیش از posting کنترل می‌شود.
-- Snapshot هویت و نقش در سند نهایی اجباری است.
+- هر Party/Warehouse/TreasuryAccount حداکثر یک Dimension Value از نوع مربوط دارد.
+- Dimension Value متعلق به Store صحیح و Warehouse/TreasuryAccount متعلق به Branch صحیح است.
+- `party_id` قدیمی و Dimension Party در dual-write دقیقاً یکسان‌اند.
+- Account Dimension Requirement نسخه‌دار و پیش از posting کنترل می‌شود.
+- Snapshot هویت، Role و Assignment در سند نهایی اجباری است.
+- `document_party_roles.party_id` صریح و هم‌Store است.
 
 ## ۷.۴ انبار و مالیات
 - Inventory در واحد پایه نگه‌داری می‌شود.
@@ -720,17 +775,22 @@ warehouse
 
 ## ۸.۲ مرحلهٔ Backfill
 - `users.role` به `user_roles`.
-- Customer/Supplier به `party_role_assignments`.
-- `journal_entry_lines.party_id` به Dimension نوع Party.
-- `stores.currency=IRR` به Currency پایه با نرخ ۱.
+- Customer/Supplier به `party_role_assignments` و Party/Warehouse/TreasuryAccount به Dimension Value.
+- `journal_entry_lines.party_id` به Dimension نوع Party با ترجیح snapshot/Audit؛ نبود شاهد quarantine.
+- Document Party Role فقط با شاهد یا `legacy_document_type` labeled.
+- `stores.currency=IRR` به Currency پایه با نرخ ۱؛ `IRT` بدون تأیید صریح نگاشت نمی‌شود.
+- Invoice/Receipt/Payment/Advance ارزی به settlement lot با نرخ تاریخی؛ نرخ مفقود quarantine.
 - واحدهای متنی فعلی به Registry با گزارش موارد مبهم.
-- Receipt/Payment/Allocationها به Treasury Document/Allocation.
-- Openingهای GL و Inventory به Opening Batch.
+- Receipt/Payment/Allocationها به Treasury Document/Allocation؛ on-account و advance تفکیک می‌شوند.
+- Openingهای GL و Inventory به Opening Batch سازگاری با `opening_scope=legacy_compatibility`.
 - config module و منوی فعلی به registry دیتابیسی.
 
 ## ۸.۳ مرحلهٔ Dual-write
+- پیش از high-water mark، legacy منبع حقیقت دادهٔ تاریخی است؛ پس از آن مدل هدف منبع حقیقت اسناد جدید است و legacy فقط projection سازگاری است.
 - Party Role و Dimension هم‌زمان با مدل‌های فعلی نوشته شوند.
-- Treasury Document جدید با Receipt/Payment compatibility sync شود.
+- Treasury Document جدید با Receipt/Payment compatibility در همان Transaction sync شود؛ فقط یک JE مجاز است.
+- idempotency و source-event key بین مدل هدف و projection مشترک است.
+- reconciliation مغایرت، Cutover را متوقف می‌کند و اصلاح خودکار با JE دوم مجاز نیست.
 - Permission جدید با capabilityهای فعلی مقایسه و parity test شود.
 
 ## ۸.۴ مرحلهٔ Switch
@@ -752,11 +812,11 @@ warehouse
 
 | ID | تصمیم | نتیجه / پیش‌فرض | تسک |
 |---|---|---|---|
-| D-01 ✅ | ساختار نهایی Coding و Account Pack | کد چهاررقمی، دو سطح Group/Subsidiary، `BASE_IR@1.0.0` با ۳۹ حساب و ۳۵ mapping | P0-02 |
+| D-01 ✅ | ساختار نهایی Coding و Account Pack | کد چهاررقمی، دو سطح Group/Subsidiary، `BASE_IR@1.0.0` با ۴۱ حساب و ۳۷ mapping | P0-02 |
 | D-02 ✅ | مدل فیزیکی Treasury | Treasury Document مشترک + Receipt/Payment compatibility + Netting دوطرفه | P0-02، P0-05 |
-| D-03 | ابعاد اولیه | Party، Cost Center، Profit Center، Project، Treasury Account، Warehouse | P0-03 |
-| D-04 | پروفایل نقش‌های پویا | JSON غیرمالی + extension tableهای مالی | P0-03 |
-| D-05 | دامنهٔ Currency | ثبت نرخ و مبلغ پایه؛ بدون revaluation پیشرفته | C01 |
+| D-03 ✅ | ابعاد اولیه و منبع Value | Party، Cost Center، Profit Center، Project، Treasury Account، Warehouse؛ Valueهای source-backed با Branch مشتق‌شده | P0-03 |
+| D-04 ✅ | پروفایل نقش‌های پویا | Role/Assignment/Document Role با `party_id` صریح؛ JSON غیرمالی + extension tableهای مالی | P0-03 |
+| D-05 ✅ | دامنهٔ Currency | نرخ تاریخی، realized FX، precision و قفل ارز پایه؛ بدون period-end revaluation | P0-03، C01 |
 | D-06 | دامنهٔ Unit Conversion | واحد پایه + conversion ساده در MVP | C07 |
 | D-07 | Tax Rate تاریخ‌دار | بله، با snapshot روی سند | C09 |
 | D-08 | Module Catalog | DB metadata + deployment allowlist | P0-04 |
@@ -782,16 +842,18 @@ warehouse
 
 ---
 
-# ۱۱. خروجی P0-02 و مرحلهٔ بعد
+# ۱۱. خروجی P0-02/P0-03 و مرحلهٔ بعد
 
-خروجی `P0-02` در `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md` تولید شد:
+خروجی `P0-02` در `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md` و خروجی `P0-03` در `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md` تولید شد.
 
-1. Coding نهایی Group/Subsidiary
-2. Account Pack پایه
-3. mapping حساب‌های خزانه و سرمایه
-4. ماتریس ثبت هر عملیات
-5. تصمیم نهایی دربارهٔ فیلدهای ارزی و Dimension
-6. طراحی migrationهای Expand/Contract
-7. برنامهٔ backfill و parity test
+P0-03 موارد زیر را نهایی کرد:
 
-مرحلهٔ بعد `P0-03` است: نهایی‌سازی مدل فیزیکی Dimension، Party Role و قواعد snapshot/preference. کدنویسی فاز ۱ پس از تکمیل تسک‌های طراحی `P0-03` تا `P0-06` آغاز می‌شود.
+1. مدل فیزیکی Dimension و Valueهای source-backed
+2. Party Role، Assignment و Document Party Role با `party_id` صریح
+3. سازگاری `party_id` قدیمی و snapshot/reversal
+4. تسویه ارزی، on-account و Netting اصلاح‌شده
+5. Opening شعب/انبارهای دیررس
+6. منبع حقیقت و Transaction مشترک Dual-write
+7. backfill و parity test
+
+مرحلهٔ بعد `P0-04` است: نهایی‌سازی قرارداد Module، Permission و Menu. کدنویسی فاز ۱ پس از تکمیل تسک‌های طراحی `P0-04` تا `P0-06` آغاز می‌شود.
