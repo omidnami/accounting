@@ -1,9 +1,10 @@
 # مدل دامنه و ERD هدف MVP پایهٔ حسابداری
 
-تسک: `P0-01`
+تسک: `P0-01` (با اصلاحات طراحی `P0-02`)
 تاریخ: ۲۰۲۶-۱۱-۲۸
-وضعیت: نهایی‌شده برای تأیید
-خروجی بعدی: `P0-02` — Coding، Account Pack و ماتریس ثبت
+وضعیت: نهایی‌شده؛ اصلاح‌شده در P0-02
+خروجی بعدی: `P0-03` — مدل فیزیکی Dimension و Party Role
+مرجع Coding و ماتریس ثبت: `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md`
 
 ## ۱. هدف این سند
 
@@ -68,7 +69,10 @@ erDiagram
     STORE ||--o{ BRANCH : has
     STORE ||--o{ FISCAL_YEAR : has
     FISCAL_YEAR ||--o{ ACCOUNTING_PERIOD : contains
-    STORE ||--o{ ACCOUNT_PACK : uses
+    STORE ||--o{ STORE_ACCOUNT_PACK : installs
+    ACCOUNT_PACK ||--o{ STORE_ACCOUNT_PACK : applied
+    ACCOUNT_PACK ||--o{ ACCOUNT_PACK_ITEM : defines
+    ACCOUNT_PACK_ITEM ||..o{ ACCOUNT : materializes
     ACCOUNT_PACK ||--o{ ACCOUNT_MAPPING : defines
     STORE ||--o{ ACCOUNT : owns
     ACCOUNT ||--o{ ACCOUNT : parent
@@ -126,9 +130,10 @@ erDiagram
     TREASURY_DOCUMENT ||--o{ TREASURY_ALLOCATION : allocates
     INVOICE ||--o{ TREASURY_ALLOCATION : settles
     JOURNAL_ENTRY ||--o| TREASURY_DOCUMENT : posts
+    JOURNAL_ENTRY_LINE ||..o{ TREASURY_DOCUMENT_LEG : gl_link
     TREASURY_DOCUMENT ||--o{ TREASURY_DOCUMENT : reverses
     TREASURY_ACCOUNT ||--o{ TREASURY_BALANCE : projection
-    CHECK ||--o| TREASURY_DOCUMENT : instrument_document
+    CHECK ||--o{ TREASURY_DOCUMENT : check_event
     POS_TENDER ||--o| TREASURY_DOCUMENT : payment_document
     RETURN_REFUND ||--o| TREASURY_DOCUMENT : refund_document
 ```
@@ -155,6 +160,8 @@ erDiagram
     PRODUCT_BATCH ||--o{ INVENTORY_MOVEMENT_BATCH : batch
     INVENTORY_MOVEMENT ||--o{ INVENTORY_MOVEMENT_SERIAL : serial_allocations
     PRODUCT_SERIAL ||--o{ INVENTORY_MOVEMENT_SERIAL : serial
+    JOURNAL_ENTRY_LINE ||..o{ JOURNAL_ENTRY_LINE_INVENTORY_MOVEMENT : gl_allocations
+    INVENTORY_MOVEMENT ||..o{ JOURNAL_ENTRY_LINE_INVENTORY_MOVEMENT : gl_allocations
     INVOICE ||--o{ INVOICE_ITEM : lines
     PRODUCT ||--o{ INVOICE_ITEM : product
     UNIT_OF_MEASURE ||--o{ INVOICE_ITEM : unit_snapshot
@@ -162,6 +169,7 @@ erDiagram
     INVOICE ||--o{ INVOICE_TAX_LINE : taxes
     TAX_RATE ||--o{ INVOICE_TAX_LINE : rate_snapshot
     INVOICE_ITEM ||--o| INVOICE_TAX_LINE : item_tax
+    STORE ||--o{ TAX_ACCOUNT_MAPPING : scopes
     ACCOUNT_PACK ||--o{ TAX_ACCOUNT_MAPPING : maps
     ACCOUNT ||--o{ TAX_ACCOUNT_MAPPING : gl_account
 ```
@@ -210,11 +218,15 @@ erDiagram
 ### فیلدهای هدف
 - `stores.base_currency_id`
 - در اسناد تجاری و خزانه: `currency_id`، `exchange_rate_snapshot`، `original_amount`، `base_amount`
-- در `journal_entry_lines`: ارز، مبلغ اصلی و مبلغ معادل ارز پایه
+- در `journal_entry_lines`: `currency_id`، `exchange_rate_snapshot`، `original_debit`، `original_credit`؛ `debit/credit` مبلغ ارز پایه است
+- در `journal_entries`: `event_type` برای هویت رویداد مستقل از `entry_kind`
+- در `journal_entry_lines`: `mapping_key_snapshot` و `account_pack_version_snapshot`
 
 قواعد:
 - GL همیشه در ارز پایه ثبت می‌شود.
+- نرخ به شکل `base_per_quote` است: `base_amount = original_amount × exchange_rate_snapshot`.
 - نرخ تسعیر در زمان سند snapshot می‌شود.
+- اختلاف گرد کردن در خط مجزا `currency_rounding_difference` ثبت می‌شود.
 - برای IRR نرخ پایه برابر ۱ است.
 - بازارش مجدد ارز و سود/زیان تسعیر پیشرفته خارج از MVP است.
 
@@ -226,19 +238,36 @@ erDiagram
 - `version`
 - `is_system`
 - `is_active`
+- `manifest_hash`
+- یکتای `(code, version)`
+
+### `account_pack_items`
+- `account_pack_id`
+- `item_key`
+- `code`, `name`, `type`, `level`, `parent_code`
+- `normal_balance`, `requires_party`, `is_contra`, `posting_policy`
+- `is_optional`, `sort_order`
+- یکتای `(account_pack_id, item_key)` و `(account_pack_id, code)`
+
+### `store_account_packs`
+- `store_id`, `account_pack_id`
+- `applied_at`, `applied_by`, `is_active`
+- یکتای `(store_id, account_pack_id)`
 
 ### `account_mappings`
 - `store_id`
 - `account_pack_id`
 - `mapping_key`
 - `account_id`
-- یکتای `(store_id, account_pack_id, mapping_key)`
+- `is_active`, `effective_from`, `created_by`, `version`
+- یکتای `(store_id, mapping_key)`؛ `account_pack_id` منبع contribution است، نه بخشی از کلید یکتایی
 
-مثال mapping:
+نمونه mapping:
 
 ```text
 cash
 bank
+card
 accounts_receivable
 accounts_payable
 customer_advances
@@ -249,19 +278,36 @@ inventory
 cogs
 sales
 sales_returns
+sales_discounts
+services_expense
+purchase_return_difference
+inventory_adjustment_gain
+inventory_adjustment_loss
 vat_receivable
 vat_payable
+prepaid_expenses
+fixed_assets
+accrued_expenses
 capital
+retained_earnings
+opening_balance_equity
 drawings
-misc_expense
 other_income
+interest_income
+misc_expense
+rent_expense
+payroll_expense
+utilities_expense
+bank_fees_expense
+currency_rounding_difference
 ```
 
 قواعد:
 - هیچ کد حساب در Serviceها hard-code نمی‌شود.
-- Account Pack می‌تواند توسط Profile یا Module contribute شود.
-- تغییر Account Pack پس از گردش، فقط با migration/نگاشت رسمی انجام می‌شود.
-- Coding نهایی در `P0-02` تعیین می‌شود.
+- Account Pack می‌تواند توسط Profile یا Module contribute شود؛ کلید تکراری بین Packهای فعال بدون migration رسمی مجاز نیست.
+- تغییر Account Pack پس از گردش، فقط با Pack version جدید و migration/نگاشت رسمی انجام می‌شود.
+- `accounts.is_contra` و `posting_policy` جای فهرست ثابت contra و سیاست‌های نهفته در کد را می‌گیرند.
+- Coding، فهرست ۳۹ حساب و ۳۵ کلید mapping در `P0-02` نهایی شده‌اند.
 
 ## ۵.۳ Dimension و تفصیلی شناور
 
@@ -364,6 +410,7 @@ warehouse
   - `transfer`
   - `expense`
   - `other_income`
+  - `pos_cash_adjustment`
   - `capital_contribution`
   - `capital_withdrawal`
   - `netting`
@@ -380,15 +427,17 @@ warehouse
 - `idempotency_key`
 - `request_hash`
 - `reversal_of_id nullable`
+- `check_id nullable`, `check_event nullable`: `recognition | settlement | bounce | cancellation`
+- `compatibility_key nullable` برای Receipt/Payment قدیمی
 - `created_by`, `posted_by`, `posted_at`
 
 ### `treasury_document_legs`
 - `treasury_document_id`
 - `treasury_account_id nullable`
 - `gl_account_id`
+- `journal_entry_line_id`؛ برای legهای Posted اجباری و یکتا
 - `direction`: `debit | credit`
-- `amount`
-- `base_amount`
+- `currency_id`, `amount`, `exchange_rate_snapshot`, `base_amount`
 - `cashflow_category`: `operating | investing | financing | internal_transfer | non_cash | opening`
 - `description`
 
@@ -396,11 +445,16 @@ warehouse
 - `treasury_document_id`
 - `invoice_id`
 - `allocation_kind`: `direct | advance_application | netting`
-- `amount`
+- `allocation_role`: `primary | counter`
+- `counter_allocation_id nullable` برای جفت Netting
+- `source_advance_document_id nullable`
+- `journal_entry_line_id nullable`
+- `currency_id`, `amount`, `base_amount`
 - `allocation_date`
 - `status`: `pending | posted | reversed`
 - `journal_entry_id nullable`
 - `reversal_of_id nullable`
+- `compatibility_key nullable`
 - `idempotency_key`
 - `request_hash`
 
@@ -417,7 +471,9 @@ warehouse
 - `transfer` فقط یک JE دارد و در Cash Flow به‌عنوان internal transfer دسته‌بندی می‌شود.
 - Expense/Other Income/Capital از Customer/Supplier مصنوعی استفاده نمی‌کنند.
 - Receipt/Paymentهای فعلی به‌عنوان compatibility child باقی می‌مانند تا migration کامل شود.
-- Check، POS Tender و ReturnRefund به Treasury Document متصل می‌شوند.
+- Check، POS Tender و ReturnRefund به Treasury Document متصل می‌شوند؛ Check می‌تواند برای Recognition، Settlement و Bounce چند Document داشته باشد.
+- Netting دقیقاً دو Allocation با نقش `primary/counter` دارد؛ مبلغ رویداد از Treasury Document خوانده می‌شود تا در گزارش دو بار شمرده نشود.
+- Treasury leg فقط با `journal_entry_line_id` به GL متصل است و Cash Flow از همین رابطه بازسازی می‌شود.
 
 ## ۵.۶ Opening Balance یکپارچه
 
@@ -447,7 +503,8 @@ warehouse
 - `inventory_opening_items` منبع خطوط Inventory Opening هستند.
 
 قواعد:
-- یک Opening Batch فعال برای هر Store/Branch/FiscalYear.
+- برای Opening جدید، یک Opening Batch فعال برای هر Store/Branch/FiscalYear.
+- Openingهای تاریخی چندگانه به Batchهای سازگاری متصل به JE اصلی خود backfill می‌شوند و GL تاریخی ادغام یا بازنویسی نمی‌شود.
 - فقط اولین روز نخستین سال مالی و قبل از هر Posted Activity.
 - فقط حساب‌های Balance Sheet.
 - Inventory فقط از مسیر Inventory Opening.
@@ -514,13 +571,15 @@ warehouse
 - `tax_rate_id`
 - `taxable_amount`
 - `tax_amount`
-- `effect`: `sale | purchase | sales_return | purchase_return | adjustment`
+- `effect`: `sale | purchase | sales_return | purchase_return | expense | other_income | adjustment`
 
 ### `tax_account_mappings`
+- `store_id`
 - `account_pack_id`
 - `tax_code_id`
 - `effect`
 - `account_id`
+- یکتای `(store_id, tax_code_id, effect)`؛ `account_pack_id` منبع contribution است
 
 قواعد:
 - نرخ مؤثر در تاریخ سند انتخاب و snapshot می‌شود.
@@ -613,6 +672,9 @@ warehouse
 - فقط Account Leaf قابل posting است.
 - اسناد Posted ویرایش/حذف نمی‌شوند.
 - Reversal به سند اصلی متصل و idempotent است.
+- reversal سند دارای Movement یا Allocation، اثر GL و اثر عملیاتی را هم‌زمان معکوس می‌کند.
+- هویت رویداد با `(store_id, source_type, source_id, event_type, branch_id)` یکتا است؛ `entry_kind` فقط طبقه‌بندی JE است.
+- Mapping و Pack version روی JE Line snapshot می‌شود و تغییر mapping گذشته را بازنویسی نمی‌کند.
 - دورهٔ بسته جلوی ثبت retroactive را می‌گیرد.
 
 ## ۷.۲ خزانه
@@ -621,7 +683,7 @@ warehouse
 - Transfer دقیقاً یک بار در GL ثبت می‌شود.
 - Allocation مستقیم گردش وجه ندارد.
 - Advance Application فقط JE انتقال دارد.
-- Netting هیچ گردش وجه ندارد.
+- Netting هیچ گردش وجه ندارد و دقیقاً دو Allocation متقابل دارد.
 - مجموع allocationهای فعال از outstanding بیشتر نمی‌شود.
 - TreasuryAccount balance با GL reconcile می‌شود.
 
@@ -634,6 +696,7 @@ warehouse
 
 ## ۷.۴ انبار و مالیات
 - Inventory در واحد پایه نگه‌داری می‌شود.
+- Movement مالی از طریق `journal_entry_line_inventory_movements` به JE Line متصل است.
 - مجموع تخصیص‌های Batch/Serial با حرکت انبار برابر است.
 - نرخ مالیات و واحد در سند snapshot می‌شوند.
 - Tax Report با GL و InvoiceTaxLine تطبیق داده می‌شود.
@@ -680,15 +743,17 @@ warehouse
 - ستون‌های قدیمی فقط پس از تست parity و backup حذف شوند.
 - rollback تا پایان مرحلهٔ Switch غیرمخرب است.
 - هیچ backfill خودکار برای داده‌ای که شواهد تاریخی ندارد انجام نمی‌شود.
+- backfill هیچ JE، تاریخ، actor یا Audit جعلی نمی‌سازد؛ اجرای آن در runهای قابل Audit ثبت می‌شود.
+- طرح فیزیکی مرحله‌به‌مرحله، نگاشت منابع و parity gate در `P0-02` تعیین شده است.
 
 ---
 
-# ۹. تصمیم‌های باز برای مراحل بعدی
+# ۹. تصمیم‌های نهایی‌شده و باز
 
-| ID | تصمیم | پیشنهاد پیش‌فرض | تسک |
+| ID | تصمیم | نتیجه / پیش‌فرض | تسک |
 |---|---|---|---|
-| D-01 | ساختار نهایی Coding و Account Pack | دو سطح Group/Subsidiary + mapping قابل تنظیم | P0-02 |
-| D-02 | مدل فیزیکی Treasury | parent مشترک + Receipt/Payment compatibility | P0-02، P0-05 |
+| D-01 ✅ | ساختار نهایی Coding و Account Pack | کد چهاررقمی، دو سطح Group/Subsidiary، `BASE_IR@1.0.0` با ۳۹ حساب و ۳۵ mapping | P0-02 |
+| D-02 ✅ | مدل فیزیکی Treasury | Treasury Document مشترک + Receipt/Payment compatibility + Netting دوطرفه | P0-02، P0-05 |
 | D-03 | ابعاد اولیه | Party، Cost Center، Profit Center، Project، Treasury Account، Warehouse | P0-03 |
 | D-04 | پروفایل نقش‌های پویا | JSON غیرمالی + extension tableهای مالی | P0-03 |
 | D-05 | دامنهٔ Currency | ثبت نرخ و مبلغ پایه؛ بدون revaluation پیشرفته | C01 |
@@ -696,7 +761,7 @@ warehouse
 | D-07 | Tax Rate تاریخ‌دار | بله، با snapshot روی سند | C09 |
 | D-08 | Module Catalog | DB metadata + deployment allowlist | P0-04 |
 | D-09 | Menu | server-side metadata + permission | C12 |
-| D-10 | Opening Inventory | اتصال به Opening Batch، حذف JE مستقل | C06 |
+| D-10 ✅ | Opening Inventory | اتصال به Opening Batch و حذف JE مستقل برای Opening جدید؛ تاریخچه با Batch سازگاری حفظ می‌شود | P0-02، C06 |
 
 ---
 
@@ -717,9 +782,9 @@ warehouse
 
 ---
 
-# ۱۱. خروجی مورد انتظار مرحلهٔ بعد
+# ۱۱. خروجی P0-02 و مرحلهٔ بعد
 
-`P0-02` باید بر اساس این ERD موارد زیر را تولید کند:
+خروجی `P0-02` در `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md` تولید شد:
 
 1. Coding نهایی Group/Subsidiary
 2. Account Pack پایه
@@ -729,4 +794,4 @@ warehouse
 6. طراحی migrationهای Expand/Contract
 7. برنامهٔ backfill و parity test
 
-پس از تأیید `P0-02`، کدنویسی فاز ۱ شروع می‌شود.
+مرحلهٔ بعد `P0-03` است: نهایی‌سازی مدل فیزیکی Dimension، Party Role و قواعد snapshot/preference. کدنویسی فاز ۱ پس از تکمیل تسک‌های طراحی `P0-03` تا `P0-06` آغاز می‌شود.
