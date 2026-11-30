@@ -66,7 +66,7 @@
 | P0-02 | نهایی‌سازی Coding، Account Pack و ماتریس ثبت | ✅ | P0-01 | برای هر عملیات مالی، حساب بدهکار/بستانکار و GL mapping مشخص باشد | `c567c70`, `60b7799` |
 | P0-03 | نهایی‌سازی مدل تفصیلی و نقش طرف‌حساب | ✅ | P0-01، P0-02 | ابعاد و نقش‌ها بدون hard-code قابل توسعه باشند | `60b7799` |
 | P0-04 | نهایی‌سازی قرارداد ماژول، مجوز و منو | ✅ | P0-01، P0-03 | manifest، provider، permission و menu contract تأیید شود | `ecd5233`, `9850b3d` |
-| P0-05 | برنامهٔ مهاجرت و افتتاح داده‌های فعلی | ✅ | P0-01، P0-02، P0-03، P0-04 | مسیر انتقال دادهٔ موجود بدون جعل تاریخ و بدون از دست رفتن Audit مشخص باشد | `9abd8ba` |
+| P0-05 | برنامهٔ مهاجرت و افتتاح داده‌های فعلی | ✅ | P0-01، P0-02، P0-03، P0-04 | مسیر انتقال دادهٔ موجود بدون جعل تاریخ و بدون از دست رفتن Audit مشخص باشد | `9abd8ba`, `a69b6ee` |
 | P0-06 | تأیید نهایی دامنهٔ MVP | ⬜ | P0-01 تا P0-05 | فهرست تسک‌ها و خارج دامنه توسط مالک محصول تأیید شود |
 
 سند ERD و مدل دامنه: `.codex/MVP-DOMAIN-MODEL-AND-ERD.md`
@@ -186,13 +186,14 @@
 | ۲۰۲۶-۱۱-۳۰ | P0-04 | Module، RBAC و Menu پویا | Manifest/Lifecycle، Permission/Scope، Menu چهارسطحی، backfill و جداسازی POS؛ `npm run check` و بررسی ساختار/قرارداد | `ecd5233` |
 | ۲۰۲۶-۱۱-۳۰ | P0-04 | اصلاحیهٔ ممیزی معماری | نگاشت ۲۶ capability، tenant-level schema lock، کلاس‌های عملیات تاریخی، freeze Dual-write، Menu نسخه‌دار و Provider contract؛ `npm run check` و ساختار سبز | `9850b3d` |
 | ۲۰۲۶-۱۱-۳۰ | P0-05 | مهاجرت و افتتاح داده‌ها | نقشهٔ ۷۵ migration/۵۹ جدول، Backfill Stages، Opening تاریخی/جدید، Preflight Query Pack، Parity، Cutover و Rollback؛ `npm run check` و ساختار سبز | `9abd8ba` |
+| ۲۰۲۶-۱۱-۳۰ | P0-05 | ثبت ریسک دادهٔ legacy | صندوق منفی، AR منفی، snapshot/cost ناقص، حساب‌های غایب، Branch/POS و blockerهای D-01..D-09 | `a69b6ee` |
 
 ---
 
 # وضعیت پایهٔ فعلی
 
 - شاخه: `main`
-- آخرین کامیت طراحی: `9abd8ba`
+- آخرین کامیت طراحی: `a69b6ee`
 - آخرین کامیت کد/تست: `4d7c92a`
 - آخرین CI: [Run 46134515332](https://github.com/omidnami/accounting/actions/runs/46134515332)
 - SQLite: ۶۱۱ تست موفق، ۵۴۲۲ assertion
