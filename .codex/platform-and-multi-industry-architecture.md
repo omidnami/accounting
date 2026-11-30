@@ -1,6 +1,6 @@
 # معماری پلتفرم و حسابداری چندصنفی حساب‌یار
 
-آخرین به‌روزرسانی: ۲۰۲۶-۱۱-۲۵
+آخرین به‌روزرسانی: ۲۰۲۶-۱۱-۳۰
 
 وضعیت سند: **طراحی هدف؛ پیاده‌سازی نشده**
 
@@ -735,14 +735,13 @@ Removed from catalog
 - Uninstall کد را حذف می‌کند، نه دادهٔ مالی.
 - Purge داده اقدام جداگانه‌ای بعد از retention و نبود ارجاع مالی است.
 
-## ۲.۱۱ بسته‌بندی Module — تصمیم باز
+## ۲.۱۱ بسته‌بندی Module — تصمیم نهایی P0-04
 
-پیشنهاد اولیه:
-
-- Moduleهای داخلی به‌صورت modular monolith یا local Composer package.
-- نصب و upgrade کد فقط توسط اپراتور/CI.
-- مدیر tenant فقط Moduleهای از پیش تأییدشده را فعال یا غیرفعال کند.
-- آپلود ZIP شامل PHP توسط مدیر tenant مجاز نباشد.
+- Moduleهای داخلی به‌صورت modular monolith یا local Composer package بسته‌بندی می‌شوند.
+- نصب و upgrade کد فقط توسط اپراتور/CI انجام می‌شود.
+- مدیر tenant فقط Moduleهای allowlist‌شده را install/enable/disable می‌کند.
+- آپلود ZIP شامل PHP، Provider دلخواه یا مسیر package توسط tenant ممنوع است.
+- Catalog/version/hash در deployment کنترل و در DB به‌صورت mirror Audit می‌شود.
 
 اگر در آینده ZIP لازم شد:
 
@@ -751,7 +750,7 @@ Removed from catalog
 - با backup، maintenance mode، staging و rollback
 - نه به‌عنوان قابلیت عادی مدیریت tenant
 
-این موضوع هنوز تصمیم نهایی ندارد.
+مرجع قرارداد نهایی: `.codex/MVP-MODULE-RBAC-AND-DYNAMIC-MENU-CONTRACTS.md`.
 
 ## ۲.۱۲ پلن تجاری
 
@@ -935,12 +934,11 @@ Moduleهای خواروبار، موبایل و تولید
 
 # تصمیم‌های باز
 
-1. بسته‌بندی Module: داخلی، Composer package یا ZIP امضاشده
-2. اولین صنف‌های واقعی بازار پس از عمومی، پوشاک و خواروبار
-3. دامنهٔ قانونی و regulated ماژول داروخانه
-4. سیاست retention و حذف نهایی Tenant Database
-5. topology دقیق MySQL، Redis، Queue و Backup در production
-6. اینکه مدیر tenant چه Moduleهایی را مجاز به فعال‌سازی خودکار باشد
+1. اولین صنف‌های واقعی بازار پس از عمومی، پوشاک و خواروبار
+2. دامنهٔ قانونی و regulated ماژول داروخانه
+3. سیاست retention و حذف نهایی Tenant Database
+4. topology دقیق MySQL، Redis، Queue و Backup در production
+5. اینکه مدیر tenant چه Moduleهایی را مجاز به فعال‌سازی خودکار باشد
 
 # قواعد ادامهٔ کار
 

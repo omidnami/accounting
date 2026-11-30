@@ -1,11 +1,12 @@
 # مدل دامنه و ERD هدف MVP پایهٔ حسابداری
 
-تسک: `P0-01` (با اصلاحات طراحی `P0-02` و `P0-03`)
-تاریخ: ۲۰۲۶-۱۱-۲۸
-وضعیت: نهایی‌شده؛ اصلاح‌شده در P0-02/P0-03
-خروجی بعدی: `P0-04` — قرارداد Module، Permission و Menu
+تسک: `P0-01` (با اصلاحات طراحی `P0-02` تا `P0-04`)
+تاریخ: ۲۰۲۶-۱۱-۳۰
+وضعیت: نهایی‌شده؛ اصلاح‌شده در P0-02/P0-03/P0-04
+خروجی بعدی: `P0-05` — برنامهٔ نهایی مهاجرت و افتتاح داده‌ها
 مرجع Coding و ماتریس ثبت: `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md`
 مرجع Dimension و Party Role: `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md`
+مرجع Module، RBAC و Menu: `.codex/MVP-MODULE-RBAC-AND-DYNAMIC-MENU-CONTRACTS.md`
 
 ## ۱. هدف این سند
 
@@ -187,10 +188,16 @@ erDiagram
 
 ```mermaid
 erDiagram
-    MODULE ||--o{ MODULE_DEPENDENCY : depends_on
+    MODULE ||--o{ MODULE_VERSION : versions
+    MODULE_VERSION ||--o{ MODULE_DEPENDENCY : depends_on
+    MODULE_VERSION ||--o{ MODULE_SCHEMA_MIGRATION : schema_ledger
     MODULE ||--o{ STORE_MODULE : installed_state
+    MODULE_VERSION ||..o{ STORE_MODULE : installed_version
     STORE ||--o{ STORE_MODULE : enables
+    STORE_MODULE ||--o{ MODULE_LIFECYCLE_OPERATION : operations
+    MODULE_LIFECYCLE_OPERATION ||--o{ MODULE_LIFECYCLE_EVENT : events
     MODULE ||--o{ PERMISSION : contributes
+    PERMISSION ||--o{ PERMISSION_SCOPE : allows
     ROLE ||--o{ ROLE_PERMISSION : grants
     PERMISSION ||--o{ ROLE_PERMISSION : permission
     USER ||--o{ USER_ROLE : assigned
@@ -198,9 +205,11 @@ erDiagram
     STORE ||--o{ USER_ROLE : scope
     BRANCH ||--o{ USER_ROLE : optional_scope
     MODULE ||--o{ MENU_ITEM : contributes
-    MENU_ITEM ||--o{ MENU_ITEM : parent
+    MENU_ITEM ||--o{ MENU_ITEM_PLACEMENT : surfaces
     MENU_ITEM ||--o{ MENU_ITEM_PERMISSION : visibility
     PERMISSION ||--o{ MENU_ITEM_PERMISSION : permission
+    MENU_ITEM ||--o{ MENU_ITEM_OVERRIDE : customized
+    MENU_ITEM_PLACEMENT ||..o{ MENU_ITEM_OVERRIDE : placement_override
 ```
 
 ---
@@ -642,72 +651,133 @@ warehouse
 ## ۶.۱ Module Registry
 
 ### `modules`
-- `code`
-- `label`
-- `version`
-- `provider_class nullable`
-- `is_core`
-- `is_active`
-- `manifest_json`
+- `id`, `code`, `label`, `current_version_id nullable`
+- `is_core`, `is_active`, `source_key`
+- یکتای `code`
+
+### `module_versions`
+- `id`, `module_id`, `version`
+- `provider_class nullable`, `core_constraint`
+- `manifest_json`, `manifest_hash`, `released_at`
+- یکتای `(module_id, version)`؛ immutable
 
 ### `module_dependencies`
-- `module_id`
-- `depends_on_module_id`
-- `version_constraint`
+- `module_version_id`, `dependency_module_code`
+- `version_constraint`, `required`
+
+### `module_schema_migrations`
+- `module_version_id`, `migration_name`, `checksum`, `batch`
+- `status`: `applying | applied | failed | rolled_back`
+- `applied_at`, `last_error`
 
 ### `store_modules`
-- `store_id`
-- `module_id`
-- `enabled`
-- `installed_version`
-- `settings_json`
-- `enabled_at`
-- `disabled_at`
+- `store_id`, `module_id`
+- `installed_module_version_id nullable`, `target_module_version_id nullable`
+- `status`: `installing | installed | enabling | enabled | disabling | disabled | upgrading | upgrade_pending | uninstalling | failed | retired`
+- `settings_json`, `installed_manifest_hash`
+- `installed_at`, `enabled_at`, `disabled_at`
+- `lock_version`, `updated_by`, `last_error_code`, `last_error_message`
+- یکتای `(store_id, module_id)`
+
+### `module_lifecycle_operations`
+- `id` UUID، `store_id`, `module_id`
+- `operation`, `status`, `idempotency_key`, `request_hash`
+- `from_status`, `to_status`, `from_version`, `to_version`
+- `actor_id`, `error_code`, `error_message`, `started_at`, `finished_at`
+
+### `module_lifecycle_events`
+- `operation_id`, `store_id`, `module_id`
+- `event`, `from_status`, `to_status`, `actor`, `reason`, `created_at`
 
 قواعد:
-- catalog فقط deployment-controlled و allowlisted است.
-- provider واقعاً bootstrap می‌شود.
-- disable فقط عملیات جدید را می‌بندد.
-- داده و سندهای تاریخی حذف نمی‌شوند.
+- Catalog فقط deployment-controlled و allowlisted است؛ DB mirror قابل Audit است.
+- Provider واقعاً bootstrap می‌شود ولی فعال‌سازی عملیات per-store و fail-closed است.
+- Core Module همیشه فعال است و disable/uninstall نمی‌شود.
+- disable فقط عملیات جدید را می‌بندد؛ داده و سندهای تاریخی حذف نمی‌شوند.
+- schema migration یک‌بار per tenant DB و enable/settings per-store است.
+- خطای hash/version/state به global default فعال تبدیل نمی‌شود.
 
 ## ۶.۲ RBAC
 
-### `roles`
 ### `permissions`
+- `id`, `module_id`, `namespace`, `permission_key`, `code`
+- `label`, `description`
+- `is_system`, `is_active`, `version`
+- `introduced_in nullable`, `removed_in nullable`
+- یکتای `code` و `(module_id, permission_key)`؛ `code = namespace + '.' + permission_key`
+
+### `permission_scopes`
+- `permission_id`, `scope`: `global | store | branch | own`
+- کلید اصلی `(permission_id, scope)`
+
+### `roles`
+- `id`, `store_id nullable`, `store_scope_id`, `code`, `label`, `description`
+- `is_system`, `is_active`, `version`
+- `created_by`, `updated_by`
+- یکتای `(store_scope_id, code)`؛ `store_scope_id = COALESCE(store_id, 0)`
+
 ### `role_permissions`
+- `role_id`, `permission_id`, `scope`, `created_by nullable`
+- یکتای `(role_id, permission_id)`
+- FK مرکب `(permission_id, scope)` به `permission_scopes`
+
 ### `user_roles`
+- `id`, `user_id`, `role_id`
+- `store_id nullable`, `branch_id nullable`
+- `is_active`, `active_scope_key nullable`
+- `valid_from`, `valid_to nullable`
+- `assigned_by nullable`, `assigned_at`
+- `revoked_at nullable`, `revoked_by nullable`, `revocation_reason nullable`
+- `version`
+
+### `authorization_commands`
+- `actor_key`, `operation`, `idempotency_key`, `request_hash`
+- `resource_type`, `resource_id nullable`, `status`, `response_json`, `audit_log_id nullable`
+
+### `rbac_backfill_runs` / `rbac_backfill_rows`
+- provenance نسخهٔ mapping/catalog، high-water mark، کاربر، نقش/شعبهٔ مبدأ، hash و نتیجه
 
 قواعد:
-- پنج نقش فعلی و تمام capabilityهای `UserRole` seed می‌شوند.
-- `users.role` بعد از backfill deprecate می‌شود.
+- پنج نقش `manager`, `accountant`, `cashier`, `warehouse`, `viewer` و تمام ۲۶ capability فعلی seed می‌شوند.
+- backfill هیچ اختیار تازه‌ای اضافه نمی‌کند؛ Permission جدید Module بدون grant صریح باقی می‌ماند.
+- `users.role` بعد از parity deprecate می‌شود.
 - permissionهای ماژول namespace دارند، مثل `treasury.netting.post`.
-- authorization در Gate/Policy و Service انجام می‌شود.
-- scope مجوز: `global | store | branch | own`.
+- ترتیب enforcement: Authentication، Module Guard، Permission، Scope، Policy/Service.
+- authorization در Route/Policy/Service انجام می‌شود؛ UI و Menu فقط نمایش‌دهنده‌اند.
+- wildcard مجاز نیست؛ Superadmin نیز Permission صریح دارد.
 
 ## ۶.۳ Dynamic Menu
 
 ### `menu_items`
-- `module_id nullable`
-- `parent_id nullable`
-- `code`
-- `label`
-- `type`: `group | item | separator`
-- `icon_key`
-- `route_name nullable`
-- `uri nullable`
-- `sort_order`
-- `is_active`
+- `id`, `store_id`, `module_id nullable`
+- `code`, `label`, `type`: `group | item | separator`
+- `icon_key nullable`, `route_name nullable`؛ `uri` در MVP غیرفعال
+- `is_active`, `permission_logic`: `any | all`
 - `visibility_conditions_json nullable`
+- `source_version`, `version`
+- یکتای `(store_id, code)`
+
+### `menu_item_placements`
+- `menu_item_id`
+- `surface`: `sidebar | topbar | quick_actions | settings`
+- `parent_menu_item_id nullable`, `sort_order`, `is_active`
+- یکتای `(menu_item_id, surface)`
 
 ### `menu_item_permissions`
-- `menu_item_id`
-- `permission_id`
-- `logic`: `any | all`
+- `menu_item_id`, `permission_id`
+- یکتای `(menu_item_id, permission_id)`
+
+### `menu_item_overrides`
+- `menu_item_id`, `placement_id nullable`
+- `label`, `icon_key`, `sort_order`, `is_active`
+- `updated_by`, `version`
 
 قواعد:
 - منو server-side و بر اساس module فعال + permission مؤثر ساخته می‌شود.
-- icon فقط از allowlist انتخاب می‌شود.
-- group بدون child visible نمایش داده نمی‌شود.
+- icon و route target فقط از allowlist انتخاب می‌شوند؛ external link در MVP غیرفعال است.
+- group بدون child visible و separator یتیم/ابتدای/پایان/متوالی حذف می‌شود.
+- placement جدا باعث می‌شود sidebar/topbar/quick action بدون fork و با ترتیب مستقل ساخته شوند.
+- override Tenant پس از upgrade حفظ می‌شود.
 - مخفی‌بودن منو جایگزین مسدودسازی endpoint نیست.
 
 ---
@@ -757,10 +827,13 @@ warehouse
 - Tax Report با GL و InvoiceTaxLine تطبیق داده می‌شود.
 
 ## ۷.۵ ماژول و دسترسی
-- Module غیرفعال، عملیات جدید را deny می‌کند.
-- Permission در Service نیز کنترل می‌شود، نه فقط UI.
-- Menu فقط نمایش‌دهنده است.
-- حذف Module دادهٔ مالی تاریخی را حذف نمی‌کند.
+- Catalog/Provider فقط deployment-controlled و allowlisted است؛ خطای hash/version/state fail-closed است.
+- Module غیرفعال، عملیات جدید را در Route/Service/Job deny می‌کند؛ گزارش تاریخی باقی می‌ماند.
+- Core Module همیشه فعال است و هسته بدون Module اختیاری اجرا می‌شود.
+- Permission، Scope و Policy در Service و SQL query نیز کنترل می‌شوند، نه فقط UI.
+- Menu فقط نمایش‌دهنده است و برای sidebar/topbar/quick_actions/settings از placement مستقل استفاده می‌کند.
+- حذف/retire Module داده، سند، Audit یا grant تاریخی را حذف نمی‌کند.
+- تغییر Module/Role/Permission/Menu با Audit، version و idempotency ثبت می‌شود.
 
 ---
 
@@ -774,7 +847,7 @@ warehouse
 - Receipt/Payment و Customer/Supplier فعلی حفظ می‌شوند.
 
 ## ۸.۲ مرحلهٔ Backfill
-- `users.role` به `user_roles`.
+- `users.role` با bundleهای محافظه‌کارانه Branch/MAIN/Tenant admin به `user_roles`؛ بدون گسترش scope و با parity پنج نقش × ۲۶ capability.
 - Customer/Supplier به `party_role_assignments` و Party/Warehouse/TreasuryAccount به Dimension Value.
 - `journal_entry_lines.party_id` به Dimension نوع Party با ترجیح snapshot/Audit؛ نبود شاهد quarantine.
 - Document Party Role فقط با شاهد یا `legacy_document_type` labeled.
@@ -783,7 +856,8 @@ warehouse
 - واحدهای متنی فعلی به Registry با گزارش موارد مبهم.
 - Receipt/Payment/Allocationها به Treasury Document/Allocation؛ on-account و advance تفکیک می‌شوند.
 - Openingهای GL و Inventory به Opening Batch سازگاری با `opening_scope=legacy_compatibility`.
-- config module و منوی فعلی به registry دیتابیسی.
+- Catalog/config ماژول به `modules/module_versions/store_modules`؛ رکورد unknown quarantine.
+- منوهای TypeScript به Menu Item و placementهای sidebar/topbar/quick_actions/settings با کد و ترتیب پایدار.
 
 ## ۸.۳ مرحلهٔ Dual-write
 - پیش از high-water mark، legacy منبع حقیقت دادهٔ تاریخی است؛ پس از آن مدل هدف منبع حقیقت اسناد جدید است و legacy فقط projection سازگاری است.
@@ -791,20 +865,22 @@ warehouse
 - Treasury Document جدید با Receipt/Payment compatibility در همان Transaction sync شود؛ فقط یک JE مجاز است.
 - idempotency و source-event key بین مدل هدف و projection مشترک است.
 - reconciliation مغایرت، Cutover را متوقف می‌کند و اصلاح خودکار با JE دوم مجاز نیست.
-- Permission جدید با capabilityهای فعلی مقایسه و parity test شود.
+- `module+module_id` و `enabled+status`، User+UserRole+`users.role` و Menu DB+adapter در همان Transaction dual-write شوند.
+- Permission جدید با capabilityهای فعلی، routeهای baseline و scopeها مقایسه و parity test شود.
 
 ## ۸.۴ مرحلهٔ Switch
 - Serviceها فقط از مدل جدید بخوانند.
 - گزارش‌ها به Snapshot و Dimension جدید منتقل شوند.
-- Menu از server ساخته شود.
-- Authorization از Gate/Policy استفاده کند.
+- Menu از server و placementهای پویا ساخته شود.
+- Module Guard، Authorization و SQL scope از Gate/Policy/Service جدید استفاده کند.
 
 ## ۸.۵ مرحلهٔ Contract
 - ستون‌های قدیمی فقط پس از تست parity و backup حذف شوند.
 - rollback تا پایان مرحلهٔ Switch غیرمخرب است.
 - هیچ backfill خودکار برای داده‌ای که شواهد تاریخی ندارد انجام نمی‌شود.
 - backfill هیچ JE، تاریخ، actor یا Audit جعلی نمی‌سازد؛ اجرای آن در runهای قابل Audit ثبت می‌شود.
-- طرح فیزیکی مرحله‌به‌مرحله، نگاشت منابع و parity gate در `P0-02` تعیین شده است.
+- حذف `store_modules.module/enabled` و `users.role` فقط پس از parity و backup انجام می‌شود.
+- طرح فیزیکی مرحله‌به‌مرحله، نگاشت منابع و parity gate در `P0-02` تا `P0-04` تعیین شده است.
 
 ---
 
@@ -819,9 +895,10 @@ warehouse
 | D-05 ✅ | دامنهٔ Currency | نرخ تاریخی، realized FX، precision و قفل ارز پایه؛ بدون period-end revaluation | P0-03، C01 |
 | D-06 | دامنهٔ Unit Conversion | واحد پایه + conversion ساده در MVP | C07 |
 | D-07 | Tax Rate تاریخ‌دار | بله، با snapshot روی سند | C09 |
-| D-08 | Module Catalog | DB metadata + deployment allowlist | P0-04 |
-| D-09 | Menu | server-side metadata + permission | C12 |
+| D-08 ✅ | Module Catalog و Lifecycle | Catalog/version/dependency deployment-controlled؛ state per-store و schema per-tenant DB | P0-04 |
+| D-09 ✅ | Menu | server-side metadata + permission + placement برای چهار surface | P0-04، C12 |
 | D-10 ✅ | Opening Inventory | اتصال به Opening Batch و حذف JE مستقل برای Opening جدید؛ تاریخچه با Batch سازگاری حفظ می‌شود | P0-02، C06 |
+| D-11 ✅ | بسته‌بندی Module | modular monolith داخلی/local Composer؛ بدون ZIP/PHP upload توسط tenant | P0-04 |
 
 ---
 
@@ -842,18 +919,22 @@ warehouse
 
 ---
 
-# ۱۱. خروجی P0-02/P0-03 و مرحلهٔ بعد
+# ۱۱. خروجی P0-02 تا P0-04 و مرحلهٔ بعد
 
-خروجی `P0-02` در `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md` و خروجی `P0-03` در `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md` تولید شد.
+خروجی‌های طراحی:
 
-P0-03 موارد زیر را نهایی کرد:
+- `P0-02`: `.codex/MVP-CODING-ACCOUNT-PACK-AND-POSTING-MATRIX.md`
+- `P0-03`: `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md`
+- `P0-04`: `.codex/MVP-MODULE-RBAC-AND-DYNAMIC-MENU-CONTRACTS.md`
 
-1. مدل فیزیکی Dimension و Valueهای source-backed
-2. Party Role، Assignment و Document Party Role با `party_id` صریح
-3. سازگاری `party_id` قدیمی و snapshot/reversal
-4. تسویه ارزی، on-account و Netting اصلاح‌شده
-5. Opening شعب/انبارهای دیررس
-6. منبع حقیقت و Transaction مشترک Dual-write
-7. backfill و parity test
+P0-04 موارد زیر را نهایی کرد:
 
-مرحلهٔ بعد `P0-04` است: نهایی‌سازی قرارداد Module، Permission و Menu. کدنویسی فاز ۱ پس از تکمیل تسک‌های طراحی `P0-04` تا `P0-06` آغاز می‌شود.
+1. Catalog/Version/Dependency و Provider allowlist‌شده
+2. Lifecycle، migration ledger، rollback و fail-closed بودن
+3. Permission/Role/UserRole با scope و Service/SQL enforcement
+4. backfill محافظه‌کارانه پنج نقش × ۲۶ capability
+5. Menu پویا با placement برای sidebar/topbar/quick_actions/settings
+6. Audit/Idempotency/Cache و parity
+7. جداسازی فیزیکی POS از Core به‌عنوان شرط C10
+
+مرحلهٔ بعد `P0-05` است: برنامهٔ نهایی مهاجرت و افتتاح داده‌های فعلی. کدنویسی فاز ۱ پس از تکمیل و تأیید `P0-05/P0-06` آغاز می‌شود.
