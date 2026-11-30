@@ -536,7 +536,8 @@ warehouse
 - `warehouse_id nullable`
 - `opening_date`
 - `status`: `draft | posted | zero | reversed | cancelled`
-- `journal_entry_id nullable`
+- `journal_entry_id nullable` unique
+- `source_type nullable`, `source_id nullable` برای provenance
 - `idempotency_key`
 - `request_hash`
 - `created_by`, `posted_by`, `posted_at`
@@ -555,7 +556,8 @@ warehouse
 - `sort_order`
 
 ### اتصال انبار و lifecycle
-- `inventory_openings.opening_batch_id`
+- `inventory_openings.opening_batch_id` unique
+- `inventory_openings.accounting_period_id`, `posted_at`, `posted_by`
 - `inventory_opening_items` منبع خطوط Inventory Opening هستند.
 - Branch: `activation_status`, `activated_on`, `opening_status`, `opening_completed_at`
 - Warehouse: `initialization_status`, `activated_on`
