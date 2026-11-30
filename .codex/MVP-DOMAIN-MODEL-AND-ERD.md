@@ -191,6 +191,7 @@ erDiagram
     MODULE ||--o{ MODULE_VERSION : versions
     MODULE_VERSION ||--o{ MODULE_DEPENDENCY : depends_on
     MODULE_VERSION ||--o{ MODULE_SCHEMA_MIGRATION : schema_ledger
+    MODULE ||--o{ MODULE_SCHEMA_UPGRADE_RUN : schema_upgrade
     MODULE ||--o{ STORE_MODULE : installed_state
     MODULE_VERSION ||..o{ STORE_MODULE : installed_version
     STORE ||--o{ STORE_MODULE : enables
@@ -198,6 +199,7 @@ erDiagram
     MODULE_LIFECYCLE_OPERATION ||--o{ MODULE_LIFECYCLE_EVENT : events
     MODULE ||--o{ PERMISSION : contributes
     PERMISSION ||--o{ PERMISSION_SCOPE : allows
+    PERMISSION ||--o{ RBAC_CAPABILITY_MAPPING : mapped
     ROLE ||--o{ ROLE_PERMISSION : grants
     PERMISSION ||--o{ ROLE_PERMISSION : permission
     USER ||--o{ USER_ROLE : assigned
@@ -210,6 +212,7 @@ erDiagram
     PERMISSION ||--o{ MENU_ITEM_PERMISSION : permission
     MENU_ITEM ||--o{ MENU_ITEM_OVERRIDE : customized
     MENU_ITEM_PLACEMENT ||..o{ MENU_ITEM_OVERRIDE : placement_override
+    STORE ||--o| STORE_NAVIGATION_STATE : navigation_state
 ```
 
 ---
@@ -670,6 +673,12 @@ warehouse
 - `status`: `applying | applied | failed | rolled_back`
 - `applied_at`, `last_error`
 
+### `module_schema_upgrade_runs`
+- `id` UUID، `module_id`, `from_module_version_id`, `to_module_version_id`
+- `status`: `pending | running | succeeded | failed | rolled_back`
+- `lock_owner`, `idempotency_key`, `request_hash`
+- `started_at`, `finished_at`, `error_code`, `error_message`
+
 ### `store_modules`
 - `store_id`, `module_id`
 - `installed_module_version_id nullable`, `target_module_version_id nullable`
@@ -694,7 +703,8 @@ warehouse
 - Provider واقعاً bootstrap می‌شود ولی فعال‌سازی عملیات per-store و fail-closed است.
 - Core Module همیشه فعال است و disable/uninstall نمی‌شود.
 - disable فقط عملیات جدید را می‌بندد؛ داده و سندهای تاریخی حذف نمی‌شوند.
-- schema migration یک‌بار per tenant DB و enable/settings per-store است.
+- schema migration و lock آن در سطح tenant DB + module است؛ enable/settings/activation در سطح Store.
+- `store_modules.installed_module_version_id` projection سازگاری است و نباید schema skew مستقل بسازد.
 - خطای hash/version/state به global default فعال تبدیل نمی‌شود.
 
 ## ۶.۲ RBAC
@@ -737,7 +747,13 @@ warehouse
 ### `rbac_backfill_runs` / `rbac_backfill_rows`
 - provenance نسخهٔ mapping/catalog، high-water mark، کاربر، نقش/شعبهٔ مبدأ، hash و نتیجه
 
+### `rbac_capability_mappings`
+- `legacy_capability`, `permission_id`, `scope`
+- `mapping_version`, `catalog_hash`, `is_required`
+- یکتای `(mapping_version, legacy_capability, permission_id)`
+
 قواعد:
+- Module پایه با کد `core` پیش از Permission/Menu/Account Pack seed می‌شود؛ `core.accounting` فقط نام Account Pack است.
 - پنج نقش `manager`, `accountant`, `cashier`, `warehouse`, `viewer` و تمام ۲۶ capability فعلی seed می‌شوند.
 - backfill هیچ اختیار تازه‌ای اضافه نمی‌کند؛ Permission جدید Module بدون grant صریح باقی می‌ماند.
 - `users.role` بعد از parity deprecate می‌شود.
@@ -751,7 +767,8 @@ warehouse
 ### `menu_items`
 - `id`, `store_id`, `module_id nullable`
 - `code`, `label`, `type`: `group | item | separator`
-- `icon_key nullable`, `route_name nullable`؛ `uri` در MVP غیرفعال
+- `icon_key nullable`, `tone nullable`, `badge_icon_key nullable`
+- `route_name nullable`؛ `uri` در MVP غیرفعال
 - `is_active`, `permission_logic`: `any | all`
 - `visibility_conditions_json nullable`
 - `source_version`, `version`
@@ -760,22 +777,30 @@ warehouse
 ### `menu_item_placements`
 - `menu_item_id`
 - `surface`: `sidebar | topbar | quick_actions | settings`
-- `parent_menu_item_id nullable`, `sort_order`, `is_active`
-- یکتای `(menu_item_id, surface)`
+- `parent_menu_item_id nullable`, `parent_scope_key`, `sort_order`, `is_active`
+- یکتای `(menu_item_id, surface)` و `(surface, parent_scope_key, sort_order)`
 
 ### `menu_item_permissions`
 - `menu_item_id`, `permission_id`
 - یکتای `(menu_item_id, permission_id)`
 
 ### `menu_item_overrides`
-- `menu_item_id`, `placement_id nullable`
-- `label`, `icon_key`, `sort_order`, `is_active`
+- `menu_item_id`, `placement_id nullable`, `placement_scope_key`
+- `label`, `icon_key`, `tone`, `badge_icon_key`, `sort_order`, `is_active`
 - `updated_by`, `version`
+- یکتای `(menu_item_id, placement_scope_key)`
+
+### `store_navigation_state`
+- `store_id` PK
+- `menu_version`, `permission_version`, `module_state_version`
+- `updated_at`
 
 قواعد:
 - منو server-side و بر اساس module فعال + permission مؤثر ساخته می‌شود.
-- icon و route target فقط از allowlist انتخاب می‌شوند؛ external link در MVP غیرفعال است.
+- icon، tone و badge_icon فقط از allowlist انتخاب می‌شوند؛ external link در MVP غیرفعال است.
 - group بدون child visible و separator یتیم/ابتدای/پایان/متوالی حذف می‌شود.
+- override مخصوص placement بر override سراسری اولویت دارد و هر سطح حداکثر یک override دارد.
+- `store_navigation_state` منبع نسخه‌های Cache و invalidation است.
 - placement جدا باعث می‌شود sidebar/topbar/quick action بدون fork و با ترتیب مستقل ساخته شوند.
 - override Tenant پس از upgrade حفظ می‌شود.
 - مخفی‌بودن منو جایگزین مسدودسازی endpoint نیست.
@@ -856,8 +881,8 @@ warehouse
 - واحدهای متنی فعلی به Registry با گزارش موارد مبهم.
 - Receipt/Payment/Allocationها به Treasury Document/Allocation؛ on-account و advance تفکیک می‌شوند.
 - Openingهای GL و Inventory به Opening Batch سازگاری با `opening_scope=legacy_compatibility`.
-- Catalog/config ماژول به `modules/module_versions/store_modules`؛ رکورد unknown quarantine.
-- منوهای TypeScript به Menu Item و placementهای sidebar/topbar/quick_actions/settings با کد و ترتیب پایدار.
+- Catalog/config ماژول به `modules/module_versions/store_modules`؛ schema upgrade در tenant DB و activation در Store؛ رکورد unknown quarantine.
+- منوهای TypeScript به Menu Item، placementهای sidebar/topbar/quick_actions/settings و `store_navigation_state` با کد و ترتیب پایدار.
 
 ## ۸.۳ مرحلهٔ Dual-write
 - پیش از high-water mark، legacy منبع حقیقت دادهٔ تاریخی است؛ پس از آن مدل هدف منبع حقیقت اسناد جدید است و legacy فقط projection سازگاری است.

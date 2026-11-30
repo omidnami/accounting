@@ -2,9 +2,11 @@
 
 تسک: `P0-04`
 تاریخ: ۲۰۲۶-۱۱-۳۰
-وضعیت: طراحی نهایی؛ اجرایی‌نشده
+وضعیت: طراحی نهایی پس از اصلاحیهٔ ممیزی؛ اجرایی‌نشده
 وابستگی: `P0-01`, `P0-03`
 خروجی بعدی: `P0-05` — برنامهٔ نهایی مهاجرت و افتتاح داده‌ها
+
+اصلاحیهٔ ممیزی: ۲۰۲۶-۱۱-۳۰ — قفل schema در سطح tenant، تفکیک عملیات تاریخی، freeze کردن Dual-write RBAC، نگاشت کامل ۲۶ capability و اصلاح قرارداد Menu/Provider.
 
 این سند قرارداد Module Catalog، Provider، Lifecycle، Permission، Role و Menu پویا را قبل از کدنویسی تعیین می‌کند. هیچ کد، migration، Seeder یا رفتار runtime در این تسک تغییر نکرده است.
 
@@ -28,6 +30,10 @@
 8. Menu از server و بر اساس module فعال + permission مؤثر ساخته می‌شود؛ group بدون child visible حذف می‌شود.
 9. هسته بدون هیچ Module اختیاری قابل اجرا و تست است.
 10. Print Agent، طراح فاکتور/سربرگ و Industry Packهای صنفی همچنان خارج از دامنهٔ MVP هستند.
+11. کد ماژول پایه canonical، `core` است؛ `core.accounting` فقط نام Account Pack است.
+12. schema upgrade ماژول در سطح **tenant DB + module** قفل می‌شود؛ activation و settings در سطح Store می‌مانند.
+13. عملیات جدید، مشاهدهٔ تاریخی و اصلاح تاریخی سه کلاس مستقل با سیاست Module Guard جدا هستند.
+14. تا پایان Switch، multi-role/custom-role که در `users.role` قابل projection نیستند freeze می‌شوند.
 
 ---
 
@@ -77,7 +83,7 @@ Manifest یک JSON schema نسخه‌دار است؛ کلید ناشناخته،
   "core_constraint": "^1.0",
   "provider_class": "App\\Modules\\Warranty\\WarrantyServiceProvider",
   "dependencies": [
-    {"code": "core.accounting", "constraint": "^1.0"}
+    {"code": "core", "constraint": "^1.0"}
   ],
   "capabilities": ["warranty.manage"],
   "permissions": [
@@ -173,6 +179,16 @@ Manifest باید حداقل شامل باشد:
 
 این جدول در سطح tenant database است؛ migration ماژول یکبار برای DB اجرا می‌شود، نه یکبار برای هر Store.
 
+#### `module_schema_upgrade_runs`
+
+- `id` UUID، `module_id`, `from_module_version_id`, `to_module_version_id`
+- `status`: `pending | running | succeeded | failed | rolled_back`
+- `lock_owner`, `idempotency_key`, `request_hash`
+- `started_at`, `finished_at`, `error_code`, `error_message`
+- یکتای `(module_id, to_module_version_id, idempotency_key)`
+
+این جدول مالک قفل و وضعیت ارتقای schema در سطح tenant است؛ `store_modules` فقط activation/version سازگاری هر Store را نگه می‌دارد.
+
 #### `store_modules`
 
 - `store_id`, `module_id`
@@ -202,7 +218,7 @@ Manifest باید حداقل شامل باشد:
 - `event`, `from_status`, `to_status`
 - `actor`, `reason`, `created_at`
 
-Lifecycle operation/eventها append-only و قابل Audit هستند؛ state، operation، Audit و Outbox باید اتمی باشند.
+`module_lifecycle_operations` یک state row قابل transition است و هر تغییر آن Audit می‌شود؛ `module_lifecycle_events` append-only است. state، operation، Audit و Outbox باید اتمی باشند.
 
 ### ۳.۴ Discovery و Sync
 
@@ -222,6 +238,8 @@ php artisan modules:validate --module=...
 5. Permission/Menu code تکراری و تداخل Account Pack متوقف می‌شود.
 6. `manifest_hash` ثبت و در هر install/upgrade دوباره بررسی می‌شود.
 7. sync idempotent است و رکورد موجود را بدون تغییر نسخه بازنویسی نمی‌کند.
+8. ماژول پایهٔ `core` و نسخهٔ آن پیش از Permission/Menu/Account Pack seed می‌شود؛ `core.accounting` نام Account Pack است، نه کد Module.
+9. `permissions.namespace` فقط پیشوند دامنه است (مثل `core.sales`) و مالکیت Permission با `module_id=core` کنترل می‌شود؛ namespace نباید به‌عنوان Module مستقل تفسیر شود.
 
 ### ۳.۵ Effective Enablement و خطا
 
@@ -250,21 +268,22 @@ effectiveEnabled(module, store) =
 Provider باید interface عمومی core را implement کند و در allowlist باشد.
 
 ```text
-register(ModuleRuntimeContext $context): void
-boot(ModuleRuntimeContext $context): void
-install(ModuleLifecycleContext $context): void
-enable(ModuleLifecycleContext $context): void
-disable(ModuleLifecycleContext $context): void
-upgrade(ModuleUpgradeContext $context): void
-uninstall(ModuleLifecycleContext $context): void
+register(ModuleDeploymentContext $context): void
+boot(ModuleDeploymentContext $context): void
+install(ModuleStoreContext $context): void
+enable(ModuleStoreContext $context): void
+disable(ModuleStoreContext $context): void
+upgrade(ModuleStoreContext $context): void
+uninstall(ModuleStoreContext $context): void
 health(): ModuleHealthReport
 ```
 
 قواعد:
 
-- `register` فقط binding و discovery می‌کند؛ وابستگی به Store یا DB ندارد.
-- `boot` route/controller/page/listener را برای package مجاز ثبت می‌کند؛ اجرای عملیات با Module Guard کنترل می‌شود.
-- lifecycle hookها context شامل Store، Module version، settings، actor و request hash دارند.
+- `register` و `boot` سراسری و deployment-wide هستند و Store/DB tenant را به‌عنوان state دائمی نمی‌گیرند؛ فقط binding، route، listener و contributor مجاز را ثبت می‌کنند.
+- `ModuleDeploymentContext` شامل edition، core version، manifest و deployment revision است؛ نه Store.
+- `ModuleStoreContext` شامل Store، Module version، settings، actor و request hash است و فقط در lifecycle/request/job ساخته می‌شود.
+- `boot` route/controller/page/listener را برای package مجاز ثبت می‌کند؛ اجرای عملیات با Module Guard و Permission per-store کنترل می‌شود.
 - Provider نباید مستقیماً JE یا InventoryMovement نهایی بسازد؛ فقط `PostingService` و `InventoryService` مجازند.
 - Provider نباید نام Module اختیاری دیگر را import کند؛ وابستگی از manifest/resolver عبور می‌کند.
 - core هرگز Provider class اختیاری را مستقیم instantiate نمی‌کند.
@@ -297,7 +316,7 @@ Available
 3. بررسی core constraint، dependency closure، settings و conflict.
 4. dry-run migration/seeder و بررسی schema.
 5. backup پیش از تغییر schema.
-6. اجرای migration ماژول در tenant DB و ثبت `module_schema_versions`.
+6. اجرای migration ماژول در tenant DB و ثبت `module_schema_migrations` و `module_schema_upgrade_runs`.
 7. اجرای seeder مخصوص Store.
 8. ساخت `store_modules` با وضعیت `installed`.
 9. ثبت lifecycle event، Audit و Outbox.
@@ -315,29 +334,53 @@ Install تا پایان همهٔ مراحل، Module را Enabled نمی‌کن�
 
 هیچ permission جدیدی به‌صورت خودکار به Roleها grant نمی‌شود.
 
-### ۴.۵ Disable
+### ۴.۵ Disable و سه کلاس عملیات
 
 - پیش از تغییر وضعیت، reverse dependencyهای Enabled بررسی می‌شوند؛ وابستگیِ لازمِ یک Module فعال نمی‌تواند بدون هماهنگی disable شود.
-- وضعیت در Transaction به `disabled` تغییر می‌کند و Module Guard بلافاصله عملیات جدید را deny می‌کند.
+- وضعیت در Transaction به `disabled` تغییر می‌کند و Module Guard برای عملیات جدید اعمال می‌شود.
 - schedule و listenerهای عملیات جدید متوقف می‌شوند.
 - menu مربوط پنهان می‌شود.
-- گزارش، مشاهدهٔ تاریخی و سفارش‌های ثبت‌شده باقی می‌مانند.
-- reversal/correction سند تاریخی فقط با permission صریح و سیاست manifest مجاز است؛ disable مانع اصلاح اجباری تاریخی نمی‌شود.
 - jobهای در حال اجرا که اثر مالی ایجاد می‌کنند، یا پیش از disable کامل می‌شوند یا به dead-letter می‌روند؛ skip خاموش مجاز نیست.
 - hook پایدارسازی پس از commit خطا دهد، Module در حالت disabled می‌ماند و هشدار ثبت می‌شود.
 
+سه کلاس عملیات باید جدا شوند:
+
+| کلاس | نیاز به Module Enabled | Permission | رفتار |
+|---|---|---|---|
+| `new_write` | بله | Permission عملیات | پس از disable ممنوع |
+| `historical_read` | خیر؛ فقط Module/Route deployed | `*.history.view` یا permission گزارش | مجاز با scope و Audit خواندن |
+| `historical_correction` | خیر؛ فقط Module/Route deployed | `*.history.correct` یا `*.reverse` + دلیل | فقط اصلاح/معکوس اثر موجود، بدون عملیات تجاری جدید |
+
+قواعد:
+
+- `ModuleGuard::requireEnabled` فقط برای `new_write` است؛ برای read/correction از `requireDeployed` استفاده می‌شود.
+- manifest می‌تواند `allow_when_module_disabled=true` را فقط برای read/correction اعلام کند، نه new_write.
+- اگر کد/Route ماژول retired شده باشد، اصلاح از مسیر adjustment core با Audit و تأیید مالک محصول انجام می‌شود.
+- گزارش‌ها و سندهای تاریخی هرگز با disable حذف یا از دسترس خارج نمی‌شوند.
+
 ### ۴.۶ Upgrade
 
-1. کد/نسخهٔ جدید فقط با deployment منتشر می‌شود.
-2. Store به `upgrade_pending` می‌رود و maintenance window فعال است.
-3. backup و checksum گرفته می‌شود و تأثیر بر reverse dependencyها/preflight می‌شود.
-4. migrationهای جدید با checkpoint اجرا می‌شوند.
-5. seeder و compatibility adapter اجرا می‌شود.
-6. parity اسناد، permission و menu بررسی می‌شود.
-7. وضعیت قبلی Enabled/Disabled بازسازی می‌شود.
-8. در خطا، `upgrade_failed` ثبت و Module فعال نمی‌شود.
+ارتقای schema و ارتقای activation دو مرحلهٔ جدا هستند:
 
-DDL در MySQL/MariaDB لزوماً transactional نیست؛ بنابراین migration runner باید checkpoint و rollback script داشته باشد و بر اجرای کامل تکیه نکند.
+**الف) ارتقای schema در سطح tenant**
+
+1. کد/نسخهٔ جدید فقط با deployment منتشر می‌شود.
+2. `module_schema_upgrade_runs` قفل `(tenant_db, module)` را می‌گیرد؛ lock در سطح Store کافی نیست.
+3. همهٔ Storeهای Enabled و dependencyها از نظر سازگاری preflight می‌شوند.
+4. backup و checksum گرفته می‌شود و maintenance window برای Storeهای تحت تأثیر فعال می‌شود.
+5. migrationهای جدید یک‌بار در tenant DB با checkpoint اجرا می‌شوند.
+6. `module_schema_migrations`، `module_versions` و manifest hash به‌روزرسانی می‌شوند.
+7. در خطا، `module_schema_upgrade_runs.status=failed` و error code پایدار ثبت می‌شود؛ Module فعال نمی‌شود.
+
+**ب) فعال‌سازی نسخه در سطح Store**
+
+1. هر Store وضعیت `upgrade_pending` می‌گیرد و `target_module_version_id` را می‌بیند.
+2. seeder/settings/compatibility adapter مخصوص Store اجرا می‌شود.
+3. parity اسناد، Permission و Menu همان Store بررسی می‌شود.
+4. وضعیت قبلی Enabled/Disabled بازسازی می‌شود.
+5. Storeهایی که schema جدید برایشان ناسازگار است، تا اصلاح در حالت disabled می‌مانند.
+
+DDL در MySQL/MariaDB لزوماً transactional نیست؛ بنابراین migration runner باید checkpoint، lock tenant-level و rollback script داشته باشد و بر اجرای کامل تکیه نکند. `store_modules.installed_module_version_id` فقط projection سازگاری است، نه مجوز مستقل برای schema skew.
 
 ### ۴.۷ Retire و Uninstall
 
@@ -388,8 +431,10 @@ REVERSE_DEPENDENCY_BLOCKS
 VERSION_MISMATCH
 TRANSITION_NOT_ALLOWED
 MIGRATION_CHECKSUM_MISMATCH
+UPGRADE_FAILED
 OPERATION_IN_PROGRESS
 MODULE_DISABLED
+RBAC_LEGACY_PROJECTION_UNSUPPORTED
 ```
 
 خطا باید fail-closed باشد؛ پیام فنی می‌تواند redacted شود، اما code و operation id برای Audit باقی می‌ماند.
@@ -477,7 +522,7 @@ Business eventها الگوی `<module>.<aggregate>.<action>` دارند. listen
 
 - `permission_id`, `scope`
 - کلید اصلی `(permission_id, scope)`
-- هر Permission فعال حداقل یک scope مجاز دارد.
+- هر Permission فعال حداقل یک scope مجاز دارد؛ این invariant در Service/Trigger و تست کنترل می‌شود.
 
 #### `roles`
 
@@ -517,14 +562,23 @@ Business eventها الگوی `<module>.<aggregate>.<action>` دارند. listen
 - `actor_key`, `operation`, `idempotency_key`, `request_hash`
 - `resource_type`, `resource_id nullable`
 - `status`, `response_json`, `audit_log_id nullable`
+- `expires_at`, `purged_at nullable`
 - یکتای `(actor_key, operation, idempotency_key)`
 - `response_json` فقط ID/status/metadata غیرحساس دارد؛ token، password و secret مجاز نیستند.
+- `expires_at` حداقل از پنجرهٔ retry بیشتر است؛ purge فقط پس از retention و با Audit انجام می‌شود.
 
 #### `rbac_backfill_runs` و `rbac_backfill_rows`
 
 - run: `mapping_version`, `catalog_hash`, `source_high_water_mark`, `status`, counts، actor/system و زمان
 - row: `user_id`, `source_role`, `source_branch_id`, `source_user_version`, `payload_hash`, `target_assignment_id`, `status`, `error`
 - یکتای `(run_id, user_id)` و `(user_id, payload_hash)` برای rerun بی‌اثر
+
+#### `rbac_capability_mappings`
+
+- `legacy_capability`, `permission_id`, `scope`
+- `mapping_version`, `catalog_hash`, `is_required`
+- یکتای `(mapping_version, legacy_capability, permission_id)`
+- این جدول منبع parity پنج نقش × ۲۶ capability است و بدون آن backfill اجرا نمی‌شود.
 
 ### ۵.۴ نقش‌های فعلی و backfill
 
@@ -537,6 +591,57 @@ Business eventها الگوی `<module>.<aggregate>.<action>` دارند. listen
 | `cashier` | `sales.manage`؛ دسترسی POS فعلی از همین capability مشتق می‌شود |
 | `warehouse` | `inventory.reports.view`, `inventory.counts.manage`, `inventory.transfers.manage`؛ بدون Opening Inventory |
 | `viewer` | هیچ capabilityی |
+
+#### نگاشت کامل ۲۶ capability
+
+این جدول مرجع parity است؛ نام Permissionها قابل تغییر است، اما نگاشت نسخه‌دار و نتیجهٔ دسترسی باید بدون گسترش اختیار باقی بماند.
+
+| # | Capability فعلی | Permission جدید | Scope پیشنهادی |
+|---:|---|---|---|
+| ۱ | `canApproveJournalEntries` | `core.accounting.journal.post`, `core.accounting.journal.reverse` | branch/store/global |
+| ۲ | `canViewFinancialReports` | `core.reporting.financial.view`, `core.reporting.financial.export` | branch/store/global |
+| ۳ | `canManageParties` | `core.parties.profile.view/create/update` | store/global |
+| ۴ | `canManageProducts` | `core.catalog.product.view/create/update`, `core.catalog.category.manage`, `core.catalog.tracking.manage`, `core.inventory.opening.create` | product/category: store/global؛ tracking/opening: branch/store/global |
+| ۵ | `canViewInventoryReports` | `core.inventory.report.view`, `core.inventory.alert.acknowledge` | branch/store/global |
+| ۶ | `canViewInventoryCosts` | `core.inventory.cost.view` | branch/store/global |
+| ۷ | `canManageStockCounts` | `core.inventory.count.view/create`, `update_own/delete_own`, `update_any/delete_any` | view/create: branch/store/global؛ own: own؛ any: branch/store/global |
+| ۸ | `canPostStockCounts` | `core.inventory.count.post` + `core.accounting.journal.post` | branch/store/global |
+| ۹ | `canTransferInventory` | `core.inventory.transfer.create` | branch/store/global |
+| ۱۰ | `canManageSales` | `core.sales.invoice.view/create/update/delete`, `core.sales.lookup.use`, `core.sales.print.queue`, `pos.session.open/close`, `pos.sale.checkout` | branch/store/global |
+| ۱۱ | `canConfirmSales` | `core.sales.invoice.confirm`, `core.sales.return.create/update/confirm/delete` + `core.accounting.journal.post` | branch/store/global |
+| ۱۲ | `canManageReceipts` | `core.treasury.receipt.view/create` + `core.accounting.journal.post` | branch/store/global |
+| ۱۳ | `canManagePurchases` | `core.purchasing.invoice.view/create/update/delete/confirm`, `core.purchasing.return.create/update/confirm/delete` + `core.accounting.journal.post` | branch/store/global |
+| ۱۴ | `canManagePayments` | `core.treasury.payment.view/create` + `core.accounting.journal.post` | branch/store/global |
+| ۱۵ | `canManageChecks` | `core.treasury.check.view/create/update/cancel/settle/bounce`, `pos.check.resolve` | branch/store/global |
+| ۱۶ | `canManageTreasury` | `core.treasury.account.view/create/update/status` | branch/store/global |
+| ۱۷ | `canManageUsers` | `core.identity.user.view/create/update/deactivate` | store/global |
+| ۱۸ | `canManageFiscalYears` | `core.accounting.fiscal_year.create/current` | store/global |
+| ۱۹ | `canManageStoreSettings` | `core.accounting.account.manage`, `core.printing.settings.manage`, `core.printing.station.manage` | account: store/global؛ printing: branch/store/global |
+| ۲۰ | `canManageBranches` | `core.organization.branch.manage` | store/global |
+| ۲۱ | `canSwitchBranches` | `core.organization.branch.switch` | store/global |
+| ۲۲ | `canCloseAccountingPeriods` | `core.accounting.period.close` | store/global |
+| ۲۳ | `canReopenAccountingPeriods` | `core.accounting.period.reopen` | store/global |
+| ۲۴ | `canCloseFiscalYears` | `core.accounting.fiscal_year.close` | store/global |
+| ۲۵ | `canReopenFiscalYears` | `core.accounting.fiscal_year.reopen` | store/global |
+| ۲۶ | `canViewAuditLogs` | `core.audit.logs.view/export` | store/global؛ رکورد `store_id=NULL` فقط global |
+
+Permissionهای پایه خارج از ۲۶ capability:
+
+- `core.platform.dashboard.view`
+- `core.identity.profile.self.manage`
+- `core.identity.security.self.manage`
+- `core.audit.activity.self.view`
+- `core.authorization.role.manage`
+- `core.authorization.assignment.manage`
+- `core.modules.lifecycle.manage`
+
+قواعد نگاشت:
+
+- این جدول باید در `rbac_capability_mappings` با `mapping_version` و `catalog_hash` ثبت شود.
+- هر Permission باید `permission_scopes` سازگار داشته باشد.
+- `canManageStockCounts` به `update_any/delete_any` و `update_own/delete_own` تفکیک می‌شود؛ Roleهای فعلی نباید `any` را خودکار بگیرند.
+- `canConfirmSales` و `canManagePurchases` علاوه بر Permission دامنه، `core.accounting.journal.post` را لازم دارند.
+- `pos.sale.post_own` فقط به Cashier و از مسیر مالکیت session/invoice معتبر است؛ Manual Journal را باز نمی‌کند.
 
 Permissionهای view و action باید جدا باشند؛ например `accounting.fiscal-years.view` برای accountant، اما close/reopen سال فقط manager. اشتباه فعلی منوی Opening Inventory برای warehouse نیز با seed درست اصلاح می‌شود، نه با حفظ خطای UI.
 
@@ -556,6 +661,8 @@ Permissionهای view و action باید جدا باشند؛ например `a
 9. parity برای ۵ نقش × ۲۶ capability، routeهای baseline و scopeهای global/store/branch/own اجرا می‌شود.
 10. حداقل یک Manager فعال با coverage کافی برای هر Store الزامی است؛ last-manager با lock و Transaction کنترل می‌شود.
 11. bundleهای compatibility می‌توانند Role سیستم موقت باشند و پس از parity/تأیید، در Roleهای نهایی ادغام شوند.
+12. invariant «آخرین مدیر» باید expiration و revocation را هم ببیند: User فعال، Role فعال، Assignment فعال، `valid_from <= now <= valid_to`، `revoked_at=null`، Scope معتبر و Permission مدیریت مؤثر. انقضای خودکار یا تغییر Scope نباید آخرین Manager مؤثر هر Store را حذف کند.
+13. expiration هم در query و هم در job دوره‌ای اعمال می‌شود؛ job تنها مرجع نیست. تغییر `valid_to`، revoke، deactivate کاربر و تغییر scope نیز در همان Transaction با lock کنترل می‌شود.
 
 ### ۵.۵ الگوی Authorization
 
@@ -658,7 +765,7 @@ rbac_backfill_started / completed / failed
 - `module_id nullable`
 - `code`, `label`
 - `type`: `group | item | separator`
-- `icon_key nullable`
+- `icon_key nullable`, `tone nullable`, `badge_icon_key nullable`
 - `route_name nullable`؛ `uri` در MVP غیرفعال است
 - `is_active`
 - `permission_logic`: `any | all`
@@ -670,10 +777,10 @@ rbac_backfill_started / completed / failed
 
 - `id`, `menu_item_id`
 - `surface`: `sidebar | topbar | quick_actions | settings`
-- `parent_menu_item_id nullable`
+- `parent_menu_item_id nullable`, `parent_scope_key = COALESCE(parent_menu_item_id, 0)`
 - `sort_order`
 - `is_active`
-- یکتای `(menu_item_id, surface)`
+- یکتای `(menu_item_id, surface)` و `(surface, parent_scope_key, sort_order)`
 
 #### `menu_item_permissions`
 
@@ -683,16 +790,27 @@ rbac_backfill_started / completed / failed
 #### `menu_item_overrides`
 
 - `menu_item_id`, `placement_id nullable`
-- `label`, `icon_key`, `sort_order`, `is_active`
+- `placement_scope_key = COALESCE(placement_id, 0)`
+- `label`, `icon_key`, `tone`, `badge_icon_key`, `sort_order`, `is_active`
 - `updated_by`, `version`
+- یکتای `(menu_item_id, placement_scope_key)`
 
-Overrideها customization Tenant را از upgrade ماژول جدا نگه می‌دارند. Placement جدا اجازه می‌دهد یک Item در sidebar و topbar Parent/ترتیب متفاوت داشته باشد.
+Overrideها customization Tenant را از upgrade ماژول جدا نگه می‌دارند. Placement جدا اجازه می‌دهد یک Item در sidebar و topbar Parent/ترتیب متفاوت داشته باشد. override مخصوص Placement بر override سراسری اولویت دارد؛ هر سطح حداکثر یک override دارد.
+
+#### `store_navigation_state`
+
+- `store_id` PK
+- `menu_version`, `permission_version`, `module_state_version`
+- `updated_at`
+
+هر mutation در Role/Permission/Module/Menu، نسخهٔ مربوط را در همان Transaction افزایش می‌دهد؛ Cache key از همین جدول ساخته می‌شود.
 
 ### ۶.۲ قواعد ساختار
 
 - `group` و `separator` route/uri ندارند؛ `item` دقیقاً یک target معتبر دارد.
 - external link در MVP غیرفعال است؛ `uri` خام، `javascript:`, HTML و مسیر قابل تنظیم توسط tenant مجاز نیست.
-- icon فقط از allowlist انتخاب می‌شود و server هیچ className/SVG خام ارسال نمی‌کند.
+- icon و badge_icon فقط از allowlist انتخاب می‌شوند و server هیچ className/SVG خام ارسال نمی‌کند.
+- `tone` فقط از enum `primary | success | warning | info | neutral | violet` پذیرفته می‌شود.
 - Parent placement باید همان Store و در صورت cross-module، dependency فعال داشته باشد.
 - چرخهٔ Parent، orphan و عمق بیش از دو سطح مجاز نیست.
 - `sort_order` عدد صحیح غیرمنفی است؛ tie-break نهایی `code ASC` است.
@@ -765,15 +883,23 @@ pos.index
 
 routeهای checkout/export/download/lookup/logout/setup و Print Agent API در Menu Target Allowlist نیستند.
 
+قرارداد contribution ماژول:
+
+- `config/navigation.php` allowlist پایه و مرز امنیتی Core است و tenant نمی‌تواند آن را تغییر دهد.
+- `NavigationRegistry` در deployment، routeهای اعلام‌شده در manifest ماژول تأییدشده را با route registry واقعی تطبیق می‌دهد: GET/HEAD، بدون required parameter، مالکیت route با همان module، و permission معتبر.
+- route contribution فقط از manifest دارای hash/allowlist می‌آید؛ route دلخواه یا URI خام از DB/tenant پذیرفته نمی‌شود.
+- icon key فقط از map typed Core انتخاب می‌شود؛ افزودن icon جدید نیازمند release Core/allowlist است، نه manifest دلخواه.
+- menu item ماژول فقط به route خودش یا dependency فعال مجاز اشاره می‌کند.
+
 `icon_key` فقط به map ثابت و typed frontend نگاشت می‌شود؛ map اولیه شامل `layout-grid`, `users-round`, `package-search`, `shopping-bag`, `shopping-cart`, `landmark`, `book-open`, `bar-chart-3`, `user-cog`, `briefcase-business`, `monitor`, `wallet`, `arrow-down`, `arrow-up`, `user-plus`, `package-plus`, `file-text`, `user-round`, `shield-check`, `palette`, `history`, `user-round-pen`, `sliders-horizontal` و `activity` است.
 
 ### ۶.۵ API و Inertia
 
 ```text
-GET /api/menu
+GET /navigation/menu
 ```
 
-این endpoint باید در `routes/web.php` با `auth + verified` ثبت شود؛ api group فعلی session/cookie مناسب ندارد. مسیر اصلی، shared prop در Inertia است و API همان resolver/presenter را استفاده می‌کند.
+این endpoint باید در `routes/web.php` با `auth + verified` و session/cookie ثبت شود. مسیر اصلی، shared prop در Inertia است و endpoint همان resolver/presenter را استفاده می‌کند. `/api/menu` فقط پس از تعریف API auth مستقل مجاز است؛ در MVP استفاده نمی‌شود.
 
 ```json
 {
@@ -824,7 +950,7 @@ response نباید شامل role، permission، grant، آیتم hidden، provi
 
 ### ۶.۶ Cache و invalidation
 
-- Cache key شامل Store، Branch، کاربر، Permission version، Module state version، Menu version و locale است؛ فقط role کافی نیست.
+- Cache key شامل Store، Branch، کاربر، `store_navigation_state.permission_version`, `module_state_version`, `menu_version` و locale است؛ فقط role کافی نیست.
 - تغییر Role/Permission/Module/Menu باید cache را invalidate کند.
 - پاسخ منو هرگز مجوز endpoint را جایگزین نمی‌کند.
 - Module disabled، همهٔ Itemهای آن را پنهان می‌کند حتی اگر Role grant باقی مانده باشد.
@@ -849,15 +975,23 @@ response نباید شامل role، permission، grant، آیتم hidden، provi
 ### ۷.۲ مراحل
 
 1. **Preflight:** backup، golden matrix پنج نقش × ۲۶ capability، routeهای baseline، scopeهای MAIN/Branch، منوها، Moduleهای فعال و تداخل کد.
-2. **Catalog Sync:** ساخت `modules/module_versions/module_dependencies/module_schema_migrations` از manifest و allowlist؛ dry-run.
+2. **Catalog Sync:** ساخت `modules/module_versions/module_dependencies/module_schema_migrations/module_schema_upgrade_runs` از manifest و allowlist؛ dry-run.
 3. **Expand Lifecycle/RBAC/Menu:** جداول operation/event، Permission/Role/UserRole و Menu/Placement/Override.
-4. **Seed:** پنج نقش، capability mappings، Permissionهای baseline self/dashboard و منوهای core با placementهای sidebar/topbar/quick_actions/settings.
+4. **Seed:** ابتدا Module/Version پایهٔ `core`، سپس پنج نقش، جدول کامل capability mappings، Permissionهای baseline self/dashboard و منوهای core با placementهای sidebar/topbar/quick_actions/settings.
 5. **Backfill کاربران:** `users.role` و branch با bundleهای محافظه‌کارانه Branch/MAIN/Tenant admin؛ بدون گسترش scope.
 6. **Backfill Module:** رکوردهای `store_modules.module='pos'` به Module/Version نگاشت؛ رکورد unknown quarantine.
 7. **Dual-write:** `module+module_id` و `enabled+status`، User+UserRole+`users.role`، Menu DB+adapter در همان Transaction.
 8. **Parity:** ۱۳۰ تصمیم capability، routeهای named، global/store/branch/own، Module disable، historical read و هر چهار Menu surface.
 9. **Switch:** Module Guard، Route/Policy/Service/UI و Menu resolver از DB استفاده کنند.
 10. **Contract:** حذف `store_modules.module/enabled`، `users.role`، capability hard-code و arrayهای منو فقط پس از parity و backup.
+
+قرارداد Dual-write RBAC تا Switch:
+
+- multi-role، Role سفارشی، Assignment چندگانه و global role برای کاربران legacy با feature flag خاموش می‌مانند.
+- `users.role` فقط وقتی projection قطعی دارد که دقیقاً یک Role فعال سازگار با enum و Scope قابل نمایش وجود داشته باشد.
+- هر تغییر غیرقابل‌نمایش با `RBAC_LEGACY_PROJECTION_UNSUPPORTED` رد می‌شود؛ حدس‌زدن نقش یا گسترش دسترسی ممنوع است.
+- پس از Switch، `users.role` فقط read-only/deprecated است و دیگر منبع حقیقت نیست.
+- تغییر Permission/Role که در legacy قابل نمایش نیست، تا بعد از Switch queue یا reject می‌شود.
 
 ### ۷.۳ قواعد Backfill
 
@@ -897,6 +1031,8 @@ response نباید شامل role، permission، grant، آیتم hidden، provi
 | MOD-04 | disable سند تاریخی را حذف یا از گزارش خارج نمی‌کند |
 | MOD-05 | upgrade ناموفق، Module را Enabled نمی‌کند و checkpoint/rollback دارد |
 | MOD-06 | هسته بدون Module اختیاری اجرا و تست می‌شود |
+| MOD-07 | قفل schema upgrade در tenant DB است و دو Store نمی‌توانند هم‌زمان migration را اجرا کنند |
+| MOD-08 | Disable فقط new_write را می‌بندد؛ historical_read/correction با permission مستقل کار می‌کنند |
 | RBAC-01 | golden matrix پنج نقش × ۲۶ capability و routeهای baseline parity دارند |
 | RBAC-02 | Permission ماژول بدون grant صریح به Role اضافه نمی‌شود |
 | RBAC-03 | Route/Policy/Service/SQL-scope همگی Permission و Module Guard را enforce می‌کنند |
@@ -904,12 +1040,14 @@ response نباید شامل role، permission، grant، آیتم hidden، provi
 | RBAC-05 | Viewer/Cashier مستقیم از Service عملیات غیرمجاز را انجام نمی‌دهند؛ Accountant User/Branch/Module را تغییر نمی‌دهد |
 | RBAC-06 | POS Cashier فقط `pos.sale.post_own` را دارد و Manual Journal/post کاربر دیگر را deny می‌کند |
 | RBAC-07 | grant/revoke/replay با Actor صریح Audit و بدون mutation/Audit دوم ثبت می‌شود |
+| RBAC-08 | انقضا/revoke/deactivate/تغییر scope نمی‌تواند آخرین Manager مؤثر هر Store را حذف کند |
 | MENU-01 | منو فقط Module فعال و Permission مؤثر را نشان می‌دهد |
 | MENU-02 | group بدون child visible و separator یتیم/ابتدای/پایان/متوالی حذف می‌شود |
 | MENU-03 | route/icon/condition نامعتبر و depth/cycle/orphan رد می‌شوند |
 | MENU-04 | placementهای sidebar/topbar/quick_actions/settings و override Tenant پس از upgrade حفظ می‌شوند |
 | MENU-05 | hidden menu به‌تنهایی endpoint را مسدود نمی‌کند؛ تست دسترسی مستقیم لازم است |
 | MENU-06 | warehouse منوی Opening Inventory را نمی‌بیند و POS disable همهٔ surfaceها را پنهان می‌کند |
+| MENU-07 | tone/badge/override uniqueness و نسخه‌های `store_navigation_state` معتبرند |
 | SEC-01 | tenant نمی‌تواند Provider/PHP/ZIP/route دلخواه تزریق کند |
 | DB-01 | نتایج منطقی SQLite و MariaDB/MySQL یکسان است |
 
@@ -923,7 +1061,11 @@ Gate انتشار: هیچ گسترش اختیار، هیچ ماژول نیمه�
 - [x] state machine و قواعد Install/Enable/Disable/Upgrade/Retire مشخص شد.
 - [x] migration checkpoint، rollback و lifecycle Audit طراحی شد.
 - [x] مدل فیزیکی Permission/Role/UserRole و scopeها تعریف شد.
+- [x] نگاشت کامل ۲۶ capability به Permission و Scope تعریف شد.
 - [x] backfill پنج نقش و ۲۶ capability بدون گسترش اختیار طراحی شد.
+- [x] قفل schema upgrade در tenant DB و activation در Store تفکیک شد.
+- [x] عملیات new_write/historical_read/historical_correction تفکیک شدند.
+- [x] Dual-write RBAC تا Switch برای حالت‌های غیرقابل projection freeze شد.
 - [x] Route/Policy/Service/SQL-scope authorization و Audit/Idempotency تفکیک شدند.
 - [x] مدل فیزیکی Menu، Placement/surface، Permission visibility، Override و Cache طراحی شد.
 - [x] الگوی response چندsurfaceی و حذف group/separator نامعتبر مشخص شد.
