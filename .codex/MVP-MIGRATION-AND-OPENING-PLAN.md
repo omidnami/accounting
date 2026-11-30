@@ -116,10 +116,10 @@
 
 ### ۲.۵ Snapshot دیتابیس محلی
 
-این snapshot فقط برای smoke/اعتبارسنجی schema است و مبنای production نیست:
+این snapshot از MariaDB 10.11 محلی است و فقط برای smoke/اعتبارسنجی schema است، نه production. SQLite محلی خالی است.
 
-- ۱ Store (`MAIN`, IRR)، ۲ Branch، ۱ User (`manager`, `branch_id=null`).
-- ۲۸ Account، ۱۶ JournalEntry، ۵۰ JournalEntryLine.
+- ۱ Store (`MAIN`, IRR)، ۲ Branch، ۲ FiscalYear، ۱ User (`manager`, `branch_id=null`).
+- ۲۸ Account، ۱۶ JournalEntry، ۴۸ JournalEntryLine، ۲۰۹ AuditLog.
 - ۱۱ Invoice، ۵ Receipt، ۳ Payment، ۱ Check.
 - ۲ Party، ۲ Customer، ۱ Supplier، ۳ TreasuryAccount.
 - ۲ Product، ۲ Warehouse، ۸ InventoryMovement، ۰ InventoryOpening، ۰ ReturnRefund.
@@ -135,6 +135,25 @@
 - همهٔ Receipt/Payment محلی `confirmed`؛ مسیر `bounced` در دادهٔ واقعی باید جدا بررسی شود.
 
 در production ممکن است دادهٔ بیشتری وجود داشته باشد؛ Preflight باید روی clone واقعی اجرا شود.
+
+### ۲.۶ یافته‌های واقعی Preflight روی MariaDB محلی
+
+این یافته‌ها از baseline محلی MariaDB 10.11 است؛ SQLite محلی خالی است و مبنای معتبر نیست.
+
+| ID | یافته | شدت | تصمیم لازم |
+|---|---|---|---|
+| D-01 | صندوق `CASH` منفی **−۳۱۲,۶۵۰,۰۰۰** | **Critical** | بررسی شاهد پرداخت‌ها؛ اصلاح با reversal/سرمایه/قرض یا quarantine؛ JE جعلی ممنوع |
+| D-02 | AR یک Party **−۹,۳۵۰,۰۰۰** پس از فروش/برگشت کامل بدون refund | **High** | refund، on-account، یا netting با AP؛ انتخاب خودکار ممنوع |
+| D-03 | ۷ JE Line و چند سند نهایی بدون Party snapshot | **High** | backfill از Audit/سند؛ نبود شاهد → `legacy_current` یا quarantine |
+| D-04 | ۲ ردیف کالای انباری بدون Cost snapshot (PI item 1، PR item 11) | **High** | پر کردن از Movement با Audit؛ بازمحاسبهٔ تاریخی ممنوع |
+| D-05 | حساب‌های `4104`, `5107`, `5108` در DB موجود نیستند | **High / go-live blocker** | Pack Additive apply؛ هیچ کد/ID موجود تغییر نکند |
+| D-06 | Branch 2 فعال ولی بدون TreasuryAccount/JE؛ Branch 1 صندوق default ندارد؛ ۲ FY باز | **Medium** | Branch 2 disable یا Opening صریح؛ default صندوق اصلاح شود |
+| D-07 | POS Session 6 باز است | **Medium** | قبل از Cutover بسته یا carry-over صریح تعریف شود |
+| D-08 | `posted_by` هفت JE خالی است | **Medium** | null با label `legacy_actor_unknown`؛ بازسازی فقط با شاهد |
+| D-09 | دو Party فردی بدون `national_id` | **Medium** | تکمیل یا استثنای صریح قبل از unique/required شدن |
+| D-10 | orphan/duplicate/unbalanced/scope/allocation/GL-Inventory/AR-AP/Treasury/Sequence در baseline پاک | — | queryها معتبرند؛ باید روی clone واقعی دوباره اجرا شوند |
+
+این موارد در O02 باید به‌صورت blocker/quarantine ثبت شوند؛ P0-05 فقط تصمیم و مسیر را تعیین می‌کند.
 
 ---
 
@@ -448,6 +467,23 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 | DQ-10 | Module/RBAC/UserRole/Menu | ۵ نقش × ۲۶ capability؛ Module ناشناخته quarantine |
 | DQ-11 | Duplicate source/event/number | صفر duplicate تأییدنشده |
 | DQ-12 | Audit/Outbox/Idempotency | هیچ Audit/Event جعلی یا تکراری |
+| DQ-13 | Negative Cash/AR/AP | هر مانده منفی طبقه‌بندی یا quarantine شود |
+| DQ-14 | Snapshot/Cost/Account Mapping | هیچ snapshot/cost/mapping الزامی غایب نماند |
+
+### ۷.۴ تصمیم‌های الزامی قبل از Cutover
+
+| موضوع | گزینه‌های مجاز | ممنوع |
+|---|---|---|
+| صندوق منفی D-01 | reversal پرداخت اشتباه؛ آورده/قرض با سند؛ Opening اصلاحی؛ quarantine | JE جعلی، دستکاری مستقیم GL |
+| AR منفی D-02 | refund؛ on-account/advance؛ netting با AP؛ quarantine | حذف فاکتور/تخصیص، صفرکردن مصنوعی |
+| Party snapshot D-03 | snapshot سند/Audit؛ `legacy_current`؛ quarantine | استفاده از هویت فعلی به‌عنوان تاریخی |
+| Cost snapshot D-04 | snapshot Movement با Audit؛ بازمحاسبهٔ مستند | حدس قیمت/هزینه |
+| حساب‌های غایب D-05 | Pack Additive apply | تغییر کد/ID حساب موجود |
+| Branch 2 D-06 | disable؛ Opening با activation؛ quarantine | Branch فعال بدون خزانه/Opening |
+| POS Session D-07 | close؛ carry-over صریح با Audit | رهاکردن Session باز |
+| posted_by D-08 | null + label؛ شاهد/Audit | actor جعلی |
+| national_id D-09 | تکمیل؛ استثنای صریح | unique اجباری بدون cleanup |
+| Sequence | `max_used+1` | reset/شماره تکراری |
 
 ---
 
@@ -500,6 +536,8 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 8. Smoke test و بازگشایی نوشتن.
 9. پایش و parity مجدد.
 
+پیش از Switch، blockerهای D-01 تا D-05 باید تعیین تکلیف شده باشند؛ هیچ‌کدام با اصلاح خودکار یا JE دوم بسته نمی‌شوند.
+
 ### ۹.۲ Checklist Cutover
 
 | زمان | اقدام | Gate |
@@ -548,6 +586,7 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 - [x] وضعیت ۷۵ migration/۵۹ جدول و شکاف‌های schema فعلی ثبت شد.
 - [x] OpeningService واحد و تغییرات لازم قبل از Cutover مشخص شد.
 - [x] قواعد Audit/Outbox/Backfill بدون جعل تاریخ تعریف شد.
+- [x] یافته‌های واقعی Preflight و blockerهای D-01 تا D-05 ثبت شدند.
 - [x] هیچ کد، migration، Seeder یا دادهٔ واقعی تغییر نکرد.
 - [x] مسیر بدون جعل تاریخ/Audit و با حفظ GL مشخص شد.
 
