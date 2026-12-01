@@ -3,6 +3,7 @@ import {
     BarChart3,
     BookOpen,
     BriefcaseBusiness,
+    Coins,
     LayoutGrid,
     Landmark,
     PackageSearch,
@@ -25,6 +26,7 @@ import { index as parties } from '@/routes/parties';
 import { index as payments } from '@/routes/payments';
 import { index as productCategories } from '@/routes/product-categories';
 import { index as products } from '@/routes/products';
+import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 import { index as purchases } from '@/routes/purchases';
 import { index as receipts } from '@/routes/receipts';
@@ -201,6 +203,11 @@ export function useMainNavigation(
                 title: 'مدیریت سیستم',
                 icon: UserCog,
                 children: [
+                    {
+                        title: 'تنظیمات ارز',
+                        href: currencySettings(),
+                        icon: Coins,
+                    },
                     {
                         title: 'تنظیمات چاپ',
                         href: printSettings(),

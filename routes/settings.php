@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -24,6 +25,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('user-password.update');
+
+    Route::get('settings/currency', [CurrencySettingsController::class, 'edit'])
+        ->name('currency-settings.edit');
+    Route::post('settings/currency', [CurrencySettingsController::class, 'storeCurrency'])
+        ->name('currency-settings.store');
+    Route::patch('settings/currency/base', [CurrencySettingsController::class, 'updateBase'])
+        ->name('currency-settings.base');
+    Route::post('settings/currency/rates', [CurrencySettingsController::class, 'storeRate'])
+        ->name('currency-settings.rates.store');
 
     Route::get('settings/print', [PrintSettingsController::class, 'edit'])
         ->name('print-settings.edit');
