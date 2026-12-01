@@ -42,6 +42,10 @@ class Payment extends Model
         'party_snapshot',
         'payment_date',
         'amount',
+        'currency_id',
+        'exchange_rate_snapshot',
+        'original_amount',
+        'base_amount',
         'payment_method',
         'treasury_account_id',
         'supplier_id',
@@ -57,9 +61,30 @@ class Payment extends Model
             'party_snapshot' => 'array',
             'payment_date' => 'immutable_date',
             'amount' => 'decimal:2',
+            'exchange_rate_snapshot' => 'decimal:8',
+            'original_amount' => 'decimal:4',
+            'base_amount' => 'decimal:2',
             'payment_method' => PaymentMethod::class,
             'status' => TreasuryDocumentStatus::class,
         ];
+    }
+
+
+    public function captureCurrencySnapshot(): void
+    {
+        $store = $this->store()->firstOrFail();
+        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $currency = $service->baseCurrency($store);
+        $amount = $this->getAttribute('amount');
+        $date = $this->getAttribute('payment_date');
+        $snapshot = $service->snapshot($amount, $currency, $store, $date);
+
+        $this->forceFill([
+            'currency_id' => $snapshot['currency_id'],
+            'exchange_rate_snapshot' => $snapshot['exchange_rate_snapshot'],
+            'original_amount' => $snapshot['original_amount'],
+            'base_amount' => $snapshot['base_amount'],
+        ])->save();
     }
 
     /**
@@ -146,8 +171,14 @@ class Payment extends Model
                 throw new DomainException('پرداخت چکی باید به یک چک متصل باشد؛ سایر روش‌ها نباید چک داشته باشند.');
             }
 
+            $allowedDirty = ['status'];
+
+            if ($payment->status === TreasuryDocumentStatus::Pending) {
+                $allowedDirty = [...$allowedDirty, 'currency_id', 'exchange_rate_snapshot', 'original_amount', 'base_amount'];
+            }
+
             if ($payment->exists
-                && array_diff(array_keys($payment->getDirty()), ['status']) !== []) {
+                && array_diff(array_keys($payment->getDirty()), $allowedDirty) !== []) {
                 throw new DomainException('پرداخت تأییدشده قابل ویرایش نیست.');
             }
 

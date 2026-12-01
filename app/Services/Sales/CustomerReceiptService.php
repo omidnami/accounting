@@ -272,6 +272,8 @@ class CustomerReceiptService
                     'description' => $description,
                 ]);
 
+                $receipt->captureCurrencySnapshot();
+
                 foreach ($canonicalAllocations as $allocation) {
                     ReceiptAllocation::query()->create([
                         'receipt_id' => $receipt->id,

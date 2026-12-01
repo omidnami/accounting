@@ -182,7 +182,7 @@ class CheckRegistrationService
                     $partyRelationship = ['customer_id' => null, 'supplier_id' => $supplier->id];
                 }
 
-                return Check::query()->create([
+                $check = Check::query()->create([
                     'store_id' => $storeId,
                     'branch_id' => $branchId,
                     'fiscal_year_id' => $fiscalYearId,
@@ -207,6 +207,10 @@ class CheckRegistrationService
                     'source_invoice_ids' => $sourceInvoiceIds,
                     ...$partyRelationship,
                 ]);
+
+                $check->captureCurrencySnapshot();
+
+                return $check;
             }, attempts: 3);
         } catch (QueryException $exception) {
             if ((string) $exception->getCode() === '23000') {

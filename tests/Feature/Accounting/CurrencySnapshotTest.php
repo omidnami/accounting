@@ -4,16 +4,23 @@ use App\Enums\AccountLevel;
 use App\Enums\AccountType;
 use App\Enums\AccountingPeriodStatus;
 use App\Enums\FiscalYearStatus;
+use App\Enums\CheckStatus;
+use App\Enums\CheckType;
 use App\Enums\InvoiceType;
+use App\Enums\PaymentMethod;
+use App\Enums\TreasuryDocumentStatus;
 use App\Enums\NormalBalance;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Currency;
 use App\Models\FiscalYear;
 use App\Models\AccountingPeriod;
+use App\Models\Check;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Party;
+use App\Models\Payment;
+use App\Models\Receipt;
 use App\Models\Store;
 use App\Services\Accounting\PostingService;
 use Carbon\CarbonImmutable;
@@ -167,4 +174,88 @@ it('converts original journal amounts when a foreign rate is provided', function
         ->and($entry->lines->first()->debit)->toBe('1000000.00')
         ->and($entry->lines->first()->original_debit)->toBe('1.0000')
         ->and($entry->lines->last()->credit)->toBe('1000000.00');
+});
+
+it('captures receipt currency snapshot', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
+
+    $receipt = Receipt::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'receipt_number' => 'R-CUR-1',
+        'receipt_date' => '2026-04-01',
+        'amount' => '50.00',
+        'payment_method' => PaymentMethod::Cash,
+        'status' => TreasuryDocumentStatus::Pending,
+    ]);
+
+    $receipt->captureCurrencySnapshot();
+    $receipt->refresh();
+
+    expect($receipt->currency_id)->toBe((int) $store->base_currency_id)
+        ->and($receipt->exchange_rate_snapshot)->toBe('1.00000000')
+        ->and($receipt->original_amount)->toBe('50.0000')
+        ->and($receipt->base_amount)->toBe('50.00');
+});
+
+it('captures payment currency snapshot', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
+
+    $payment = Payment::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'payment_number' => 'P-CUR-1',
+        'payment_date' => '2026-04-01',
+        'amount' => '70.00',
+        'payment_method' => PaymentMethod::Cash,
+        'status' => TreasuryDocumentStatus::Pending,
+    ]);
+
+    $payment->captureCurrencySnapshot();
+    $payment->refresh();
+
+    expect($payment->currency_id)->toBe((int) $store->base_currency_id)
+        ->and($payment->exchange_rate_snapshot)->toBe('1.00000000')
+        ->and($payment->original_amount)->toBe('70.0000')
+        ->and($payment->base_amount)->toBe('70.00');
+});
+
+it('captures check currency snapshot', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
+
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'CHK-CUST-1',
+        'entity_type' => 'individual',
+        'name' => 'مشتری چک',
+        'is_active' => true,
+    ]);
+    $customer = Customer::query()->create([
+        'party_id' => $party->id,
+        'is_active' => true,
+    ]);
+
+    $check = Check::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'check_number' => 'CH-CUR-1',
+        'bank_name' => 'بانک آزمایشی',
+        'amount' => '75.00',
+        'issue_date' => '2026-04-01',
+        'due_date' => '2026-05-01',
+        'type' => CheckType::Receivable,
+        'status' => CheckStatus::Pending,
+        'customer_id' => $customer->id,
+    ]);
+
+    $check->captureCurrencySnapshot();
+    $check->refresh();
+
+    expect($check->currency_id)->toBe((int) $store->base_currency_id)
+        ->and($check->exchange_rate_snapshot)->toBe('1.00000000')
+        ->and($check->original_amount)->toBe('75.0000')
+        ->and($check->base_amount)->toBe('75.00');
 });

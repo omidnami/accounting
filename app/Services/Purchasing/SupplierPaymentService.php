@@ -274,6 +274,8 @@ class SupplierPaymentService
                     'description' => $description,
                 ]);
 
+                $payment->captureCurrencySnapshot();
+
                 foreach ($canonicalAllocations as $allocation) {
                     PaymentAllocation::query()->create([
                         'payment_id' => $payment->id,

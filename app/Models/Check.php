@@ -47,6 +47,10 @@ class Check extends Model
         'bank_name',
         'branch_name',
         'amount',
+        'currency_id',
+        'exchange_rate_snapshot',
+        'original_amount',
+        'base_amount',
         'issue_date',
         'due_date',
         'type',
@@ -73,6 +77,9 @@ class Check extends Model
             'source_invoice_ids' => 'array',
             'party_snapshot' => 'array',
             'amount' => 'decimal:2',
+            'exchange_rate_snapshot' => 'decimal:8',
+            'original_amount' => 'decimal:4',
+            'base_amount' => 'decimal:2',
             'issue_date' => 'immutable_date',
             'due_date' => 'immutable_date',
             'type' => CheckType::class,
@@ -80,6 +87,24 @@ class Check extends Model
             'settled_at' => 'datetime',
             'bounced_at' => 'datetime',
         ];
+    }
+
+
+    public function captureCurrencySnapshot(): void
+    {
+        $store = $this->store()->firstOrFail();
+        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $currency = $service->baseCurrency($store);
+        $amount = $this->getAttribute('amount');
+        $date = $this->getAttribute('due_date');
+        $snapshot = $service->snapshot($amount, $currency, $store, $date);
+
+        $this->forceFill([
+            'currency_id' => $snapshot['currency_id'],
+            'exchange_rate_snapshot' => $snapshot['exchange_rate_snapshot'],
+            'original_amount' => $snapshot['original_amount'],
+            'base_amount' => $snapshot['base_amount'],
+        ])->save();
     }
 
     /**
