@@ -29,7 +29,7 @@
 
 1. **هسته بدون fork صنفی:** Industry Packها روی core سوار می‌شوند.
 2. **بدون hard-code:** کد حساب، نوع سند، نقش، مجوز و منو از داده/قرارداد قابل تنظیم می‌آیند.
-3. **اسناد قطعی immutable:** اصلاح فقط با reversal متصل و Auditدار.
+3. **اسناد قطعی immutable و قابل ابطال:** حذف فیزیکی ممنوع؛ اصلاح فقط با reversal متصل و Auditدار که GL و زیرسیستم را هم‌زمان معکوس می‌کند.
 4. **GL همیشه متوازن:** ثبت نهایی فقط از `PostingService`.
 5. **حرکت وجه یکتا:** تخصیص و تهاتر گردش نقدی تکراری نمی‌سازند.
 6. **Party هویت واحد است:** Customer/Supplier و نقش‌های آینده پروفایل همان Party هستند.
@@ -46,7 +46,9 @@
 
 | دامنه | وضعیت فعلی | شکاف اصلی |
 |---|---|---|
-| حساب‌ها | درخت دو سطحی Group/Subsidiary، کد چهاررقمی | Account Pack، mapping و Coding رسمی وجود ندارد |
+| حساب‌ها | درخت دو سطحی Group/Subsidiary، کد چهاررقمی | Account Pack، Class، mapping و Coding رسمی وجود ندارد |
+| سازمان | Store و Branch؛ عملیات فعلی عملاً تک‌شعبه | چندشعبه، سال مالی مشترک و ماندهٔ شعبه‌ای کامل نیست |
+| انبار | موجودی و انتقال داخل شعبه با میانگین موزون | لایهٔ هزینه، FIFO، شناسایی ویژه، رزرو و کالای در راه ندارد |
 | اسناد GL | JournalEntry و JournalEntryLine، reversal، Audit و Outbox | Dimension عمومی، ارز و Opening یکپارچه ندارد |
 | طرف‌حساب | Party + Customer/Supplier | نقش‌های پویا و snapshot نقش‌ها وجود ندارد |
 | خزانه | Receipt/Payment و allocation مستقیم | Advance، تخصیص بعدی، تهاتر، انتقال و هزینه اختصاصی ندارد |
@@ -333,7 +335,7 @@ currency_rounding_difference
 - Account Pack می‌تواند توسط Profile یا Module contribute شود؛ کلید تکراری بین Packهای فعال بدون migration رسمی مجاز نیست.
 - تغییر Account Pack پس از گردش، فقط با Pack version جدید و migration/نگاشت رسمی انجام می‌شود.
 - `accounts.is_contra` و `posting_policy` جای فهرست ثابت contra و سیاست‌های نهفته در کد را می‌گیرند.
-- Coding، فهرست ۴۱ حساب و ۳۷ کلید mapping در `P0-02` نهایی شده‌اند.
+- Coding سه‌سطحی، فهرست ۵۱ حساب و ۳۸ کلید mapping در `P0-02` نهایی شده‌اند.
 
 ## ۵.۳ Dimension و تفصیلی شناور
 
@@ -651,6 +653,53 @@ warehouse
 
 ---
 
+## ۵.۹ چندشعبه، ارزش‌گذاری، رزرو و کالای در راه
+
+### `branches` (فیلدهای جدید)
+- `valuation_method`: `moving_average | fifo | specific_identification`
+- `valuation_locked_at nullable`: پس از اولین Inventory Movement Posted پر می‌شود
+- `is_active`, `activated_on`
+- روش ارزش‌گذاری پس از `valuation_locked_at` تغییر نمی‌کند؛ تغییر نیازمند migration جدا و خارج از MVP است.
+
+### `inventory_cost_layers`
+- `store_id`, `branch_id`, `warehouse_id`, `product_id`
+- `source_movement_id nullable`, `source_layer_id nullable` (برای لایهٔ معکوس/برگشتی)
+- `received_at`, `quantity_received`, `quantity_remaining`, `unit_cost`
+- `product_batch_id nullable`, `product_serial_id nullable`
+- `status`: `open | exhausted | reversed`
+- قید: `quantity_remaining >= 0` و `quantity_remaining <= quantity_received`
+- یکتای منطقی `(warehouse_id, product_id, source_movement_id, product_serial_id)`
+
+### `inventory_movement_cost_allocations`
+- `inventory_movement_id`, `inventory_cost_layer_id`
+- `quantity`, `unit_cost`, `total_cost`
+- برای FIFO/شناسایی ویژه؛ مصرف و بازگشت لایه قابل ردیابی است.
+
+### `inventory_reservations`
+- `store_id`, `branch_id`, `warehouse_id`, `product_id`
+- `source_type`, `source_id` (پیش‌نویس فاکتور/پیش‌فاکتور)
+- `quantity`, `status`: `active | consumed | released | expired`
+- `expires_at nullable`, `created_by`
+- رزرو GL و Movement ندارد؛ `available = on_hand - Σ active reservations`.
+
+### `inventory_transfers` (تکمیل)
+- `store_id`, `from_branch_id`, `to_branch_id`
+- `from_warehouse_id`, `to_warehouse_id`
+- `status`: `draft | dispatched | in_transit | partially_received | received | cancelled | reversed`
+- `dispatched_at`, `received_at`, `approved_by`, `received_by`
+- خطوط: `product_id`, `quantity`, `unit_cost_snapshot`, `total_cost_snapshot`, `cost_layer_refs`
+- `goods_in_transit_account_id` از mapping `goods_in_transit`
+- انتقال داخل یک شعبه `status=received` بدون GL؛ انتقال بین شعب با JE ارسال/دریافت و Dimension شعبهٔ مبدأ.
+
+### تغییرات مکمل
+- `accounts.subledger_kind`: `none | party | inventory | treasury | tax`
+- `account_pack_items.subledger_kind`
+- `open_items.branch_id` اجباری برای ماندهٔ شعبه‌ای
+- Coding سه‌سطحی: Group `N000`، Class `NG00`، Subsidiary `NGSS`؛ تفصیلی شناور
+- `BASE_IR@2.0.0`: ۵۱ حساب (۵ Group، ۹ Class، ۳۷ Subsidiary) و ۳۸ mapping
+
+---
+
 # ۶. Module Engine، RBAC و Menu
 
 ## ۶.۱ Module Registry
@@ -915,7 +964,7 @@ warehouse
 
 | ID | تصمیم | نتیجه / پیش‌فرض | تسک |
 |---|---|---|---|
-| D-01 ✅ | ساختار نهایی Coding و Account Pack | کد چهاررقمی، دو سطح Group/Subsidiary، `BASE_IR@1.0.0` با ۴۱ حساب و ۳۷ mapping | P0-02 |
+| D-01 ✅ | ساختار نهایی Coding و Account Pack | کد چهاررقمی سه‌سطحی Group/Class/Subsidiary؛ تفصیلی شناور؛ `BASE_IR@2.0.0` با ۵۱ حساب و ۳۸ mapping | P0-02 |
 | D-02 ✅ | مدل فیزیکی Treasury | Treasury Document مشترک + Receipt/Payment compatibility + Netting دوطرفه | P0-02، P0-05 |
 | D-03 ✅ | ابعاد اولیه و منبع Value | Party، Cost Center، Profit Center، Project، Treasury Account، Warehouse؛ Valueهای source-backed با Branch مشتق‌شده | P0-03 |
 | D-04 ✅ | پروفایل نقش‌های پویا | Role/Assignment/Document Role با `party_id` صریح؛ JSON غیرمالی + extension tableهای مالی | P0-03 |
@@ -926,6 +975,10 @@ warehouse
 | D-09 ✅ | Menu | server-side metadata + permission + placement برای چهار surface | P0-04، C12 |
 | D-10 ✅ | Opening Inventory | اتصال به Opening Batch و حذف JE مستقل برای Opening جدید؛ تاریخچه با Batch سازگاری حفظ می‌شود | P0-02، C06 |
 | D-11 ✅ | بسته‌بندی Module | modular monolith داخلی/local Composer؛ بدون ZIP/PHP upload توسط tenant | P0-04 |
+| D-12 ✅ | ارزش‌گذاری | روش در سطح شعبه، یک‌بار؛ میانگین/FIFO/شناسایی ویژه؛ قفل پس از اولین Movement | P0-02، P0-05 |
+| D-13 ✅ | پیش‌فروش | پیش‌نویس + رزرو بدون GL؛ قطعی‌شدن پس از تأمین | P0-02، D07 |
+| D-14 ✅ | ابطال | حذف فیزیکی سند Posted ممنوع؛ reversal چندزیرسیستمی | P0-02، D03 |
+| D-15 ✅ | سند دستی | کنترل‌شده با `subledger_kind` و payload اجباری | P0-02 |
 
 ---
 

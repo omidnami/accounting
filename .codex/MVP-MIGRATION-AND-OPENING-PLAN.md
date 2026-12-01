@@ -73,7 +73,7 @@
 | `inventory_opening_items` | account/party/warehouse مستقل ندارد | Warehouse از Opening و Account از خط JE می‌آید |
 | Branch/Warehouse | activation/opening lifecycle ندارد | Expand لازم است |
 | AR/AP Opening | فقط در GL و Party Statement دیده می‌شود؛ در Invoice outstanding/Aging نیست | Parity باید GL + Opening + Invoice را ترکیب کند |
-| Account Seeder | ۳۱ حساب و ۱۸ mapping | هدف ۴۱ حساب/۳۷ mapping؛ افزودن Additive |
+| Account Seeder | ۳۱ حساب و ۱۸ mapping | هدف ۵۱ حساب/۳۸ mapping؛ افزودن Additive |
 | Reversal | Reversal GL عمومی؛ Reversal Inventory Opening ندارد | Cutover/Reversal باید محدود یا با Restore باشد |
 | Audit | Observer در Backfill می‌تواند Audit با تاریخ امروز بسازد | Backfill باید raw/Context-controlled باشد |
 | Outbox | dedupe ندارد | Backfill نباید Event جعلی/تکراری بسازد |
@@ -83,7 +83,8 @@
 - دیتابیس محلی: ۷۵ migration در ۲۸ batch و ۵۹ جدول.
 - هیچ‌یک از جداول هدف P0-01..P0-04 فیزیکی نیست.
 - آمار دیتابیس محلی فقط برای smoke/اعتبارسنجی schema است، نه production.
-- ۲۸ حساب در DB محلی و ۳۱ حساب در Seeder؛ Pack هدف ۴۱ حساب دارد.
+- ۲۸ حساب در DB محلی و ۳۱ حساب در Seeder؛ Pack هدف `BASE_IR@2.0.0` ۵۱ حساب دارد: ۵ Group، ۹ Class و ۳۷ Subsidiary.
+- Coding هدف سه‌سطحی است؛ کدهای چهاررقمی فعلی بدون renumber به Subsidiary تبدیل می‌شوند و فقط `parent_id` آن‌ها به Class جدید تغییر می‌کند.
 - `receipts/payments` ستون `journal_entry_id` ندارند؛ JE فقط از morph `journal_entries.source_type/source_id` پیدا می‌شود.
 - `receipts/payments.status=bounced` معادل مستقیم در `treasury_documents.status` ندارد.
 - `checks` در recognition JE ندارد؛ فقط settlement/bounce JE دارد.
@@ -152,6 +153,19 @@
 | D-08 | `posted_by` هفت JE خالی است | **Medium** | null با label `legacy_actor_unknown`؛ بازسازی فقط با شاهد |
 | D-09 | دو Party فردی بدون `national_id` | **Medium** | تکمیل یا استثنای صریح قبل از unique/required شدن |
 | D-10 | orphan/duplicate/unbalanced/scope/allocation/GL-Inventory/AR-AP/Treasury/Sequence در baseline پاک | — | queryها معتبرند؛ باید روی clone واقعی دوباره اجرا شوند |
+| D-11 | ردیف دستی AR/AP با `party_id` ولی بدون Open Item | **High** | backfill Open Item Adjustment از GL با Audit یا quarantine |
+| D-12 | نبود لایهٔ هزینه برای تغییر روش به FIFO/شناسایی ویژه | **High** | تغییر روش در MVP ممنوع؛ دادهٔ موجود `moving_average` می‌ماند |
+| D-13 | شعبهٔ دارای سابقه بدون `valuation_method` ثبت‌شده | **Medium** | هنگام فعال‌سازی شعبه روش اجباری؛ پیش‌فرض فقط برای دادهٔ موجود |
+
+### ۲.۷ ارزش‌گذاری و چندشعبه در مهاجرت
+
+1. همهٔ شعبه‌های موجود با `moving_average` ادامه می‌دهند و `valuation_locked_at` از اولین Movement Posted پر می‌شود.
+2. هیچ لایهٔ هزینه‌ای برای دادهٔ تاریخی بازسازی نمی‌شود؛ FIFO/شناسایی ویژه برای دادهٔ موجود خارج از MVP است.
+3. Opening موجودی با روش میانگین و بهای snapshot انجام می‌شود؛ ستون‌های لایه خالی می‌مانند.
+4. شعبهٔ جدید از ابتدا روش خود را انتخاب می‌کند؛ شعبهٔ بدون سابقه می‌تواند هر سه روش را انتخاب کند.
+5. `open_items.branch_id` از شعبهٔ فاکتور/سند منبع backfill می‌شود؛ نبود شعبهٔ قطعی → quarantine.
+6. رزرو و انتقال بین شعب برای دادهٔ تاریخی ساخته نمی‌شود؛ فقط وضعیت فعلی موجودی منتقل می‌شود.
+7. پارتی: روش ارزش‌گذاری هر شعبه، ارزش موجودی و COGS همان شعبه را تولید می‌کند؛ گزارش تجمیعی جمع شعبه‌هاست.
 
 این موارد در O02 باید به‌صورت blocker/quarantine ثبت شوند؛ P0-05 فقط تصمیم و مسیر را تعیین می‌کند.
 
@@ -185,26 +199,29 @@
 
 1. `currencies`, `currency_rates`, `stores.base_currency_id`.
 2. `account_packs`, `account_pack_items`, `store_account_packs`, `account_mappings`.
-3. `accounts.is_contra`, `posting_policy`, `pack_item_id`.
-4. `journal_entries.event_type` و فیلدهای ارزی JE/Invoice/Treasury.
-5. snapshot mapping/pack version روی JE Line.
-6. uniqueهای مرکب لازم برای FKهای هدف.
+3. `accounts.is_contra`, `posting_policy`, `pack_item_id`, `subledger_kind`.
+4. Classهای `1100`, `1200`, `2100`, `3100`, `3200`, `4100`, `4200`, `5100`, `5200` و حساب `1109` به‌صورت additive؛ اصلاح `parent_id` معین‌ها به Class.
+5. `branches.valuation_method` و `valuation_locked_at`.
+6. `journal_entries.event_type` و فیلدهای ارزی JE/Invoice/Treasury.
+7. snapshot mapping/pack version روی JE Line.
+8. uniqueهای مرکب لازم برای FKهای هدف.
 
-Gate: حساب‌های موجود بدون تغییر ID/code، mappingهای required معتبر، GL بدون تغییر.
+Gate: حساب‌های موجود بدون تغییر ID/code، Classها و `1109` ایجادشده، `parent_id` معتبر، mappingهای required معتبر، GL بدون تغییر.
 
 ### ۴.۳ Wave 2 — Dimension و Party Role
 
 1. `dimension_types`, `dimension_values`, `account_dimension_requirements`, `journal_entry_line_dimensions`.
 2. `party_roles`, `party_role_entity_types`, `party_role_assignments`, `document_party_roles`.
 3. `journal_entry_line_inventory_movements`.
-4. unique/FKهای مرکب Store/Branch/Warehouse/TreasuryAccount.
+4. `inventory_cost_layers`, `inventory_movement_cost_allocations`, `inventory_reservations`؛ ستون‌های انتقال بین شعب روی `inventory_transfers`.
+5. unique/FKهای مرکب Store/Branch/Warehouse/TreasuryAccount.
 
-Gate: هر Value هم‌Store/هم‌Branch معتبر؛ Party Dimension با `party_id` هماهنگ؛ بدون GL جدید.
+Gate: هر Value هم‌Store/هم‌Branch معتبر؛ Party Dimension با `party_id` هماهنگ؛ لایه‌های هزینه برای دادهٔ تاریخی خالی و بدون GL جدید.
 
 ### ۴.۴ Wave 3 — Treasury
 
 1. `treasury_documents`, `treasury_document_legs`, `treasury_allocations`.
-2. `open_items`, `settlement_lots`, `treasury_balances`.
+2. `open_items`, `settlement_lots`, `treasury_balances`؛ `open_items.branch_id` از سند منبع backfill می‌شود.
 3. `compatibility_key` برای Receipt/Payment/Allocation.
 4. `journal_entry_id`/`journal_entry_line_id` یکتا.
 5. `check_id/check_event`, POS Tender و Return Refund links.
@@ -495,7 +512,7 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 | MIG-02 | Event Identity | source/event/date/number/reversal/status بدون تغییر |
 | MIG-03 | AR/AP | GL 1103/2101 = Invoice outstanding + Opening AR/AP + Advance؛ Party Statement برابر |
 | MIG-04 | Treasury | Receipt/Payment/Check/Refund/Allocation و Cash Flow برابر |
-| MIG-05 | Inventory | Movement، quantity، average/cost و Warehouse value برابر |
+| MIG-05 | Inventory | Movement، quantity، average/cost، لایه‌های هزینه و Warehouse value برابر؛ روش شعبه ثبت‌شده |
 | MIG-06 | Opening | هر JE تاریخی به Batch متصل؛ Inventory/Equity حفظ |
 | MIG-07 | Dimension | Party/Warehouse/Treasury الزامی برای GL جدید؛ قدیمی quarantine |
 | MIG-08 | VAT | Invoice Tax Line و GL VAT برابر |
@@ -505,6 +522,8 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 | MIG-12 | Double GL | count + event identity؛ حتی اختلاف خالص صفر |
 | MIG-13 | Cross-DB | SQLite و MariaDB/MySQL نتیجهٔ منطقی یکسان |
 | MIG-14 | Backup | restore clone و checksum تأییدشده |
+| MIG-15 | Manual Subledger | هر ردیف دستی AR/AP یک Open Item Adjustment دارد؛ Missing → D-11 |
+| MIG-16 | Valuation | `sum(layer value) = inventory_value` برای FIFO/شناسایی ویژه و `average_cost × qty = value` برای میانگین |
 
 ### ۸.۱ Parity اختصاصی Opening
 
@@ -536,7 +555,7 @@ php artisan accounting:cutover --store=... --mode=dual-write|switch|rollback
 8. Smoke test و بازگشایی نوشتن.
 9. پایش و parity مجدد.
 
-پیش از Switch، blockerهای D-01 تا D-05 باید تعیین تکلیف شده باشند؛ هیچ‌کدام با اصلاح خودکار یا JE دوم بسته نمی‌شوند.
+پیش از Switch، blockerهای D-01 تا D-05 و D-11 باید تعیین تکلیف شده باشند؛ هیچ‌کدام با اصلاح خودکار یا JE دوم بسته نمی‌شوند. D-12 با ممنوعیت تغییر روش در MVP بسته می‌شود و D-13 باید برای هر شعبهٔ فعال ثبت شده باشد.
 
 ### ۹.۲ Checklist Cutover
 

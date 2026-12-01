@@ -1,10 +1,10 @@
 # Coding، Account Pack و ماتریس ثبت MVP پایهٔ حسابداری
 
-تسک: `P0-02` (با اصلاحات ممیزی در `P0-03`)
-تاریخ: ۲۰۲۶-۱۱-۲۸
+تسک: `P0-02` (با اصلاحات ممیزی در `P0-03` و اصلاحیهٔ چندشعبه‌ای `P0-06`)
+تاریخ: ۲۰۲۶-۱۱-۲۸ — بازبینی ۲۰۲۶-۱۲-۰۱
 وضعیت: طراحی نهایی؛ اجرایی‌نشده
 وابستگی: `P0-01`
-خروجی بعدی: `P0-04` — قرارداد Module، Permission و Menu
+قرارداد حاکم بر تصمیم‌های جدید: `.codex/MVP-MULTIBRANCH-VALUATION-VOID-AMENDMENT.md`
 مرجع Dimension و Party Role: `.codex/MVP-DIMENSION-PARTY-ROLE-AND-SETTLEMENT-CONTRACTS.md`
 
 این سند مرجع Coding، نمودار حساب پایه، mapping منطقی و ثبت تمام عملیات مالی MVP است. این سند مجوز تغییر کد یا اجرای migration نیست؛ قرارداد طراحی برای فاز ۱ و مهاجرت `P0-05` است.
@@ -13,8 +13,8 @@
 
 ## ۱. دامنه و تصمیم‌های نهایی
 
-1. Coding فعلی چهاررقمی و ساختار دو سطحی `Group/Subsidiary` حفظ می‌شود؛ هیچ حساب تاریخی renumber نمی‌شود.
-2. Account Pack پایه `BASE_IR@1.0.0` شامل ۴۱ حساب و ۳۷ کلید mapping است.
+1. Coding سه‌سطحی ثابت `Group/Class/Subsidiary` است؛ کد چهاررقمی فعلی همان Subsidiary می‌ماند و هیچ حساب تاریخی renumber نمی‌شود. سطح چهارم «تفصیلی» شناور و بدون کد حسابی است.
+2. Account Pack پایه `BASE_IR@2.0.0` شامل ۵۱ حساب (۵ Group، ۹ Class، ۳۷ Subsidiary) و ۳۸ کلید mapping است.
 3. Serviceها هرگز کد عددی حساب را hard-code نمی‌کنند؛ resolver فقط از mapping فعال همان Store استفاده می‌کند.
 4. GL همیشه در ارز پایه و متوازن ثبت می‌شود؛ مبلغ اصلی، نرخ و مبلغ پایه snapshot می‌شوند.
 5. Party، Cost Center، Profit Center، Project، Treasury Account و Warehouse از موتور Dimension استفاده می‌کنند؛ Store/Branch/Fiscal Year/Period ساختار native باقی می‌مانند.
@@ -22,7 +22,11 @@
 7. Allocation و Netting گردش وجه ایجاد نمی‌کنند؛ Transfer دقیقاً یک JE و دو Treasury leg دارد.
 8. Opening جدید یک Batch و یک JE دارد؛ Opening تاریخی بدون بازنویسی GL به مدل جدید backfill می‌شود.
 9. اصلاح سند Posted فقط با reversal متصل و اثر عملیاتی معکوس انجام می‌شود؛ reversal عمومی فقط GL برای اسناد دارای اثر انبار/تخصیص کافی نیست.
-10. مهاجرت با `Expand → Backfill → Dual-write → Switch → Contract` و parity gate انجام می‌شود.
+10. ارزش‌گذاری در سطح شعبه و یک‌بار انتخاب می‌شود: میانگین موزون متحرک، FIFO یا شناسایی ویژه. تغییر روش پس از اولین حرکت Posted در MVP ممنوع است.
+11. پیش‌فروش با پیش‌نویس و رزرو انجام می‌شود؛ تا قطعی‌شدن فروش هیچ GL یا COGS ثبت نمی‌شود.
+12. انتقال مستقیم بین شعب با حساب «کالای در راه» و تأیید شعبهٔ مقصد انجام می‌شود.
+13. سند دستی کنترل‌شده است: ردیف روی حساب کنترلی بدون payload زیرسیستم مربوط پذیرفته نمی‌شود.
+14. مهاجرت با `Expand → Backfill → Dual-write → Switch → Contract` و parity gate انجام می‌شود.
 
 خارج از دامنه این سند: Print Agent، صندوق سیستم‌عامل، طراح فاکتور/سربرگ، موتور فاکتور سفارشی، ماژول دارایی ثابت، حقوق و دستمزد، تولید، ارز پیشرفته و revaluation.
 
@@ -51,45 +55,49 @@
 
 ### ۳.۱ قالب و ساختار
 
-کد حساب دقیقاً چهار رقم string است:
+کد حساب دقیقاً چهار رقم string است و سه سطح ثابت دارد:
 
 ```text
-Group:      N000
-Subsidiary: NGSS
+Level 1 — Group:       N000    مثال: 1000 دارایی‌ها
+Level 2 — Class:       NG00    مثال: 1100 دارایی جاری
+Level 3 — Subsidiary:  NGSS    مثال: 1101 صندوق
+Level 4 — تفصیلی:      بدون کد حسابی؛ Dimension
 ```
 
 - `N`: ماهیت حساب، یکی از `1..5`.
 - `G`: بلوک عملکردی، برای حساب‌های فعال MVP از `1..8`.
 - `SS`: شمارهٔ ترتیبی داخل بلوک، از `01..99`.
-- `NG00` عنوان بلوک رزرو و non-postable است؛ سطح سوم حسابی ایجاد نمی‌شود.
-- والد واقعی هر Subsidiary همان Group `N000` است. بلوک `G` معنای عددی/سیاستی است، نه یک Entity والد میانی.
+- `NG00` یک **Class واقعی** و non-postable است؛ عنوان رزرو نیست.
+- `NGSS` تنها سطح قابل ثبت در GL است.
+- تفصیلی (مشتری، تأمین‌کننده، انبار، صندوق/بانک، پروژه، مرکز هزینه) کد حسابی نمی‌گیرد و از `dimension_values` استفاده می‌کند.
 
 Regex:
 
 ```text
-Group:      ^[1-5]000$
-Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
+Group:       ^[1-5]000$
+Class:       ^[1-5][1-8]00$
+Subsidiary:  ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 ```
 
 بلوک `9` یعنی `N900..N999` و در MVP غیرفعال است. حساب انتظامی تا افزودن فیلد صریح `is_memorandum/reporting_class` مجاز نیست.
 
 ### ۳.۲ بلوک‌های معتبر
 
-| ماهیت | Group | بلوک‌های فعال | بلوک‌های رزرو |
+| ماهیت | Group | Classهای فعال | بلوک‌های رزرو |
 |---|---|---|---|
-| دارایی | `1000` | `11xx` جاری؛ `12xx` غیرجاری | `13xx..18xx` توسعه؛ `19xx` انتظامی غیرفعال |
-| بدهی | `2000` | `21xx` جاری؛ `22xx` بلندمدت | `23xx..28xx` توسعه؛ `29xx` انتظامی غیرفعال |
-| سرمایه | `3000` | `31xx` سرمایه/سود انباشته/افتتاح؛ `32xx` برداشت و contra equity | `33xx..38xx` توسعه؛ `39xx` انتظامی غیرفعال |
-| درآمد | `4000` | `41xx` عملیاتی و contra؛ `42xx` سایر درآمد | `43xx..48xx` توسعه؛ `49xx` انتظامی غیرفعال |
-| هزینه | `5000` | `51xx` بهای تمام‌شده و عملیاتی؛ `52xx` مالی/بانکی | `53xx..58xx` توسعه؛ `59xx` انتظامی غیرفعال |
+| دارایی | `1000` | `1100` جاری؛ `1200` غیرجاری | `13xx..18xx` توسعه؛ `19xx` انتظامی غیرفعال |
+| بدهی | `2000` | `2100` جاری؛ `2200` بلندمدت (رزرو) | `23xx..28xx` توسعه؛ `29xx` انتظامی غیرفعال |
+| سرمایه | `3000` | `3100` سرمایه/سود انباشته؛ `3200` برداشت و contra | `33xx..38xx` توسعه؛ `39xx` انتظامی غیرفعال |
+| درآمد | `4000` | `4100` عملیاتی و contra؛ `4200` سایر درآمد | `43xx..48xx` توسعه؛ `49xx` انتظامی غیرفعال |
+| هزینه | `5000` | `5100` بهای تمام‌شده و عملیاتی؛ `5200` مالی/بانکی | `53xx..58xx` توسعه؛ `59xx` انتظامی غیرفعال |
 
-همهٔ ۳۱ کد فعلی با این قرارداد سازگار هستند.
+Classهای ساخته‌شده در MVP: `1100`, `1200`, `2100`, `3100`, `3200`, `4100`, `4200`, `5100`, `5200`. کل `2200` فقط رزرو است و در MVP حساب فرزند ندارد. همهٔ ۳۱ کد فعلی با این قرارداد سازگار هستند.
 
 ### ۳.۳ قواعد ساختار و immutability
 
-1. posting فقط روی Subsidiary فعال و دارای سیاست `postable` انجام می‌شود.
-2. Group و حساب `opening_only` در JE معمولی پذیرفته نمی‌شوند.
-3. Group والد ندارد؛ Subsidiary هم‌Store و هم‌نوع با Group است.
+1. posting فقط روی Subsidiary فعال و leaf انجام می‌شود.
+2. Group، Class و حساب `opening_only` در JE معمولی پذیرفته نمی‌شوند.
+3. زنجیرهٔ والد: `Subsidiary → Class → Group`. معین هم‌Store و هم‌نوع با Class است.
 4. `code`, `level`, `type`, `parent_id`, `normal_balance`, `is_contra` و `posting_policy` پس از اولین ردیف GL یا داشتن فرزند قابل تغییر نیستند.
 5. `store_id` حساب هرگز تغییر نمی‌کند.
 6. `requires_party` تاریخی به `account_dimension_requirements` نسخه‌دار منتقل می‌شود؛ تغییر نیاز Dimension روی حساب استفاده‌شده، posting قبلی را بازنویسی نمی‌کند.
@@ -97,6 +105,8 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 8. حذف حساب دارای فرزند، GL، mapping فعال یا Dimension Value متصل مجاز نیست.
 9. `normal_balance` پیش‌فرض حساب است، نه ممنوعیت ردیف معکوس؛ contraها با `is_contra` و ماهیت معکوس مشخص می‌شوند، نه فهرست ثابت کد.
 10. قفل‌های وابسته به تاریخچه در Model/Service و Transaction کنترل می‌شوند؛ regex/prefix/نوع در سطح DB و مدل نیز قابل اعتبارسنجی‌اند.
+11. معینی که بعداً فرزند می‌گیرد از posting جدید خارج می‌شود؛ گردش تاریخی‌اش حفظ و در گزارش با فرزندان تجمیع می‌شود.
+12. ارتقای `BASE_IR@1.0.0` به `@2.0.0` فقط additive است: ۹ Class و حساب `1109` اضافه و `parent_id` معین‌ها اصلاح می‌شود؛ کد، نام و تنظیمات کاربر overwrite نمی‌شود.
 
 ---
 
@@ -104,11 +114,12 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 
 ### ۴.۱ حساب‌های هدف
 
-`BASE_IR@1.0.0` مجموعاً ۴۱ حساب دارد: ۵ Group و ۳۶ Subsidiary. حساب‌های `جدید` به‌صورت additive ایجاد می‌شوند و کد موجود تغییر نمی‌کند.
+`BASE_IR@2.0.0` مجموعاً ۵۱ حساب دارد: ۵ Group، ۹ Class و ۳۷ Subsidiary. حساب‌های `جدید` به‌صورت additive ایجاد می‌شوند و کد موجود تغییر نمی‌کند.
 
 | Code | نام | نوع | Level | مانده | Party | سیاست |
 |---|---|---|---|---|---|---|
 | `1000` | دارایی‌ها | asset | Group | debit | — | non-postable |
+| `1100` | دارایی جاری | asset | Class | debit | — | non-postable |
 | `1101` | صندوق | asset | Subsidiary | debit | — | postable |
 | `1102` | بانک | asset | Subsidiary | debit | — | postable |
 | `1103` | حساب‌های دریافتنی | asset | Subsidiary | debit | بله | postable |
@@ -117,27 +128,35 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 | `1106` | مالیات بر ارزش افزوده قابل بازیافت | asset | Subsidiary | debit | — | postable |
 | `1107` | چک‌های دریافتنی | asset | Subsidiary | debit | — | postable |
 | `1108` جدید | پیش‌پرداخت تأمین‌کننده‌ها | asset | Subsidiary | debit | بله | postable |
+| `1109` جدید | کالای در راه بین شعب | asset | Subsidiary | debit | — | postable |
+| `1200` | دارایی غیرجاری | asset | Class | debit | — | non-postable |
 | `1201` | دارایی‌های ثابت | asset | Subsidiary | debit | — | postable |
 | `2000` | بدهی‌ها | liability | Group | credit | — | non-postable |
+| `2100` | بدهی جاری | liability | Class | credit | — | non-postable |
 | `2101` | حساب‌های پرداختنی | liability | Subsidiary | credit | بله | postable |
 | `2102` | مالیات بر ارزش افزوده پرداختنی | liability | Subsidiary | credit | — | postable |
 | `2103` | چک‌های پرداختنی | liability | Subsidiary | credit | — | postable |
 | `2104` | هزینه‌های تعهدی | liability | Subsidiary | credit | — | postable |
 | `2105` جدید | پیش‌دریافت‌های مشتریان | liability | Subsidiary | credit | بله | postable |
 | `3000` | سرمایه | equity | Group | credit | — | non-postable |
+| `3100` | سرمایه و سود انباشته | equity | Class | credit | — | non-postable |
 | `3101` | سرمایه مالک | equity | Subsidiary | credit | — | postable |
 | `3102` | سود و زیان انباشته | equity | Subsidiary | credit | — | postable |
 | `3103` جدید | حساب متوازن‌کننده افتتاحیه | equity | Subsidiary | credit | — | opening_only |
+| `3200` | برداشت و contra equity | equity | Class | debit | — | non-postable |
 | `3201` جدید | برداشت سرمایه | equity | Subsidiary | debit | — | postable، contra |
 | `4000` | درآمدها | revenue | Group | credit | — | non-postable |
+| `4100` | درآمد عملیاتی | revenue | Class | credit | — | non-postable |
 | `4101` | فروش کالا | revenue | Subsidiary | credit | — | postable |
 | `4102` | برگشت از فروش | revenue | Subsidiary | debit | — | postable، contra |
 | `4103` | تخفیفات فروش | revenue | Subsidiary | debit | — | postable، contra |
 | `4104` | درآمد تعدیل موجودی | revenue | Subsidiary | credit | — | postable |
+| `4200` | سایر درآمدها | revenue | Class | credit | — | non-postable |
 | `4201` جدید | سایر درآمدها | revenue | Subsidiary | credit | — | postable |
 | `4202` جدید | درآمد بهره | revenue | Subsidiary | credit | — | postable |
 | `4203` جدید | سود تسعیر تسویه | revenue | Subsidiary | credit | — | postable |
 | `5000` | هزینه‌ها | expense | Group | debit | — | non-postable |
+| `5100` | بهای تمام‌شده و هزینهٔ عملیاتی | expense | Class | debit | — | non-postable |
 | `5101` | بهای تمام‌شده کالای فروش‌رفته | expense | Subsidiary | debit | — | postable |
 | `5102` | هزینه اجاره | expense | Subsidiary | debit | — | postable |
 | `5103` | هزینه حقوق و دستمزد | expense | Subsidiary | debit | — | postable |
@@ -146,12 +165,14 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 | `5106` | اختلاف قیمت برگشت خرید | expense | Subsidiary | debit | — | postable |
 | `5107` | کسری و اختلاف موجودی | expense | Subsidiary | debit | — | postable |
 | `5108` | هزینه خدمات و کالای غیرانباری | expense | Subsidiary | debit | — | postable |
+| `5200` | هزینه‌های مالی و بانکی | expense | Class | debit | — | non-postable |
 | `5201` جدید | هزینه‌های بانکی و مالی | expense | Subsidiary | debit | — | postable |
 | `5202` جدید | اختلاف گرد کردن ارز | expense | Subsidiary | debit | — | postable |
 | `5203` جدید | زیان تسعیر تسویه | expense | Subsidiary | debit | — | postable |
 
 نکات:
 
+- `1109` فقط برای انتقال بین شعب استفاده می‌شود و در انتقال داخل یک شعبه گردش ندارد.
 - `1105` برای prepaid عمومی می‌ماند و با `1108` پیش‌پرداخت تأمین‌کننده اشتباه نمی‌شود.
 - وجود `1201` یا `5103` ماژول دارایی ثابت یا حقوق و دستمزد را فعال نمی‌کند؛ این حساب‌ها برای Opening، mapping و گزارش پایه هستند.
 - `3103` فقط در Opening/Migration مجاز است و جایگزین انتخاب خودکار `retained_earnings` برای افتتاح نیست.
@@ -164,13 +185,13 @@ Subsidiary: ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 
 | Pack | مسئولیت | حساب‌های contributeشده |
 |---|---|---|
-| `core.accounting@1.0.0` | اسکلت، سرمایه، درآمد/هزینه عمومی و ارز | `1000`, `2000`, `3000`, `4000`, `5000`؛ `1105`, `1201`, `2104`؛ `3101..3103`, `3201`؛ `4201..4203`؛ `5102..5105`, `5202`, `5203` |
-| `trade@1.0.0` | فروش/خرید/انبار و بازگشت | `1103`, `1104`, `2101`؛ `4101..4104`؛ `5101`, `5106..5108` |
+| `core.accounting@1.0.0` | اسکلت، Classها، سرمایه، درآمد/هزینه عمومی و ارز | `1000`, `2000`, `3000`, `4000`, `5000`؛ `1100`, `1200`, `2100`, `3100`, `3200`, `4100`, `4200`, `5100`, `5200`؛ `1105`, `1201`, `2104`؛ `3101..3103`, `3201`؛ `4201..4203`؛ `5102..5105`, `5202`, `5203` |
+| `trade@1.0.0` | فروش/خرید/انبار، انتقال بین شعب و بازگشت | `1103`, `1104`, `1109`, `2101`؛ `4101..4104`؛ `5101`, `5106..5108` |
 | `treasury@1.0.0` | نقد، بانک، چک، Advance و هزینه بانکی | `1101`, `1102`, `1107`, `1108`, `2103`, `2105`, `5201` |
 | `tax.vat@1.0.0` | VAT خرید و فروش | `1106`, `2102` |
 | `opening@1.0.0` | سیاست و mapping افتتاح | حساب جدید ندارد؛ `opening_balance_equity` را به `3103` متصل می‌کند |
 
-مجموع Packهای حساب‌دار ۴۱ حساب است. Pack صنفی آینده فقط حساب/کلید namespace‌دار خود را اضافه می‌کند و نباید حساب یا mapping پایه را overwrite کند.
+مجموع Packهای حساب‌دار ۵۱ حساب است: ۵ Group، ۹ Class و ۳۷ Subsidiary. Pack صنفی آینده فقط حساب/کلید namespace‌دار خود را اضافه می‌کند و نباید حساب یا mapping پایه را overwrite کند.
 
 ### ۴.۳ قرارداد فیزیکی Account Pack
 
@@ -183,6 +204,7 @@ account_packs
 account_pack_items
 - id, account_pack_id, item_key, code, name, type, level, parent_code
 - normal_balance, requires_party, is_contra, posting_policy
+- subledger_kind: none | party | inventory | treasury | tax
 - is_optional, sort_order
 - unique(account_pack_id, item_key)
 - unique(account_pack_id, code)
@@ -214,7 +236,7 @@ account_mappings
 
 ## ۵. mapping keys پایه
 
-هر ۳۶ حساب Subsidiary یک mapping دارد؛ `card` یک alias سازگاری برای `bank` است و در مجموع ۳۷ کلید ایجاد می‌کند.
+هر ۳۷ حساب Subsidiary یک mapping دارد؛ `card` یک alias سازگاری برای `bank` است و در مجموع ۳۸ کلید ایجاد می‌کند.
 
 | دامنه | mapping_key | حساب پیش‌فرض | ملاحظه |
 |---|---|---:|---|
@@ -226,6 +248,7 @@ account_mappings
 | Trade | `accounts_receivable` | `1103` | Party اجباری |
 | Trade | `accounts_payable` | `2101` | Party اجباری |
 | Trade | `inventory` | `1104` | Warehouse اجباری |
+| Trade | `goods_in_transit` | `1109` | فقط انتقال بین شعب؛ Dimension شعبهٔ مبدأ |
 | Trade | `cogs` | `5101` | Warehouse اجباری |
 | Trade | `sales` | `4101` | درآمد خالص مالیات |
 | Trade | `sales_returns` | `4102` | برگشت درآمد |
@@ -411,7 +434,7 @@ closing.reverse
 2. JE، سند تجاری، Movement، Allocation و Outbox در یک Transaction ثبت می‌شوند.
 3. `idempotency_key` و `request_hash` برای هر عملیات اجباری‌اند؛ تکرار همان request، همان نتیجه را برمی‌گرداند و request متفاوت با کلید یکسان رد می‌شود.
 4. Draft هیچ GL، Movement یا Settlement واقعی ندارد.
-5. Posted immutable است؛ حذف فیزیکی و ویرایش خطوط ممنوع است.
+5. Posted immutable است؛ حذف فیزیکی، ویرایش خطوط و حذف Movement ممنوع است. اصلاح فقط با reversal متصل انجام می‌شود.
 6. دوره و سال مالی باید Open باشند؛ ثبت در دوره بسته مجاز نیست.
 7. Mapping و Dimension Requirement پیش از posting اعتبارسنجی می‌شوند.
 8. مرجوعی فروش/خرید یک سند تجاری مستقل است، نه reversal JE.
@@ -422,9 +445,13 @@ closing.reverse
 - تاریخ reversal در MVP همان تاریخ اصل JE است و دورهٔ اصل باید Open باشد؛ اگر بسته است، اصلاح فقط با سند تعدیل دوره باز و ارجاع به اصل انجام می‌شود.
 - اصل JE همچنان Posted و immutable می‌ماند؛ سند معکوس، اثر خالص را صفر می‌کند.
 - برای فروش، خرید، شمارش، Opening، Transfer و Settlement، reversal باید GL و اثر عملیاتی را هم‌زمان معکوس کند.
+- برای اسناد انباری، reversal باید حرکت انبار، مصرف/ساخت لایهٔ هزینه و رزرو مرتبط را نیز معکوس کند.
+- برای سند دستی کنترل‌شده، reversal باید Open Item Adjustment، Treasury Leg و Inventory Movement ساخته‌شده را نیز معکوس کند.
 - اگر فاکتور Settlement، Refund یا Allocation فعال دارد، reversal کامل تا برگشت/تسویه آن وابستگی‌ها مجاز نیست.
 - reversal نقدی همان `cashflow_category` اصل را با علامت مخالف دارد.
 - reversal فقط GL برای سند دارای Movement یا Allocation در هدف ممنوع است.
+- یک سند فقط یک reversal فعال دارد؛ ابطال ابطال و double reversal رد می‌شود.
+- شمارهٔ سند اصلی و سند معکوس هر دو حفظ و غیرقابل استفادهٔ مجدد می‌شوند.
 
 ---
 
@@ -436,11 +463,15 @@ closing.reverse
 
 | رویداد | بدهکار | بستانکار | مبنا | JE / event |
 |---|---|---|---|---|
+| پیش‌نویس فروش/پیش‌فاکتور | — | — | بدون GL و بدون حرکت انبار | — |
+| رزرو موجودی | — | — | فقط `available` را کم می‌کند | `inventory.reserve` |
+| پیش‌نویس/سفارش خرید | — | — | بدون GL، بدهی یا موجودی | — |
+| پیش‌دریافت قبل از فروش قطعی | `cash`/`bank` = مبلغ دریافتی | `customer_advances` = همان مبلغ | دریافت وجه بدون درآمد | `treasury` / `advance_receipt.post` |
 | تأیید فروش عادی یا POS | `accounts_receivable` = کل فاکتور | `sales` = خالص پس از تخفیف و بدون VAT؛ `vat_payable` = VAT | `invoice_total = sales + VAT`؛ تخفیف در sales خالص لحاظ شده | `system` / `invoice.post` |
 | COGS فروش، در همان JE | `cogs` = `C` | `inventory` = `C` | `C = Σ total_cost_snapshot` اقلام انباری | `system` / `invoice.post` |
 | تأیید خرید | `inventory` = بهای تمام‌شده کالای انباری؛ `services_expense` = کالای غیرانباری؛ `vat_receivable` = VAT | `accounts_payable` = کل فاکتور + هزینه جانبی | هزینه جانبی با وزن ارزش خالص ردیف تخصیص می‌یابد | `system` / `invoice.post` |
 | برگشت فروش | `sales_returns` = خالص برگشت؛ `vat_payable` = VAT برگشت؛ `inventory` = `C` | `accounts_receivable` = کل برگشت؛ `cogs` = `C` | قیمت/مالیات/COGS از snapshot فاکتور اصلی | `system` / `invoice.return.post` |
-| برگشت خرید | `accounts_payable` = کل برگشت؛ در صورت `D<0`، `purchase_return_difference` = `abs(D)` | `inventory` = `IC`؛ `services_expense` = `SC`؛ `vat_receivable` = `V`؛ در صورت `D>0`، `purchase_return_difference` = `D` | `D = T - IC - SC - V`؛ `IC` با میانگین لحظهٔ برگشت | `system` / `invoice.return.post` |
+| برگشت خرید | `accounts_payable` = کل برگشت؛ در صورت `D<0`، `purchase_return_difference` = `abs(D)` | `inventory` = `IC`؛ `services_expense` = `SC`؛ `vat_receivable` = `V`؛ در صورت `D>0`، `purchase_return_difference` = `D` | `D = T - IC - SC - V`؛ `IC` با روش ارزش‌گذاری شعبه و بازگشت به لایهٔ اصلی در FIFO/شناسایی ویژه | `system` / `invoice.return.post` |
 
 Dimensionهای اجباری:
 
@@ -456,10 +487,13 @@ Dimensionهای اجباری:
 | شمارش، مازاد | `inventory` = `G` | `inventory_adjustment_gain` = `G` | `G = movement.total_cost` ورود تعدیل | `system` / `stock_count.post` |
 | شمارش، کسری | `inventory_adjustment_loss` = `L` | `inventory` = `L` | `L = movement.total_cost` خروج تعدیل | `system` / `stock_count.post` |
 | شمارش مازاد و کسری هم‌زمان | هر دو جفت بالا | هر دو جفت بالا | جمع مازاد و کسری | یک JE / `stock_count.post` |
-| انتقال بین انبارهای یک Store | — | — | هزینه خروج مبدأ = هزینه ورود مقصد | JE ندارد |
+| رزرو موجودی برای پیش‌فروش | — | — | فقط `available` را کم می‌کند؛ Movement ندارد | `inventory.reserve` |
+| انتقال بین انبارهای یک شعبه | — | — | بهای خروج مبدأ = بهای ورود مقصد؛ بدون GL | JE ندارد |
+| ارسال انتقال بین شعب | `goods_in_transit` = `C` | `inventory` = `C` | `C` بهای دقیق روش شعبهٔ مبدأ؛ Dimension شعبهٔ مبدأ | `system` / `inventory.transfer.dispatch` |
+| دریافت انتقال بین شعب | `inventory` = `C` | `goods_in_transit` = `C` | همان `C`؛ Dimension شعبهٔ مبدأ | `system` / `inventory.transfer.receive` |
 | ابطال سریال دارای ورود انبار | `inventory_adjustment_loss` = `C` | `inventory` = `C` | هزینه خروج سریال | `system` / `product_serial.void` |
 
-`InventoryService::receive/issue` مستقیم نمی‌تواند GL ایجاد کند؛ هر Movement مالی باید به یک source event و در صورت اثر GL، به JE Line متصل باشد. انتقال بین شعبه/Store در MVP مجاز نیست و نیازمند مدل in-transit جداگانه است.
+`InventoryService::receive/issue` مستقیم نمی‌تواند GL ایجاد کند؛ هر Movement مالی باید به یک source event و در صورت اثر GL، به JE Line متصل باشد. انتقال داخل یک شعبه فقط مقدار/لایه را جابه‌جا می‌کند و GL ندارد. انتقال بین شعب با `goods_in_transit` و تأیید مقصد انجام می‌شود؛ تحویل جزئی و مغایرت با دلیل و تأیید مالی ثبت می‌شود.
 
 ### ۹.۳ Opening و Closing
 
@@ -467,7 +501,8 @@ Dimensionهای اجباری:
 |---|---|---|---|---|
 | Opening Batch یکپارچه | دارایی‌های افتتاح: نقد، بانک، AR، موجودی، پیش‌پرداخت، دارایی ثابت | بدهی‌ها: AP، پیش‌دریافت، چک پرداختنی؛ `opening_balance_equity` برای اختلاف | خطوط Balance Sheet متوازن؛ Inventory فقط از اقلام Inventory Opening | `opening` / `opening.post` |
 | POS Opening Cash | — | — | فقط شمارش اولیهٔ شیفت | JE ندارد |
-| Journal دستی | حساب‌های معین انتخاب‌شده | حساب‌های معین انتخاب‌شده | خطوط متوازن؛ بدون دورزدن Opening/Closing یا ساخت حساب Group | `manual` / `manual.post` |
+| Journal دستی GL-only | حساب‌های معین غیرکنترلی | حساب‌های معین غیرکنترلی | خطوط متوازن؛ بدون دورزدن Opening/Closing یا ساخت حساب Group/Class | `manual` / `manual.post` |
+| Journal دستی کنترل‌شده | معین کنترلی + payload زیرسیستم | معین کنترلی + payload زیرسیستم | GL و Open Item/Inventory Movement/Treasury Leg در یک Transaction | `manual` / `manual.post` |
 | Closing | حساب‌های Revenue با مانده خالص بستانکار؛ Expense با مانده خالص بستانکار غیرعادی | حساب‌های Expense با مانده خالص بدهکار؛ Revenue با مانده خالص بدهکار غیرعادی | معکوس ماندهٔ خالص حساب‌های موقت | `closing` / `closing.post` |
 | انتقال سود سال | — | `retained_earnings` = `P` | `P = Revenue net - Expense net > 0` | در همان Closing JE |
 | انتقال زیان سال | `retained_earnings` = `abs(P)` | — | `P < 0` | در همان Closing JE |
@@ -480,6 +515,51 @@ Opening جدید در سه scope مجاز است:
 3. `warehouse_inception`: `warehouse.activated_on` و قبل از اولین Movement همان انبار؛ فقط خطوط Inventory و با نقل‌قول از انبار مبدأ یا شمارش افتتاحیهٔ تأییدشده.
 
 شعبه و انبار جدید تا ثبت Opening یا اعلام صریح `zero_opening/empty` فعال نمی‌شوند؛ zero opening هیچ JE صفر ندارد. اگر موجودی از انبار دیگری منتقل می‌شود، از Inventory Transfer استفاده می‌شود، نه Opening. سال مالی بعدی با Closing و سند افتتاح خودکار Balance Sheet شروع می‌شود و Opening دستی ندارد. Manual Opening و Inventory Opening جدید credit جداگانه Retained Earnings نمی‌سازند.
+
+### ۹.۴ ارزش‌گذاری و لایه‌های هزینه
+
+روش ارزش‌گذاری در `branches.valuation_method` و یک‌بار انتخاب می‌شود. استخر هزینه `(warehouse_id, product_id)` است و روش برای همهٔ انبارهای شعبه یکسان است.
+
+| رویداد | میانگین موزون | FIFO | شناسایی ویژه |
+|---|---|---|---|
+| ورود خرید/تعدیل مازاد | ارزش و مقدار جمع می‌شود؛ میانگین بازمحاسبه | لایهٔ جدید با بهای همان ورود | لایه/سری/لات مشخص با بهای همان واحد |
+| خروج فروش/تعدیل کسری | میانگین لحظهٔ خروج | مصرف از قدیمی‌ترین لایه دارای مانده | انتخاب صریح سری/لات |
+| برگشت خرید | کاهش ارزش به بهای برگشت | بازگشت به لایهٔ اصلی؛ در نبود آن لایهٔ معکوس ارجاع‌دار | بازگشت همان سری/لات |
+| برگشت فروش | افزودن به ارزش با بهای COGS اصلی | بازگشت به لایهٔ اصلی مصرف‌شده | بازگشت همان سری/لات |
+| ابطال حرکت | معکوس محاسبهٔ اصل | بازگرداندن مصرف لایه | بازگرداندن همان واحد |
+| انتقال بین شعب | حمل بهای دقیق | حمل لایه‌های مصرف‌شده | حفظ هویت سری/لات و بهای آن |
+
+قواعد:
+
+1. `inventory_cost_layers` فقط برای شعبه‌های FIFO/شناسایی ویژه فعال است؛ برای میانگین، ستون‌های `average_cost` و `inventory_value` منبع حقیقت‌اند.
+2. `inventory_movement_cost_allocations` مصرف لایه را برای هر Movement ثبت می‌کند و برای بازگشت/ابطال قابل ردیابی است.
+3. بهای واحد و مبلغ در سند نهایی snapshot می‌شوند؛ بازمحاسبهٔ گذشته ممنوع است.
+4. `sum(layer.quantity_remaining × layer.unit_cost) = inventory_value` و `sum(movement cost allocations) = COGS + adjustment` باید برقرار باشد.
+5. هیچ روشی موجودی منفی تولید نمی‌کند؛ کمبود با رزرو/تأمین مدیریت می‌شود.
+6. تغییر روش پس از اولین Movement Posted در MVP ممنوع است (D-12).
+
+### ۹.۵ قرارداد سند دستی کنترل‌شده
+
+هر حساب یک `subledger_kind` دارد. سند دستی فقط وقتی روی حساب کنترلی ثبت می‌شود که payload زیرسیستم مربوط را بسازد.
+
+| `subledger_kind` | payload اجباری | اثر | مجوز |
+|---|---|---|---|
+| `none` | — | فقط GL | `accounting.manual_journal.gl` |
+| `party` | `party_id`, `party_role_id`, دلیل | Open Item Adjustment | `accounting.manual_journal.subledger` |
+| `inventory` | `warehouse_id`, `product_id`, `quantity`, `unit_cost` یا `total_cost`, دلیل | Inventory Movement از نوع `manual_adjustment` | `accounting.manual_journal.inventory` |
+| `treasury` | `treasury_account_id`, دلیل | Treasury Leg | `accounting.manual_journal.treasury` |
+| `tax` | `tax_code_id` | ردیف گزارش VAT | `accounting.manual_journal.subledger` |
+
+قواعد:
+
+1. `Dr 1104` ورود و `Cr 1104` خروج انبار است؛ مقدار و بهای واحد اجباری و مثبت‌اند.
+2. `Dr 1103` بدهی مشتری را افزایش و `Cr` آن را کاهش می‌دهد؛ Open Item Adjustment ساخته می‌شود، نه Allocation.
+3. سند دستی نمی‌تواند تخصیص فاکتور، رزرو یا Opening بسازد.
+4. قواعد صندوق/بانک منفی همان تنظیمات مستقل شعبه اعمال می‌شود.
+5. همهٔ اثرها در همان Transaction با GL ساخته می‌شوند؛ شکست یکی همه را rollback می‌کند.
+6. ابطال سند دستی، Movement/Open Item/Treasury Leg ساخته‌شده را نیز معکوس می‌کند.
+7. حساب Group/Class، `opening_only` و معین غیر-leaf پذیرفته نمی‌شود.
+8. ردیف دستی AR/AP موجود بدون Open Item یک parity blocker است (D-11) و باید backfill یا quarantine شود.
 
 ---
 
@@ -619,8 +699,14 @@ Check می‌تواند چند Treasury Document داشته باشد: Recognitio
 9. `journal_entry_line_inventory_movements` به ERD انبار/GL اضافه شود.
 10. `journal_entry_lines` فیلدهای ارزی و snapshot mapping/version دریافت کند.
 11. Opening تاریخی می‌تواند چند Batch سازگاری داشته باشد؛ invariant «یک Opening فعال» برای Opening جدید است و GL تاریخی تجمیع/بازنویسی نمی‌شود.
-12. `open_items` و settlement lot/balance برای AR/AP، on-account و Advance اضافه شوند.
+12. `open_items` و settlement lot/balance برای AR/AP، on-account و Advance اضافه شوند؛ `open_items.branch_id` اجباری است.
 13. Dimension Valueهای source-backed و `document_party_roles.party_id` طبق P0-03 مدل شوند.
+14. `accounts.subledger_kind` و `account_pack_items.subledger_kind` اضافه شوند.
+15. `branches.valuation_method` با قفل پس از اولین Movement Posted اضافه شود.
+16. `inventory_cost_layers`, `inventory_movement_cost_allocations` و `inventory_reservations` اضافه شوند.
+17. `inventory_transfers` وضعیت‌های `draft/dispatched/in_transit/partially_received/received/cancelled/reversed` و فیلدهای بهای دقیق/تأیید مقصد بگیرد.
+18. حساب `1109` و mapping `goods_in_transit` اضافه شوند.
+19. Classهای `1100/1200/2100/3100/3200/4100/4200/5100/5200` و اصلاح `parent_id` معین‌ها اضافه شوند.
 
 ---
 
@@ -640,7 +726,7 @@ migrationهای additive:
 
 1. `account_packs`, `account_pack_items`, `store_account_packs`, `account_mappings`.
 2. `accounts.is_contra`, `accounts.posting_policy`, `accounts.pack_item_id` nullable.
-3. ایجاد Pack `BASE_IR@1.0.0` و حساب‌های جدید فقط اگر کد موجود نیست.
+3. ایجاد Pack `BASE_IR@2.0.0`، ۹ Class، حساب `1109` و حساب‌های جدید فقط اگر کد موجود نیست.
 4. backfill mapping برای هر Store؛ هیچ JE جدیدی ساخته نمی‌شود.
 5. ثبت `mapping_version` و Audit تغییر Pack.
 
@@ -800,7 +886,7 @@ Gate انتشار: هیچ اختلاف مالی صفرنشده، هیچ ردیف
 ## ۱۶. معیار پذیرش P0-02
 
 - [x] Coding چهاررقمی، بلوک‌ها، regex و قفل‌های immutable نهایی شد.
-- [x] Account Pack پایه با ۴۱ حساب و ۳۷ mapping key تعریف شد.
+- [x] Account Pack اولیه با ۴۱ حساب و ۳۷ mapping key تعریف شد؛ نسخهٔ اصلاحی `BASE_IR@2.0.0` با ۵۱ حساب و ۳۸ mapping در بخش ۴ همین سند ثبت شد.
 - [x] mapping خزانه، سرمایه، مالیات، Opening، Expense و Currency مشخص شد.
 - [x] ماتریس Dr/Cr تمام عملیات فروش، خرید، مرجوعی، انبار، خزانه، Advance، Netting، Transfer، Capital، Opening و Closing نوشته شد.
 - [x] سیاست ارز، Dimension، Cash Flow و reversal کامل تعیین شد.
@@ -808,6 +894,11 @@ Gate انتشار: هیچ اختلاف مالی صفرنشده، هیچ ردیف
 - [x] طرح Expand/Contract، backfill و parity test بدون تغییر کد/schema مستند شد.
 - [x] اصلاحات ممیزی realized FX، on-account، Netting، ارز پایه، Opening دیررس و Dual-write اعمال شد.
 - [x] Print Agent، طراح فاکتور و ماژول‌های صنفی/تخصصی همچنان خارج از دامنه‌اند.
+- [ ] اصلاحیهٔ سه‌سطحی، ۵۱ حساب و ۳۸ mapping در `BASE_IR@2.0.0` اعمال شد.
+- [ ] قرارداد ارزش‌گذاری شعبه، لایه‌های هزینه، FIFO و شناسایی ویژه تأیید شد.
+- [ ] قرارداد پیش‌فروش/رزرو و انتقال بین شعب با کالای در راه تأیید شد.
+- [ ] قرارداد سند دستی کنترل‌شده و `subledger_kind` تأیید شد.
+- [ ] قرارداد ابطال چندزیرسیستمی و D-11/D-12 ثبت شد.
 
 این تسک فقط طراحی است؛ هیچ migration، Seeder، Service یا رفتار runtime تغییر نکرده است.
 

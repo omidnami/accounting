@@ -178,6 +178,8 @@ treasury_accounts(id, branch_id, store_id)
 - `code` پس از استفاده در JE Line قابل تغییر نیست؛ `name` با Audit قابل تغییر است.
 - Parent باید همان Type/Store/Branch scope و بدون چرخه باشد.
 - Value باید در تاریخ JE فعال و معتبر باشد؛ reversal تاریخی از snapshot اصل استفاده می‌کند.
+- Party Value شرکت‌گستر و بدون Branch است؛ مانده و گردش Party از `journal_entry_lines.branch_id` و `open_items.branch_id` به تفکیک شعبه محاسبه می‌شود.
+- Warehouse و TreasuryAccount Value از منبع خود Branch می‌گیرند و در JE باید با Branch همان ردیف سازگار باشند.
 
 ### ۳.۴ `account_dimension_requirements`
 
@@ -508,9 +510,12 @@ AR/AP هدف به open-item projection نیاز دارد تا outstanding، stat
 #### `open_items`
 
 - یک ردیف به‌ازای هر Invoice AR/AP.
+- `store_id`, `branch_id`, `party_id`, `invoice_id`, `currency_id`.
 - `original_amount`, `base_carrying_amount`, `settled_original`, `settled_base`, `status`, `due_date`.
 - حرکات issue/return/refund/allocation/reversal به‌صورت immutable event ثبت و projection در همان Transaction به‌روزرسانی می‌شود؛ علامت حرکت: issue مثبت، return credit منفی، refund مثبت، allocation منفی و reversal معکوس حرکت اصل.
 - گزارش‌های AR/AP، Aging و Party Statement باید از همین projection بخوانند.
+- ماندهٔ Party به تفکیک `branch_id` گزارش می‌شود؛ هویت Party همچنان Store-wide است.
+- Open Item Adjustment ناشی از سند دستی کنترل‌شده نیز یک حرکت immutable با `source_type=manual_journal` است و Allocation محسوب نمی‌شود.
 
 #### `settlement_lots` و `treasury_document_balances`
 
