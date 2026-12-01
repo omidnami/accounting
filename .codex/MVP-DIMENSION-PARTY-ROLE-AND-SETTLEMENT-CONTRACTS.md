@@ -515,7 +515,7 @@ AR/AP هدف به open-item projection نیاز دارد تا outstanding، stat
 - حرکات issue/return/refund/allocation/reversal به‌صورت immutable event ثبت و projection در همان Transaction به‌روزرسانی می‌شود؛ علامت حرکت: issue مثبت، return credit منفی، refund مثبت، allocation منفی و reversal معکوس حرکت اصل.
 - گزارش‌های AR/AP، Aging و Party Statement باید از همین projection بخوانند.
 - ماندهٔ Party به تفکیک `branch_id` گزارش می‌شود؛ هویت Party همچنان Store-wide است.
-- Open Item Adjustment ناشی از سند دستی کنترل‌شده نیز یک حرکت immutable با `source_type=manual_journal` است و Allocation محسوب نمی‌شود.
+- Open Item Adjustment فقط از اسناد تخصصی (تعدیل طرف‌حساب، برگشت، Refund) ساخته می‌شود؛ سند دستی اجازهٔ ساخت Open Item ندارد.
 
 #### `settlement_lots` و `treasury_document_balances`
 

@@ -22,10 +22,10 @@
 7. Allocation و Netting گردش وجه ایجاد نمی‌کنند؛ Transfer دقیقاً یک JE و دو Treasury leg دارد.
 8. Opening جدید یک Batch و یک JE دارد؛ Opening تاریخی بدون بازنویسی GL به مدل جدید backfill می‌شود.
 9. اصلاح سند Posted فقط با reversal متصل و اثر عملیاتی معکوس انجام می‌شود؛ reversal عمومی فقط GL برای اسناد دارای اثر انبار/تخصیص کافی نیست.
-10. ارزش‌گذاری در سطح شعبه و یک‌بار انتخاب می‌شود: میانگین موزون متحرک، FIFO یا شناسایی ویژه. تغییر روش پس از اولین حرکت Posted در MVP ممنوع است.
+10. روش پیش‌فرض ارزش‌گذاری در سطح شعبه و یک‌بار انتخاب می‌شود: میانگین موزون متحرک یا FIFO. شناسایی ویژه برای کالای دارای لات/سریال و در سطح لات است. تغییر روش پس از اولین حرکت Posted فقط ابتدای سال مالی جدید با موجودی صفر و تأیید مالی مجاز است.
 11. پیش‌فروش با پیش‌نویس و رزرو انجام می‌شود؛ تا قطعی‌شدن فروش هیچ GL یا COGS ثبت نمی‌شود.
 12. انتقال مستقیم بین شعب با حساب «کالای در راه» و تأیید شعبهٔ مقصد انجام می‌شود.
-13. سند دستی کنترل‌شده است: ردیف روی حساب کنترلی بدون payload زیرسیستم مربوط پذیرفته نمی‌شود.
+13. سند دستی فقط GL و فقط روی حساب‌های غیرکنترلی است؛ حساب انبار، طرف‌حساب، خزانه و مالیات در سند دستی ممنوع است.
 14. مهاجرت با `Expand → Backfill → Dual-write → Switch → Contract` و parity gate انجام می‌شود.
 
 خارج از دامنه این سند: Print Agent، صندوق سیستم‌عامل، طراح فاکتور/سربرگ، موتور فاکتور سفارشی، ماژول دارایی ثابت، حقوق و دستمزد، تولید، ارز پیشرفته و revaluation.
@@ -446,7 +446,7 @@ closing.reverse
 - اصل JE همچنان Posted و immutable می‌ماند؛ سند معکوس، اثر خالص را صفر می‌کند.
 - برای فروش، خرید، شمارش، Opening، Transfer و Settlement، reversal باید GL و اثر عملیاتی را هم‌زمان معکوس کند.
 - برای اسناد انباری، reversal باید حرکت انبار، مصرف/ساخت لایهٔ هزینه و رزرو مرتبط را نیز معکوس کند.
-- برای سند دستی کنترل‌شده، reversal باید Open Item Adjustment، Treasury Leg و Inventory Movement ساخته‌شده را نیز معکوس کند.
+- سند دستی فقط GL است و زیرسیستم ندارد؛ بنابراین reversal آن فقط GL را معکوس می‌کند.
 - اگر فاکتور Settlement، Refund یا Allocation فعال دارد، reversal کامل تا برگشت/تسویه آن وابستگی‌ها مجاز نیست.
 - reversal نقدی همان `cashflow_category` اصل را با علامت مخالف دارد.
 - reversal فقط GL برای سند دارای Movement یا Allocation در هدف ممنوع است.
@@ -501,8 +501,7 @@ Dimensionهای اجباری:
 |---|---|---|---|---|
 | Opening Batch یکپارچه | دارایی‌های افتتاح: نقد، بانک، AR، موجودی، پیش‌پرداخت، دارایی ثابت | بدهی‌ها: AP، پیش‌دریافت، چک پرداختنی؛ `opening_balance_equity` برای اختلاف | خطوط Balance Sheet متوازن؛ Inventory فقط از اقلام Inventory Opening | `opening` / `opening.post` |
 | POS Opening Cash | — | — | فقط شمارش اولیهٔ شیفت | JE ندارد |
-| Journal دستی GL-only | حساب‌های معین غیرکنترلی | حساب‌های معین غیرکنترلی | خطوط متوازن؛ بدون دورزدن Opening/Closing یا ساخت حساب Group/Class | `manual` / `manual.post` |
-| Journal دستی کنترل‌شده | معین کنترلی + payload زیرسیستم | معین کنترلی + payload زیرسیستم | GL و Open Item/Inventory Movement/Treasury Leg در یک Transaction | `manual` / `manual.post` |
+| Journal دستی GL-only | حساب‌های معین غیرکنترلی | حساب‌های معین غیرکنترلی | خطوط متوازن؛ حساب کنترلی، Opening/Closing و Group/Class ممنوع | `manual` / `manual.post` |
 | Closing | حساب‌های Revenue با مانده خالص بستانکار؛ Expense با مانده خالص بستانکار غیرعادی | حساب‌های Expense با مانده خالص بدهکار؛ Revenue با مانده خالص بدهکار غیرعادی | معکوس ماندهٔ خالص حساب‌های موقت | `closing` / `closing.post` |
 | انتقال سود سال | — | `retained_earnings` = `P` | `P = Revenue net - Expense net > 0` | در همان Closing JE |
 | انتقال زیان سال | `retained_earnings` = `abs(P)` | — | `P < 0` | در همان Closing JE |
@@ -518,48 +517,49 @@ Opening جدید در سه scope مجاز است:
 
 ### ۹.۴ ارزش‌گذاری و لایه‌های هزینه
 
-روش ارزش‌گذاری در `branches.valuation_method` و یک‌بار انتخاب می‌شود. استخر هزینه `(warehouse_id, product_id)` است و روش برای همهٔ انبارهای شعبه یکسان است.
+`branches.valuation_method` روش پیش‌فرض شعبه را تعیین می‌کند: `moving_average | fifo`. شناسایی ویژه یک override کالا است (`products.valuation_method_override`) و فقط برای کالای دارای `track_batches` یا `track_serials` مجاز است. استخر هزینه `(warehouse_id, product_id)` است.
 
-| رویداد | میانگین موزون | FIFO | شناسایی ویژه |
+| رویداد | میانگین موزون | FIFO | شناسایی ویژه (لات) |
 |---|---|---|---|
-| ورود خرید/تعدیل مازاد | ارزش و مقدار جمع می‌شود؛ میانگین بازمحاسبه | لایهٔ جدید با بهای همان ورود | لایه/سری/لات مشخص با بهای همان واحد |
-| خروج فروش/تعدیل کسری | میانگین لحظهٔ خروج | مصرف از قدیمی‌ترین لایه دارای مانده | انتخاب صریح سری/لات |
-| برگشت خرید | کاهش ارزش به بهای برگشت | بازگشت به لایهٔ اصلی؛ در نبود آن لایهٔ معکوس ارجاع‌دار | بازگشت همان سری/لات |
-| برگشت فروش | افزودن به ارزش با بهای COGS اصلی | بازگشت به لایهٔ اصلی مصرف‌شده | بازگشت همان سری/لات |
-| ابطال حرکت | معکوس محاسبهٔ اصل | بازگرداندن مصرف لایه | بازگرداندن همان واحد |
-| انتقال بین شعب | حمل بهای دقیق | حمل لایه‌های مصرف‌شده | حفظ هویت سری/لات و بهای آن |
+| ورود خرید/تعدیل مازاد | ارزش و مقدار جمع می‌شود؛ میانگین بازمحاسبه | لایهٔ جدید با بهای همان ورود | لات جدید با بهای همان ورود |
+| خروج فروش/تعدیل کسری | میانگین لحظهٔ خروج | مصرف از قدیمی‌ترین لایه دارای مانده | انتخاب صریح لات از لات‌های موجود |
+| برگشت خرید | کاهش ارزش به بهای برگشت | بازگشت به لایهٔ اصلی؛ در نبود آن لایهٔ معکوس ارجاع‌دار | بازگشت همان لات |
+| برگشت فروش | افزودن به ارزش با بهای COGS اصلی | بازگشت به لایهٔ اصلی مصرف‌شده | بازگشت همان لات |
+| ابطال حرکت | معکوس محاسبهٔ اصل | بازگرداندن مصرف لایه | بازگرداندن همان لات |
+| انتقال بین شعب | حمل بهای دقیق | حمل لایه‌های مصرف‌شده | حفظ هویت لات و بهای آن |
 
 قواعد:
 
-1. `inventory_cost_layers` فقط برای شعبه‌های FIFO/شناسایی ویژه فعال است؛ برای میانگین، ستون‌های `average_cost` و `inventory_value` منبع حقیقت‌اند.
-2. `inventory_movement_cost_allocations` مصرف لایه را برای هر Movement ثبت می‌کند و برای بازگشت/ابطال قابل ردیابی است.
+1. `inventory_cost_layers` برای شعبه‌های FIFO و برای کالاهای شناسایی ویژه فعال است؛ برای میانگین، `average_cost` و `inventory_value` منبع حقیقت‌اند.
+2. `inventory_movement_cost_allocations` مصرف لایه/لات را برای هر Movement ثبت می‌کند و برای بازگشت/ابطال قابل ردیابی است.
 3. بهای واحد و مبلغ در سند نهایی snapshot می‌شوند؛ بازمحاسبهٔ گذشته ممنوع است.
 4. `sum(layer.quantity_remaining × layer.unit_cost) = inventory_value` و `sum(movement cost allocations) = COGS + adjustment` باید برقرار باشد.
 5. هیچ روشی موجودی منفی تولید نمی‌کند؛ کمبود با رزرو/تأمین مدیریت می‌شود.
-6. تغییر روش پس از اولین Movement Posted در MVP ممنوع است (D-12).
+6. تغییر روش پیش‌فرض بعد از اولین Movement Posted ممنوع است؛ تنها استثنا ابتدای سال مالی جدید با موجودی صفر، نبود رزرو/کالای در راه و تأیید مالی است (D-12).
+7. کد لات خودکار ساخته می‌شود: `LOT-{branch_code}-{yyyyMMdd}-{sequence}`؛ کاربر کد لات وارد نمی‌کند.
+8. تنظیم کالا همان `track_batches` و `track_serials` موجود است؛ بهای لات از ردیف خرید/رسید گرفته می‌شود و لات master دستی لازم نیست.
 
-### ۹.۵ قرارداد سند دستی کنترل‌شده
+### ۹.۵ سند دستی — فقط GL
 
-هر حساب یک `subledger_kind` دارد. سند دستی فقط وقتی روی حساب کنترلی ثبت می‌شود که payload زیرسیستم مربوط را بسازد.
+سند دستی در MVP فقط روی حساب‌های غیرکنترلی ثبت می‌شود. حساب کنترلی با `subledger_kind != none` رد می‌شود.
 
-| `subledger_kind` | payload اجباری | اثر | مجوز |
+| `subledger_kind` | حساب نمونه | سند دستی | مسیر مجاز |
 |---|---|---|---|
-| `none` | — | فقط GL | `accounting.manual_journal.gl` |
-| `party` | `party_id`, `party_role_id`, دلیل | Open Item Adjustment | `accounting.manual_journal.subledger` |
-| `inventory` | `warehouse_id`, `product_id`, `quantity`, `unit_cost` یا `total_cost`, دلیل | Inventory Movement از نوع `manual_adjustment` | `accounting.manual_journal.inventory` |
-| `treasury` | `treasury_account_id`, دلیل | Treasury Leg | `accounting.manual_journal.treasury` |
-| `tax` | `tax_code_id` | ردیف گزارش VAT | `accounting.manual_journal.subledger` |
+| `none` | هزینه، درآمد، سرمایه | مجاز | خود سند دستی |
+| `party` | `1103`, `2101`, `2105`, `1108` | ممنوع | برگشت/Refund/on-account/Advance/Netting یا سند تعدیل طرف‌حساب |
+| `inventory` | `1104`, `1109` | ممنوع | شمارش/تعدیل انبار، Opening، انتقال |
+| `treasury` | `1101`, `1102` | ممنوع | Receipt/Payment، Expense، Other Income، Transfer |
+| `tax` | `1106`, `2102` | ممنوع | فاکتور خرید/فروش، برگشت، گزارش مالیات |
 
 قواعد:
 
-1. `Dr 1104` ورود و `Cr 1104` خروج انبار است؛ مقدار و بهای واحد اجباری و مثبت‌اند.
-2. `Dr 1103` بدهی مشتری را افزایش و `Cr` آن را کاهش می‌دهد؛ Open Item Adjustment ساخته می‌شود، نه Allocation.
-3. سند دستی نمی‌تواند تخصیص فاکتور، رزرو یا Opening بسازد.
-4. قواعد صندوق/بانک منفی همان تنظیمات مستقل شعبه اعمال می‌شود.
-5. همهٔ اثرها در همان Transaction با GL ساخته می‌شوند؛ شکست یکی همه را rollback می‌کند.
-6. ابطال سند دستی، Movement/Open Item/Treasury Leg ساخته‌شده را نیز معکوس می‌کند.
-7. حساب Group/Class، `opening_only` و معین غیر-leaf پذیرفته نمی‌شود.
-8. ردیف دستی AR/AP موجود بدون Open Item یک parity blocker است (D-11) و باید backfill یا quarantine شود.
+1. سند دستی فقط روی معین فعال، leaf و non-`opening_only` ثبت می‌شود؛ Group/Class پذیرفته نمی‌شود.
+2. انتخاب حساب کنترلی خطای صریح می‌دهد و کاربر را به سند تخصصی همان دامنه راهنمایی می‌کند.
+3. تنها مجوز `accounting.manual_journal.gl` است؛ مجوز `controlled` یا payload زیرسیستم وجود ندارد.
+4. سند دستی نمی‌تواند Movement، Open Item، Treasury Leg، رزرو، تخصیص یا Opening بسازد.
+5. ابطال سند دستی فقط GL را معکوس می‌کند.
+6. ردیف دستی AR/AP موجود بدون Open Item یک parity blocker است (D-11) و باید backfill یا quarantine شود.
+7. اگر تعدیل طرف‌حسابی با اسناد موجود پوشش داده نشود، سند کوچک «تعدیل طرف‌حساب» لازم است؛ در غیر این صورت write-off خارج از MVP است (D-14).
 
 ---
 
@@ -702,8 +702,8 @@ Check می‌تواند چند Treasury Document داشته باشد: Recognitio
 12. `open_items` و settlement lot/balance برای AR/AP، on-account و Advance اضافه شوند؛ `open_items.branch_id` اجباری است.
 13. Dimension Valueهای source-backed و `document_party_roles.party_id` طبق P0-03 مدل شوند.
 14. `accounts.subledger_kind` و `account_pack_items.subledger_kind` اضافه شوند.
-15. `branches.valuation_method` با قفل پس از اولین Movement Posted اضافه شود.
-16. `inventory_cost_layers`, `inventory_movement_cost_allocations` و `inventory_reservations` اضافه شوند.
+15. `branches.valuation_method` (پیش‌فرض میانگین/FIFO)، `products.valuation_method_override` (فقط شناسایی ویژه برای کالای tracked) و قفل پس از اولین Movement Posted اضافه شوند.
+16. `inventory_cost_layers`, `inventory_movement_cost_allocations` و `inventory_reservations` اضافه شوند؛ کد لات خودکار تولید شود.
 17. `inventory_transfers` وضعیت‌های `draft/dispatched/in_transit/partially_received/received/cancelled/reversed` و فیلدهای بهای دقیق/تأیید مقصد بگیرد.
 18. حساب `1109` و mapping `goods_in_transit` اضافه شوند.
 19. Classهای `1100/1200/2100/3100/3200/4100/4200/5100/5200` و اصلاح `parent_id` معین‌ها اضافه شوند.
@@ -897,7 +897,7 @@ Gate انتشار: هیچ اختلاف مالی صفرنشده، هیچ ردیف
 - [ ] اصلاحیهٔ سه‌سطحی، ۵۱ حساب و ۳۸ mapping در `BASE_IR@2.0.0` اعمال شد.
 - [ ] قرارداد ارزش‌گذاری شعبه، لایه‌های هزینه، FIFO و شناسایی ویژه تأیید شد.
 - [ ] قرارداد پیش‌فروش/رزرو و انتقال بین شعب با کالای در راه تأیید شد.
-- [ ] قرارداد سند دستی کنترل‌شده و `subledger_kind` تأیید شد.
+- [ ] قرارداد سند دستی فقط GL و ممنوعیت حساب کنترلی تأیید شد.
 - [ ] قرارداد ابطال چندزیرسیستمی و D-11/D-12 ثبت شد.
 
 این تسک فقط طراحی است؛ هیچ migration، Seeder، Service یا رفتار runtime تغییر نکرده است.

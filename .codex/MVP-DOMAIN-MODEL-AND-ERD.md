@@ -656,10 +656,14 @@ warehouse
 ## ۵.۹ چندشعبه، ارزش‌گذاری، رزرو و کالای در راه
 
 ### `branches` (فیلدهای جدید)
-- `valuation_method`: `moving_average | fifo | specific_identification`
+- `valuation_method`: پیش‌فرض شعبه، `moving_average | fifo`
 - `valuation_locked_at nullable`: پس از اولین Inventory Movement Posted پر می‌شود
 - `is_active`, `activated_on`
-- روش ارزش‌گذاری پس از `valuation_locked_at` تغییر نمی‌کند؛ تغییر نیازمند migration جدا و خارج از MVP است.
+- روش پیش‌فرض پس از `valuation_locked_at` تغییر نمی‌کند؛ تنها استثنا ابتدای سال مالی جدید با موجودی صفر و تأیید مالی است.
+
+### `products` (فیلدهای جدید)
+- `valuation_method_override nullable`: فقط `specific_identification` و فقط برای کالای دارای `track_batches` یا `track_serials`
+- کد لات خودکار: `LOT-{branch_code}-{yyyyMMdd}-{sequence}`
 
 ### `inventory_cost_layers`
 - `store_id`, `branch_id`, `warehouse_id`, `product_id`
@@ -975,10 +979,10 @@ warehouse
 | D-09 ✅ | Menu | server-side metadata + permission + placement برای چهار surface | P0-04، C12 |
 | D-10 ✅ | Opening Inventory | اتصال به Opening Batch و حذف JE مستقل برای Opening جدید؛ تاریخچه با Batch سازگاری حفظ می‌شود | P0-02، C06 |
 | D-11 ✅ | بسته‌بندی Module | modular monolith داخلی/local Composer؛ بدون ZIP/PHP upload توسط tenant | P0-04 |
-| D-12 ✅ | ارزش‌گذاری | روش در سطح شعبه، یک‌بار؛ میانگین/FIFO/شناسایی ویژه؛ قفل پس از اولین Movement | P0-02، P0-05 |
+| D-12 ✅ | ارزش‌گذاری | پیش‌فرض شعبه (میانگین/FIFO) + شناسایی ویژهٔ لات برای کالای tracked؛ قفل پس از اولین Movement | P0-02، P0-05 |
 | D-13 ✅ | پیش‌فروش | پیش‌نویس + رزرو بدون GL؛ قطعی‌شدن پس از تأمین | P0-02، D07 |
 | D-14 ✅ | ابطال | حذف فیزیکی سند Posted ممنوع؛ reversal چندزیرسیستمی | P0-02، D03 |
-| D-15 ✅ | سند دستی | کنترل‌شده با `subledger_kind` و payload اجباری | P0-02 |
+| D-15 ✅ | سند دستی | فقط GL و فقط حساب غیرکنترلی؛ حساب کنترلی ممنوع | P0-02 |
 
 ---
 
