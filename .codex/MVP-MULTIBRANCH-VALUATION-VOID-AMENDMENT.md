@@ -271,14 +271,49 @@ Subsidiary:  ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 6. ابطال سند دستی فقط GL را معکوس می‌کند؛ چون زیرسیستم ندارد.
 7. ردیف‌های دستی موجود که `party_id` دارند ولی Open Item ندارند، parity blocker هستند و باید backfill یا quarantine شوند (D-11).
 
-### ۸.۳ پیامد تصمیم و شکاف باقی‌مانده
+### ۸.۳ تصمیم مکمل: سند تعدیل طرف‌حساب
 
 - تصمیم قبلی «سند دستی باید روی انبار اثر بگذارد» با این انتخاب **باطل** می‌شود؛ هر اثر انباری فقط از سند تخصصی انبار می‌آید.
-- برای اصلاح طلب/بدهی که با برگشت، Refund، on-account، Advance یا Netting پوشش داده نمی‌شود (مثل حذف مطالبات سوخت‌شده)، هیچ مسیری در MVP وجود ندارد.
-- دو گزینه:
-  1. **افزودن سند کوچک «تعدیل طرف‌حساب»** به MVP: Party + Role + مبلغ + حساب هزینه/درآمد + دلیل + تأیید؛ GL و Open Item Adjustment در یک Transaction.
-  2. **خارج از MVP گذاشتن** تعدیل‌های طرف‌حسابی که با اسناد موجود پوشش داده نمی‌شوند.
-- پیشنهاد: گزینه ۱، چون در عمل حذف مطالبات/بدهی‌های سوخت‌شده لازم می‌شود. این سند، «سند دستی» نیست و مجوز جدا دارد.
+- برای اصلاح طلب/بدهی که با برگشت، Refund، on-account، Advance یا Netting پوشش داده نمی‌شود، سند کوچک **«تعدیل طرف‌حساب»** به MVP اضافه می‌شود.
+- این سند «سند دستی» نیست، مسیر GL-only نیست و مجوز جدا دارد.
+
+### ۸.۴ قرارداد سند تعدیل طرف‌حساب
+
+#### جدول `party_adjustments`
+
+- `store_id`, `branch_id`, `fiscal_year_id`, `accounting_period_id`
+- `document_number` از `DocumentType::PartyAdjustment` و sequence شعبه
+- `party_id`, `party_role_id`
+- `adjustment_date`, `status`: `draft | posted | reversed`
+- `effect`: `increase_receivable | decrease_receivable | increase_payable | decrease_payable`
+- `currency_id`, `exchange_rate_snapshot`, `original_amount`, `base_amount`
+- `gl_account_id`: حساب غیرکنترلی هزینه/درآمد/سرمایه
+- `reason_code`, `description`
+- `journal_entry_id`, `reversal_of_id nullable`, `created_by`, `approved_by`, `posted_at`
+- `idempotency_key`, `request_hash`
+
+#### ثبت
+
+| اثر | بدهکار | بستانکار | نتیجه |
+|---|---|---|---|
+| `increase_receivable` | `accounts_receivable` | `gl_account_id` | افزایش طلب مشتری |
+| `decrease_receivable` | `gl_account_id` | `accounts_receivable` | کاهش/حذف طلب مشتری |
+| `increase_payable` | `gl_account_id` | `accounts_payable` | افزایش بدهی به تأمین‌کننده |
+| `decrease_payable` | `accounts_payable` | `gl_account_id` | کاهش/حذف بدهی به تأمین‌کننده |
+
+#### قواعد
+
+1. `gl_account_id` باید معین فعال، leaf و `subledger_kind=none` باشد؛ AR/AP/انبار/خزانه/مالیات به‌عنوان طرف مقابل ممنوع است.
+2. سند فقط یک Party و یک مبلغ دارد؛ چند خط در MVP مجاز نیست.
+3. سند Allocation یا تسویهٔ فاکتور نیست؛ فاکتور و outstanding را تغییر نمی‌دهد.
+4. Open Item Adjustment به‌صورت immutable با `source_type=party_adjustment` ثبت و projection در همان Transaction به‌روز می‌شود.
+5. اگر سند ماندهٔ AR/AP همان شعبه را منفی کند، رد می‌شود؛ برای ماندهٔ بستانکار از on-account یا Advance استفاده شود.
+6. ارز در MVP ارز پایه است؛ تعدیل ارزی خارج از MVP.
+7. دلیل اجباری است و `reason_code` از فهرست قابل تنظیم می‌آید.
+8. مجوزها: `accounting.party_adjustment.create` و `accounting.party_adjustment.post`؛ ایجاد و ثبت جدا هستند.
+9. ابطال با reversal متصل انجام می‌شود و GL + Open Item Adjustment را با هم معکوس می‌کند.
+10. سند تعدیل نمی‌تواند Opening بسازد؛ Opening فقط از Opening Batch.
+11. برای اصلاح مربوط به یک فاکتور خاص، ابتدا برگشت/Refund استفاده می‌شود؛ تعدیل طرف‌حساب برای اصلاح در سطح مانده است.
 
 ---
 
@@ -301,12 +336,14 @@ Subsidiary:  ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 
 ## ۱۰. Gate و blockerهای جدید
 
+> شناسه‌های `D-11` تا `D-14` در این بخش blocker دادهٔ مهاجرت‌اند و با شناسه‌های تصمیم `D-11` تا `D-16` در `P0-01` یکی نیستند.
+
 | ID | ریسک | شدت | تصمیم |
 |---|---|---|---|
 | D-11 | ردیف‌های دستی AR/AP با `party_id` ولی بدون Open Item | High | backfill Open Item از GL با Audit یا quarantine؛ اصلاح خودکار ممنوع |
 | D-12 | نبود لایهٔ هزینه برای تغییر روش به FIFO/شناسایی ویژه | High | قفل بعد از اولین حرکت؛ استثنای سال جدید فقط با موجودی صفر و تأیید مالی |
 | D-13 | شعبهٔ دارای سابقه بدون 설정 ارزش‌گذاری | Medium | هنگام فعال‌سازی شعبه، روش اجباری ثبت شود؛ پیش‌فرض `moving_average` فقط برای دادهٔ موجود |
-| D-14 | نبود مسیر تعدیل طرف‌حساب پس از ممنوعیت سند دستی | Medium | افزودن سند «تعدیل طرف‌حساب» یا خارج کردن write-off از MVP |
+| D-14 | نبود مسیر تعدیل طرف‌حساب پس از ممنوعیت سند دستی | Medium | **بسته با طراحی:** سند «تعدیل طرف‌حساب» با مجوز و reversal مستقل اضافه شد |
 
 ---
 
@@ -320,5 +357,6 @@ Subsidiary:  ^[1-5][1-8](?:0[1-9]|[1-9][0-9])$
 - [ ] ابطال به‌جای حذف تأیید شد.
 - [ ] پیش‌فروش/رزرو/تأمین تأیید شد.
 - [ ] سند دستی فقط GL و ممنوعیت حساب کنترلی تأیید شد.
+- [ ] سند «تعدیل طرف‌حساب» به‌عنوان مسیر مکمل تأیید شد.
 - [ ] انتقال بین شعب با کالای در راه تأیید شد.
 - [ ] D-11 تا D-14 به Gate مهاجرت اضافه شدند.

@@ -695,10 +695,20 @@ warehouse
 - `goods_in_transit_account_id` از mapping `goods_in_transit`
 - انتقال داخل یک شعبه `status=received` بدون GL؛ انتقال بین شعب با JE ارسال/دریافت و Dimension شعبهٔ مبدأ.
 
+### `party_adjustments`
+- `store_id`, `branch_id`, `fiscal_year_id`, `accounting_period_id`
+- `party_id`, `party_role_id`, `adjustment_date`
+- `effect`: `increase_receivable | decrease_receivable | increase_payable | decrease_payable`
+- `currency_id`, `exchange_rate_snapshot`, `original_amount`, `base_amount`
+- `gl_account_id` (غیرکنترلی), `reason_code`, `description`
+- `status`: `draft | posted | reversed`, `journal_entry_id`, `reversal_of_id`
+- `created_by`, `approved_by`, `posted_at`, `idempotency_key`, `request_hash`
+
 ### تغییرات مکمل
 - `accounts.subledger_kind`: `none | party | inventory | treasury | tax`
 - `account_pack_items.subledger_kind`
 - `open_items.branch_id` اجباری برای ماندهٔ شعبه‌ای
+- `party_adjustments` برای اصلاح AR/AP با Open Item Adjustment
 - Coding سه‌سطحی: Group `N000`، Class `NG00`، Subsidiary `NGSS`؛ تفصیلی شناور
 - `BASE_IR@2.0.0`: ۵۱ حساب (۵ Group، ۹ Class، ۳۷ Subsidiary) و ۳۸ mapping
 
@@ -983,6 +993,7 @@ warehouse
 | D-13 ✅ | پیش‌فروش | پیش‌نویس + رزرو بدون GL؛ قطعی‌شدن پس از تأمین | P0-02، D07 |
 | D-14 ✅ | ابطال | حذف فیزیکی سند Posted ممنوع؛ reversal چندزیرسیستمی | P0-02، D03 |
 | D-15 ✅ | سند دستی | فقط GL و فقط حساب غیرکنترلی؛ حساب کنترلی ممنوع | P0-02 |
+| D-16 ✅ | تعدیل طرف‌حساب | سند مستقل برای اصلاح AR/AP با Open Item Adjustment و مجوز جدا | P0-02، P0-03 |
 
 ---
 

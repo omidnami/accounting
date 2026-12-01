@@ -397,6 +397,7 @@ unique(store_id, source_type, source_id, event_type, branch_id)
 ```text
 invoice.post
 invoice.return.post
+party_adjustment.post
 manual.post
 receipt.post
 payment.post
@@ -559,7 +560,29 @@ Opening جدید در سه scope مجاز است:
 4. سند دستی نمی‌تواند Movement، Open Item، Treasury Leg، رزرو، تخصیص یا Opening بسازد.
 5. ابطال سند دستی فقط GL را معکوس می‌کند.
 6. ردیف دستی AR/AP موجود بدون Open Item یک parity blocker است (D-11) و باید backfill یا quarantine شود.
-7. اگر تعدیل طرف‌حسابی با اسناد موجود پوشش داده نشود، سند کوچک «تعدیل طرف‌حساب» لازم است؛ در غیر این صورت write-off خارج از MVP است (D-14).
+7. اگر تعدیل طرف‌حسابی با اسناد موجود پوشش داده نشود، از سند «تعدیل طرف‌حساب» استفاده می‌شود.
+
+### ۹.۶ سند تعدیل طرف‌حساب
+
+سند کوچک و مستقل برای اصلاح ماندهٔ AR/AP در سطح Party؛ جایگزین سند دستی روی حساب کنترلی است.
+
+| اثر | بدهکار | بستانکار | مبنا |
+|---|---|---|---|
+| `increase_receivable` | `accounts_receivable` | `gl_account_id` | افزایش طلب مشتری |
+| `decrease_receivable` | `gl_account_id` | `accounts_receivable` | کاهش/حذف طلب مشتری |
+| `increase_payable` | `gl_account_id` | `accounts_payable` | افزایش بدهی به تأمین‌کننده |
+| `decrease_payable` | `accounts_payable` | `gl_account_id` | کاهش/حذف بدهی به تأمین‌کننده |
+
+قواعد:
+
+1. `gl_account_id` باید معین فعال، leaf و غیرکنترلی (`subledger_kind=none`) باشد.
+2. سند فقط یک Party و یک مبلغ دارد؛ Allocation نیست و فاکتور/outstanding را تغییر نمی‌دهد.
+3. Open Item Adjustment با `source_type=party_adjustment` در همان Transaction ثبت می‌شود.
+4. اگر ماندهٔ AR/AP همان شعبه منفی شود، سند رد می‌شود؛ برای ماندهٔ بستانکار از on-account/Advance استفاده شود.
+5. مجوزهای `accounting.party_adjustment.create` و `accounting.party_adjustment.post` جدا هستند.
+6. ابطال با reversal متصل، GL و Open Item Adjustment را با هم معکوس می‌کند.
+7. ارز پایه و دلیل اجباری؛ تعدیل ارزی خارج از MVP است.
+8. برای اصلاح یک فاکتور خاص، ابتدا برگشت/Refund استفاده می‌شود.
 
 ---
 
@@ -707,6 +730,7 @@ Check می‌تواند چند Treasury Document داشته باشد: Recognitio
 17. `inventory_transfers` وضعیت‌های `draft/dispatched/in_transit/partially_received/received/cancelled/reversed` و فیلدهای بهای دقیق/تأیید مقصد بگیرد.
 18. حساب `1109` و mapping `goods_in_transit` اضافه شوند.
 19. Classهای `1100/1200/2100/3100/3200/4100/4200/5100/5200` و اصلاح `parent_id` معین‌ها اضافه شوند.
+20. `party_adjustments` برای تعدیل AR/AP در سطح Party اضافه شود؛ Open Item Adjustment با `source_type=party_adjustment`.
 
 ---
 
