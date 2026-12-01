@@ -79,6 +79,9 @@ class PurchaseInvoiceController extends Controller
                     'due_date' => $invoice->due_date?->toDateString(),
                     'status' => $invoice->status->value,
                     'total' => $invoice->total,
+                    'currency_code' => $invoice->currency?->code,
+                    'original_total' => $invoice->original_total,
+                    'base_total' => $invoice->base_total ?? $invoice->total,
                     'supplier' => [
                         'name' => $party['name'],
                         'code' => $party['code'],
@@ -217,6 +220,7 @@ class PurchaseInvoiceController extends Controller
             'items',
             'additionalCosts',
             'supplier.party',
+            'currency',
             'childInvoices' => fn ($query) => $query
                 ->where('type', InvoiceType::PurchaseReturn)
                 ->orderByDesc('id'),
@@ -249,7 +253,10 @@ class PurchaseInvoiceController extends Controller
                 'total' => $invoice->total,
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
+                'currency_code' => $invoice->currency?->code,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
+                'original_total' => $invoice->original_total,
+                'base_total' => $invoice->base_total ?? $invoice->total,
                 'supplier' => [
                     'id' => $invoice->supplier->id,
                     'name' => $party['name'],
@@ -367,7 +374,7 @@ class PurchaseInvoiceController extends Controller
             $defaultWarehouse = $warehouses->first();
         }
 
-        $invoice?->load(['supplier.party', 'items.product', 'additionalCosts']);
+        $invoice?->load(['supplier.party', 'items.product', 'additionalCosts', 'currency']);
         $party = $invoice === null ? null : $invoice->partyIdentity();
         $baseCurrency = app(CurrencyService::class)->baseCurrency($store);
 
@@ -379,7 +386,10 @@ class PurchaseInvoiceController extends Controller
                 'due_date' => $invoice->due_date?->toDateString(),
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
+                'currency_code' => $invoice->currency?->code,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
+                'original_total' => $invoice->original_total,
+                'base_total' => $invoice->base_total ?? $invoice->total,
                 'supplier' => [
                     'id' => $invoice->supplier->id,
                     'code' => $party['code'],

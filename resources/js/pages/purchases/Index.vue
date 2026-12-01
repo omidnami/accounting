@@ -39,6 +39,9 @@ const props = defineProps<{
             due_date: string | null;
             status: Status;
             total: string;
+            currency_code: string | null;
+            original_total: string | null;
+            base_total: string;
             supplier: {
                 name: string;
                 code: string;
@@ -293,7 +296,27 @@ defineOptions({
                                 }}
                             </td>
                             <td class="px-4 py-4 text-xs font-bold">
-                                {{ money.format(Number(invoice.total)) }}
+                                {{ money.format(Number(invoice.base_total)) }}
+                                <small
+                                    v-if="invoice.currency_code"
+                                    class="text-[9px] font-medium text-muted-foreground"
+                                    >{{ invoice.currency_code }}</small
+                                >
+                                <div
+                                    v-if="
+                                        invoice.original_total &&
+                                        Number(invoice.original_total) !==
+                                            Number(invoice.base_total)
+                                    "
+                                    class="text-[9px] font-medium text-muted-foreground"
+                                >
+                                    معادل
+                                    {{
+                                        money.format(
+                                            Number(invoice.original_total),
+                                        )
+                                    }}
+                                </div>
                             </td>
                             <td class="px-4 py-4">
                                 <span

@@ -61,6 +61,10 @@ const props = defineProps<{
         tax_total: string;
         additional_cost_total: string;
         total: string;
+        currency_code: string | null;
+        exchange_rate: string;
+        original_total: string | null;
+        base_total: string;
         notes: string | null;
         supplier: {
             id: number;
@@ -174,6 +178,18 @@ defineOptions({
                                 new Date(`${invoice.invoice_date}T00:00:00`),
                             )
                         }}
+                    </p>
+                    <p
+                        v-if="
+                            invoice.original_total &&
+                            Number(invoice.original_total) !==
+                                Number(invoice.base_total)
+                        "
+                        class="mt-1 text-[11px] text-muted-foreground"
+                    >
+                        ارز: {{ invoice.currency_code }} · نرخ:
+                        {{ invoice.exchange_rate }} · معادل:
+                        {{ money.format(Number(invoice.original_total)) }}
                     </p>
                 </div>
                 <div class="flex flex-wrap gap-2 print:hidden">

@@ -54,7 +54,7 @@ class SalesInvoiceController extends Controller
             ->where('branch_id', $branch->id)
             ->where('type', InvoiceType::Sales);
         $invoices = (clone $base)
-            ->with('customer.party')
+            ->with(['customer.party', 'currency'])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
                 $query->where(function (Builder $query) use ($term): void {
@@ -83,6 +83,9 @@ class SalesInvoiceController extends Controller
                     'due_date' => $invoice->due_date?->toDateString(),
                     'status' => $invoice->status->value,
                     'total' => $invoice->total,
+                    'currency_code' => $invoice->currency?->code,
+                    'original_total' => $invoice->original_total,
+                    'base_total' => $invoice->base_total ?? $invoice->total,
                     'customer' => [
                         'name' => $party['name'],
                         'code' => $party['code'],
@@ -220,6 +223,7 @@ class SalesInvoiceController extends Controller
         $invoice->load([
             'items',
             'customer.party',
+            'currency',
             'branch',
             'childInvoices' => fn ($query) => $query
                 ->where('type', InvoiceType::SalesReturn)
@@ -269,7 +273,10 @@ class SalesInvoiceController extends Controller
                 'total' => $invoice->total,
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
+                'currency_code' => $invoice->currency?->code,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
+                'original_total' => $invoice->original_total,
+                'base_total' => $invoice->base_total ?? $invoice->total,
                 'customer' => [
                     'id' => $invoice->customer->id,
                     'name' => $party['name'],
@@ -376,7 +383,7 @@ class SalesInvoiceController extends Controller
             ->get(['id', 'name', 'is_default']);
         $defaultWarehouse = $warehouses->firstWhere('is_default', true) ?? $warehouses->first();
         $warehouseId = $defaultWarehouse?->id;
-        $invoice?->load(['customer.party', 'items.product', 'fiscalYear']);
+        $invoice?->load(['customer.party', 'items.product', 'fiscalYear', 'currency']);
         $stockQuantities = $invoice !== null && $warehouseId !== null
             ? InventoryBalance::query()
                 ->where('store_id', $store->id)
@@ -397,7 +404,10 @@ class SalesInvoiceController extends Controller
                 'due_date' => $invoice->due_date?->toDateString(),
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
+                'currency_code' => $invoice->currency?->code,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
+                'original_total' => $invoice->original_total,
+                'base_total' => $invoice->base_total ?? $invoice->total,
                 'customer' => [
                     'id' => (int) $invoice->customer_id,
                     'code' => (string) $party['code'],
