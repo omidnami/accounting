@@ -380,6 +380,8 @@ class SalesService
                 ];
             }
 
+            $locked->captureCurrencySnapshot();
+
             $this->posting->post(
                 [
                     'store_id' => $locked->store_id,

@@ -48,6 +48,10 @@ class Invoice extends Model
         'customer_id',
         'supplier_id',
         'parent_invoice_id',
+        'currency_id',
+        'exchange_rate_snapshot',
+        'original_total',
+        'base_total',
         'subtotal',
         'discount_total',
         'tax_total',
@@ -65,12 +69,30 @@ class Invoice extends Model
             'status' => InvoiceStatus::class,
             'invoice_date' => 'immutable_date',
             'due_date' => 'immutable_date',
+            'exchange_rate_snapshot' => 'decimal:8',
+            'original_total' => 'decimal:4',
+            'base_total' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'discount_total' => 'decimal:2',
             'tax_total' => 'decimal:2',
             'additional_cost_total' => 'decimal:2',
             'total' => 'decimal:2',
         ];
+    }
+
+    public function captureCurrencySnapshot(): void
+    {
+        $store = $this->store()->firstOrFail();
+        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $currency = $service->baseCurrency($store);
+        $snapshot = $service->snapshot($this->total, $currency, $store, $this->invoice_date);
+
+        $this->forceFill([
+            'currency_id' => $snapshot['currency_id'],
+            'exchange_rate_snapshot' => $snapshot['exchange_rate_snapshot'],
+            'original_total' => $snapshot['original_amount'],
+            'base_total' => $snapshot['base_amount'],
+        ])->save();
     }
 
     /**

@@ -446,6 +446,8 @@ class PurchaseService
                 'description' => 'بدهی به تأمین‌کننده',
             ];
 
+            $lockedInvoice->captureCurrencySnapshot();
+
             $this->posting->post(
                 [
                     'store_id' => $lockedInvoice->store_id,

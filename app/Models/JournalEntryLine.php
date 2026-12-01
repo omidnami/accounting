@@ -28,6 +28,8 @@ class JournalEntryLine extends Model
         'party_snapshot',
         'debit',
         'credit',
+        'original_debit',
+        'original_credit',
         'description',
         'sort_order',
     ];
@@ -38,6 +40,8 @@ class JournalEntryLine extends Model
             'party_snapshot' => 'array',
             'debit' => 'decimal:2',
             'credit' => 'decimal:2',
+            'original_debit' => 'decimal:4',
+            'original_credit' => 'decimal:4',
         ];
     }
 

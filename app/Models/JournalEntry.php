@@ -43,6 +43,8 @@ class JournalEntry extends Model
         'fiscal_year_id',
         'accounting_period_id',
         'description',
+        'currency_id',
+        'exchange_rate_snapshot',
         'entry_kind',
         'source_type',
         'source_id',
@@ -57,6 +59,7 @@ class JournalEntry extends Model
     {
         return [
             'entry_date' => 'immutable_date',
+            'exchange_rate_snapshot' => 'decimal:8',
             'status' => JournalEntryStatus::class,
             'entry_kind' => JournalEntryKind::class,
             'posted_at' => 'datetime',

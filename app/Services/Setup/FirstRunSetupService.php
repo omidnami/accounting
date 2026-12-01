@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Accounting\CurrencyService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use DomainException;
@@ -29,10 +30,12 @@ class FirstRunSetupService
             }
 
             return DB::transaction(function () use ($data): User {
+                $currency = app(CurrencyService::class)->findOrCreate($data['currency']);
                 $store = Store::query()->firstOrNew(['code' => 'MAIN']);
                 $store->fill([
                     'name' => trim($data['store_name']),
                     'currency' => $data['currency'],
+                    'base_currency_id' => $currency->id,
                     'timezone' => $data['timezone'],
                     'is_active' => true,
                 ])->save();

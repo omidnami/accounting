@@ -12,7 +12,9 @@ use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Models\Party;
+use App\Models\Store;
 use App\Models\User;
+use App\Support\Decimal;
 use App\Services\Accounting\Contracts\PostingAuthorizationContext;
 use App\Services\Parties\PartySnapshotService;
 use DomainException;
@@ -24,6 +26,7 @@ class PostingService
     public function __construct(
         private readonly DocumentNumberService $documentNumbers,
         private readonly PartySnapshotService $partySnapshots,
+        private readonly CurrencyService $currencies,
     ) {}
 
     /**
@@ -44,11 +47,30 @@ class PostingService
                 );
             }
 
+            $store = Store::query()->findOrFail((int) $attributes['store_id']);
+            $baseCurrency = $this->currencies->baseCurrency($store);
+
+            $attributes['currency_id'] = $attributes['currency_id'] ?? $baseCurrency->id;
+            $attributes['exchange_rate_snapshot'] = Decimal::normalize(
+                $attributes['exchange_rate_snapshot'] ?? 1,
+                CurrencyService::RATE_SCALE,
+            );
+
             $entry = JournalEntry::query()->create($attributes);
 
             foreach (array_values($lines) as $index => $line) {
+                $originalDebit = Decimal::normalize($line['original_debit'] ?? $line['debit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
+                $originalCredit = Decimal::normalize($line['original_credit'] ?? $line['credit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
+
+                if (Decimal::compare($attributes['exchange_rate_snapshot'], '1', CurrencyService::RATE_SCALE) !== 0) {
+                    $line['debit'] = Decimal::multiply($originalDebit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
+                    $line['credit'] = Decimal::multiply($originalCredit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
+                }
+
                 $entry->lines()->create([
                     ...$line,
+                    'original_debit' => $originalDebit,
+                    'original_credit' => $originalCredit,
                     'sort_order' => $line['sort_order'] ?? $index + 1,
                 ]);
             }

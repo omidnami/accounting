@@ -664,6 +664,8 @@ class SalesReturnService
                 ];
             }
 
+            $return->captureCurrencySnapshot();
+
             $this->posting->post(
                 [
                     'store_id' => $return->store_id,
