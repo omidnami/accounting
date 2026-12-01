@@ -5,6 +5,7 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\Invoice;
@@ -522,4 +523,46 @@ it('loads every Party field needed by the sales index legacy fallback', function
             ->where('invoices.data.0.customer.name', 'مشتری جاری فهرست فروش')
             ->where('invoices.data.0.customer.phone', '09121111111')
             ->where('invoices.data.0.customer.legacy_current', true));
+});
+
+
+it('stores a foreign currency sales draft with its rate', function () {
+    $context = salesUiContext(UserRole::Manager);
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.store'), salesInvoicePayload($context, [
+            'currency_id' => $usd->id,
+            'exchange_rate' => '1000000',
+        ]))
+        ->assertRedirect();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    expect($invoice->currency_id)->toBe($usd->id)
+        ->and($invoice->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($invoice->total)->toBe('440.00');
+});
+
+it('requires an exchange rate for a foreign currency sales draft', function () {
+    $context = salesUiContext(UserRole::Manager);
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->from(route('sales.create'))
+        ->post(route('sales.store'), salesInvoicePayload($context, [
+            'currency_id' => $usd->id,
+        ]))
+        ->assertRedirect(route('sales.create'))
+        ->assertSessionHasErrors('exchange_rate');
 });

@@ -85,6 +85,8 @@ type SaleInvoice = {
     invoice_date: string;
     due_date: string | null;
     notes: string | null;
+    currency_id: number | null;
+    exchange_rate: string;
     customer: CustomerOption;
     items: SaleInvoiceItem[];
 };
@@ -107,6 +109,8 @@ const props = defineProps<{
         name: string;
         is_default: boolean;
     }>;
+    currencies: Array<{ id: number; code: string; name: string }>;
+    base_currency_id: number;
 }>();
 
 const isEditing = computed(() => props.invoice !== null);
@@ -130,6 +134,10 @@ const form = useForm({
     invoice_date: props.defaults.invoice_date,
     due_date: props.defaults.due_date,
     notes: props.invoice?.notes ?? '',
+    currency_id:
+        props.invoice?.currency_id?.toString() ??
+        props.base_currency_id.toString(),
+    exchange_rate: props.invoice?.exchange_rate ?? '1',
     items: props.invoice?.items.map(lineFromInvoice) ?? [],
 });
 watch(
@@ -201,6 +209,15 @@ const totals = computed(() => {
         tax: amountNumber(tax),
         total: amountNumber(subtotal - discount + tax),
     };
+});
+const isForeignCurrency = computed(
+    () => Number(form.currency_id) !== props.base_currency_id,
+);
+const foreignOriginalTotal = computed(() => {
+    const rate = parseFloat(form.exchange_rate || '0');
+    return isForeignCurrency.value && rate > 0
+        ? totals.value.total / rate
+        : totals.value.total;
 });
 const invalidStockLine = computed(() =>
     form.items.find(
@@ -663,6 +680,35 @@ defineOptions({
                                 </select>
                             </div>
                         </div>
+
+                        <div class="grid gap-2">
+                            <Label for="currency_id">ارز فاکتور</Label>
+                            <select
+                                id="currency_id"
+                                v-model="form.currency_id"
+                                class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-3 focus:ring-ring/20"
+                            >
+                                <option
+                                    v-for="currency in currencies"
+                                    :key="currency.id"
+                                    :value="currency.id.toString()"
+                                >
+                                    {{ currency.code }} — {{ currency.name }}
+                                </option>
+                            </select>
+                            <InputError :message="form.errors.currency_id" />
+                        </div>
+
+                        <div v-if="isForeignCurrency" class="grid gap-2">
+                            <Label for="exchange_rate">نرخ تسعیر *</Label>
+                            <Input
+                                id="exchange_rate"
+                                v-model="form.exchange_rate"
+                                inputmode="decimal"
+                                placeholder="1000000"
+                            />
+                            <InputError :message="form.errors.exchange_rate" />
+                        </div>
                     </div>
                 </section>
 
@@ -991,6 +1037,24 @@ defineOptions({
                         <div class="flex justify-between">
                             <span class="text-muted-foreground">مالیات</span>
                             <span>{{ money.format(totals.tax) }}</span>
+                        </div>
+                        <div
+                            v-if="isForeignCurrency"
+                            class="flex justify-between text-[11px]"
+                        >
+                            <span class="text-muted-foreground"
+                                >معادل ارزی</span
+                            >
+                            <span class="font-bold"
+                                >{{ money.format(foreignOriginalTotal) }}
+                                <small class="text-[9px] font-medium">{{
+                                    currencies.find(
+                                        (item) =>
+                                            item.id.toString() ===
+                                            form.currency_id,
+                                    )?.code
+                                }}</small></span
+                            >
                         </div>
                         <div
                             class="flex items-end justify-between border-t border-dashed pt-4"

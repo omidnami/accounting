@@ -21,7 +21,9 @@ class PurchaseInvoiceRequest extends FormRequest
      */
     public function rules(): array
     {
-        $storeId = Store::query()->where('code', 'MAIN')->value('id');
+        $store = Store::query()->where('code', 'MAIN')->first();
+        $storeId = $store?->id;
+        $baseCurrencyId = $store?->base_currency_id;
         $fiscalYear = FiscalYear::query()
             ->where('store_id', $storeId)
             ->where('is_current', true)
@@ -52,6 +54,18 @@ class PurchaseInvoiceRequest extends FormRequest
             ],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'currency_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('currencies', 'id')->where('is_active', true),
+            ],
+            'exchange_rate' => [
+                Rule::requiredIf(fn (): bool => $this->filled('currency_id')
+                    && (int) $this->input('currency_id') !== (int) $baseCurrencyId),
+                'nullable',
+                'numeric',
+                'gt:0',
+            ],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
@@ -143,6 +157,7 @@ class PurchaseInvoiceRequest extends FormRequest
         }
 
         $this->merge([
+            'currency_id' => $this->input('currency_id') ?: null,
             'supplier_id' => is_string($this->input('supplier_id'))
                 ? Digits::toLatin($this->input('supplier_id'))
                 : $this->input('supplier_id'),

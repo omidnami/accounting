@@ -5,6 +5,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
+use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
@@ -492,4 +493,28 @@ it('converts purchase draft update service failures into validation errors', fun
         ->and($invoice->refresh()->total)->toBe('440.00')
         ->and(InventoryMovement::query()->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+
+it('stores a foreign currency purchase draft with its rate', function () {
+    $context = purchaseUiContext(UserRole::Manager);
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->post(route('purchases.store'), purchaseUiPayload($context, [
+            'currency_id' => $usd->id,
+            'exchange_rate' => '1000000',
+        ]))
+        ->assertRedirect();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    expect($invoice->currency_id)->toBe($usd->id)
+        ->and($invoice->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($invoice->total)->toBe('440.00');
 });

@@ -8,9 +8,11 @@ use App\Http\Requests\ConfirmPurchaseInvoiceRequest;
 use App\Http\Requests\PurchaseInvoiceRequest;
 use App\Http\Requests\UpdatePurchaseInvoiceRequest;
 use App\Models\Branch;
+use App\Models\Currency;
 use App\Models\FiscalYear;
 use App\Models\Invoice;
 use App\Models\Store;
+use App\Services\Accounting\CurrencyService;
 use App\Services\Branches\BranchContextService;
 use App\Services\Inventory\InventoryTraceabilityService;
 use App\Services\Invoices\InvoiceDeletionService;
@@ -140,6 +142,8 @@ class PurchaseInvoiceController extends Controller
                     'invoice_date' => $data['invoice_date'],
                     'due_date' => $data['due_date'] ?? null,
                     'notes' => $data['notes'] ?? null,
+                    'currency_id' => $data['currency_id'] ?? null,
+                    'exchange_rate_snapshot' => $data['exchange_rate'] ?? 1,
                     'created_by' => $request->user()->id,
                 ],
                 $data['items'],
@@ -179,6 +183,8 @@ class PurchaseInvoiceController extends Controller
                     'invoice_date' => $data['invoice_date'],
                     'due_date' => $data['due_date'] ?? null,
                     'notes' => $data['notes'] ?? null,
+                    'currency_id' => $data['currency_id'] ?? null,
+                    'exchange_rate_snapshot' => $data['exchange_rate'] ?? 1,
                     'created_by' => $invoice->created_by,
                 ],
                 $data['items'],
@@ -242,6 +248,8 @@ class PurchaseInvoiceController extends Controller
                 'additional_cost_total' => $invoice->additional_cost_total,
                 'total' => $invoice->total,
                 'notes' => $invoice->notes,
+                'currency_id' => $invoice->currency_id,
+                'exchange_rate' => $invoice->exchange_rate_snapshot,
                 'supplier' => [
                     'id' => $invoice->supplier->id,
                     'name' => $party['name'],
@@ -361,6 +369,7 @@ class PurchaseInvoiceController extends Controller
 
         $invoice?->load(['supplier.party', 'items.product', 'additionalCosts']);
         $party = $invoice === null ? null : $invoice->partyIdentity();
+        $baseCurrency = app(CurrencyService::class)->baseCurrency($store);
 
         return Inertia::render('purchases/Create', [
             'invoice' => $invoice === null ? null : [
@@ -369,6 +378,8 @@ class PurchaseInvoiceController extends Controller
                 'invoice_date' => $invoice->invoice_date->toDateString(),
                 'due_date' => $invoice->due_date?->toDateString(),
                 'notes' => $invoice->notes,
+                'currency_id' => $invoice->currency_id,
+                'exchange_rate' => $invoice->exchange_rate_snapshot,
                 'supplier' => [
                     'id' => $invoice->supplier->id,
                     'code' => $party['code'],
@@ -398,6 +409,18 @@ class PurchaseInvoiceController extends Controller
                     'amount' => $cost->amount,
                 ])->values()->all(),
             ],
+            'currencies' => Currency::query()
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get(['id', 'code', 'name'])
+                ->map(fn (Currency $currency): array => [
+                    'id' => $currency->id,
+                    'code' => $currency->code,
+                    'name' => $currency->name,
+                ])
+                ->values()
+                ->all(),
+            'base_currency_id' => $baseCurrency->id,
             'defaults' => [
                 'invoice_date' => $invoiceDate,
                 'due_date' => $invoice?->due_date?->toDateString() ?? '',

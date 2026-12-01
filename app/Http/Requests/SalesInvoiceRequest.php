@@ -21,7 +21,9 @@ class SalesInvoiceRequest extends FormRequest
      */
     public function rules(): array
     {
-        $storeId = Store::query()->where('code', 'MAIN')->value('id');
+        $store = Store::query()->where('code', 'MAIN')->first();
+        $storeId = $store?->id;
+        $baseCurrencyId = $store?->base_currency_id;
         $fiscalYear = FiscalYear::query()
             ->where('store_id', $storeId)
             ->where('is_current', true)
@@ -52,6 +54,18 @@ class SalesInvoiceRequest extends FormRequest
             ],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'currency_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('currencies', 'id')->where('is_active', true),
+            ],
+            'exchange_rate' => [
+                Rule::requiredIf(fn (): bool => $this->filled('currency_id')
+                    && (int) $this->input('currency_id') !== (int) $baseCurrencyId),
+                'nullable',
+                'numeric',
+                'gt:0',
+            ],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
@@ -82,6 +96,7 @@ class SalesInvoiceRequest extends FormRequest
         }
 
         $this->merge([
+            'currency_id' => $this->input('currency_id') ?: null,
             'customer_id' => is_string($this->input('customer_id'))
                 ? Digits::toLatin($this->input('customer_id'))
                 : $this->input('customer_id'),
@@ -101,6 +116,9 @@ class SalesInvoiceRequest extends FormRequest
             'items.*.product_id.distinct' => 'هر کالا فقط یک بار می‌تواند در فاکتور باشد.',
             'items.*.quantity.gt' => 'مقدار هر قلم باید بزرگ‌تر از صفر باشد.',
             'items.*.unit_price.gt' => 'قیمت هر قلم باید بزرگ‌تر از صفر باشد.',
+            'currency_id.exists' => 'ارز انتخاب‌شده معتبر یا فعال نیست.',
+            'exchange_rate.required' => 'برای ارز خارجی، نرخ تسعیر را وارد کنید.',
+            'exchange_rate.gt' => 'نرخ تسعیر باید بزرگ‌تر از صفر باشد.',
             'items.*.tax_rate.between' => 'نرخ مالیات باید بین صفر تا صد باشد.',
         ];
     }

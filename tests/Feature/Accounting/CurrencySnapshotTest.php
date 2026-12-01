@@ -259,3 +259,47 @@ it('captures check currency snapshot', function () {
         ->and($check->original_amount)->toBe('75.0000')
         ->and($check->base_amount)->toBe('75.00');
 });
+
+
+it('captures the original total for a foreign currency invoice', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'CUR-USDto',
+        'entity_type' => 'individual',
+        'name' => 'مشتری ارزی',
+        'is_active' => true,
+    ]);
+    $customer = Customer::query()->create([
+        'party_id' => $party->id,
+        'is_active' => true,
+    ]);
+
+    $invoice = Invoice::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'customer_id' => $customer->id,
+        'invoice_number' => 'INV-USD-1',
+        'type' => InvoiceType::Sales,
+        'invoice_date' => '2026-04-01',
+        'currency_id' => $usd->id,
+        'exchange_rate_snapshot' => '1000000',
+        'subtotal' => '1000000.00',
+        'total' => '1000000.00',
+    ]);
+
+    $invoice->captureCurrencySnapshot();
+    $invoice->refresh();
+
+    expect($invoice->currency_id)->toBe($usd->id)
+        ->and($invoice->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($invoice->original_total)->toBe('1.0000')
+        ->and($invoice->base_total)->toBe('1000000.00');
+});

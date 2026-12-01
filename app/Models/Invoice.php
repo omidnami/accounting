@@ -84,8 +84,28 @@ class Invoice extends Model
     {
         $store = $this->store()->firstOrFail();
         $service = app(\App\Services\Accounting\CurrencyService::class);
-        $currency = $service->baseCurrency($store);
-        $snapshot = $service->snapshot($this->total, $currency, $store, $this->invoice_date);
+        $base = $service->baseCurrency($store);
+        $currency = $this->currency_id !== null
+            ? \App\Models\Currency::query()->findOrFail($this->currency_id)
+            : $base;
+
+        if ($currency->is($base)) {
+            $snapshot = $service->snapshot($this->total, $currency, $store, $this->invoice_date);
+        } else {
+            $rate = Decimal::normalize($this->exchange_rate_snapshot ?? 0, 8);
+
+            if (! Decimal::isPositive($rate)) {
+                throw new DomainException('برای فاکتور ارزی، نرخ تسعیر معتبر الزامی است.');
+            }
+
+            $baseTotal = Decimal::normalize($this->total, Decimal::MONEY_SCALE);
+            $snapshot = [
+                'currency_id' => $currency->id,
+                'exchange_rate_snapshot' => $rate,
+                'original_amount' => Decimal::divide($baseTotal, $rate, 4),
+                'base_amount' => $baseTotal,
+            ];
+        }
 
         $this->forceFill([
             'currency_id' => $snapshot['currency_id'],
