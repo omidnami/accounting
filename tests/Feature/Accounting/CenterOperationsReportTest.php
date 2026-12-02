@@ -80,3 +80,55 @@ it('summarizes sales and purchases by their center', function () {
         ->and($report['purchases']['rows'][0]['code'])->toBe('OPS-COST')
         ->and($report['purchases']['totals']['total'])->toBe('300.00');
 });
+
+
+it('keeps the center snapshot after renaming the dimension value', function () {
+    app(AccountSeeder::class)->run();
+    app(AccountingSetupSeeder::class)->run();
+
+    $store = Store::query()->where('code', 'MAIN')->firstOrFail();
+    $branch = $store->defaultBranch()->firstOrFail();
+    $fiscalYear = $store->fiscalYears()->where('is_current', true)->firstOrFail();
+    $profitType = DimensionType::query()->where('code', 'profit_center')->firstOrFail();
+    $profit = DimensionValue::query()->create([
+        'dimension_type_id' => $profitType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'OLD-PROFIT',
+        'name' => 'نام قدیمی',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    DB::table('invoices')->insert([
+        'invoice_number' => 'OPS-SNAPSHOT',
+        'type' => 'sales',
+        'invoice_date' => '2026-04-01',
+        'status' => 'confirmed',
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'subtotal' => '100.00',
+        'discount_total' => '0.00',
+        'tax_total' => '0.00',
+        'total' => '100.00',
+        'profit_center_dimension_value_id' => $profit->id,
+        'profit_center_code_snapshot' => 'OLD-PROFIT',
+        'profit_center_name_snapshot' => 'نام قدیمی',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $profit->forceFill(['code' => 'NEW-PROFIT', 'name' => 'نام جدید'])->save();
+
+    $report = app(CenterOperationsReportService::class)->report(
+        $store,
+        '2026-04-01',
+        '2026-04-30',
+        $branch->id,
+    );
+
+    expect($report['sales']['rows'][0]['code'])->toBe('OLD-PROFIT')
+        ->and($report['sales']['rows'][0]['name'])->toBe('نام قدیمی');
+});

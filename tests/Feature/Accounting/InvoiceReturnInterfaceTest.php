@@ -7,6 +7,8 @@ use App\Enums\InvoiceType;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
 use App\Models\Customer;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
 use App\Models\Invoice;
@@ -604,4 +606,62 @@ it('allocates the residual discount and tax to the final partial return', functi
         ->and($returnedTotal)->toBe($invoice->total)
         ->and($returnedCost)->toBe($item->total_cost_snapshot)
         ->and($invoice->refresh()->status)->toBe(InvoiceStatus::Reversed);
+});
+
+
+it('carries the cost center from a sales invoice into its return', function () {
+    $context = invoiceReturnUiContext();
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $costCenter = DimensionValue::query()->create([
+        'dimension_type_id' => $costType->id,
+        'store_id' => $context['store']->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'RETURN-CC',
+        'name' => 'مرکز هزینه مرجوعی',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $sales = app(SalesService::class);
+    $invoice = $sales->createDraft([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['fiscalYear']->id,
+        'customer_id' => $context['customer']->id,
+        'invoice_date' => $context['date'],
+        'cost_center_dimension_value_id' => $costCenter->id,
+        'created_by' => $context['user']->id,
+    ], [[
+        'product_id' => $context['product']->id,
+        'quantity' => 2,
+        'unit_price' => 300,
+        'discount_amount' => 0,
+        'tax_rate' => 10,
+    ]], 'return-center-'.$context['user']->id);
+    $context['salesInvoice'] = $sales->confirm($invoice, $context['warehouse']->id, $context['user']);
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.returns.store', $context['salesInvoice']), salesReturnUiPayload($context))
+        ->assertRedirect();
+
+    $return = Invoice::query()->where('type', InvoiceType::SalesReturn)->latest('id')->firstOrFail();
+
+    expect($return->cost_center_dimension_value_id)->toBe($costCenter->id);
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.returns.confirm', $return), [
+            'warehouse_id' => $context['warehouse']->id,
+        ])
+        ->assertRedirect();
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $return->getMorphClass())
+        ->where('source_id', $return->id)
+        ->where('status', 'posted')
+        ->firstOrFail();
+    $cogsAccountId = app(\App\Services\Accounting\SettingService::class)
+        ->defaultAccountId('cogs', $context['store']->id);
+    $cogsLine = $entry->lines()->where('account_id', $cogsAccountId)->firstOrFail();
+
+    expect($cogsLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue();
 });

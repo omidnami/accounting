@@ -258,7 +258,7 @@ class DimensionSettingsService
                     continue;
                 }
 
-                AccountDimensionRequirement::query()->create([
+                $requirement = AccountDimensionRequirement::query()->create([
                     'account_id' => $account->id,
                     'store_id' => $store->id,
                     'dimension_type_id' => $type->id,
@@ -267,6 +267,20 @@ class DimensionSettingsService
                     'effective_from' => now()->toDateString(),
                     'created_by' => $user->id,
                 ]);
+
+                $this->audit->record(
+                    $latest === null ? 'created' : 'updated',
+                    $requirement,
+                    $latest === null ? [] : [
+                        'required' => (bool) $latest->required,
+                        'version' => $latest->version,
+                    ],
+                    [
+                        'required' => $required,
+                        'version' => $requirement->version,
+                    ],
+                    "تغییر الزام تفصیلی حساب {$account->code} برای {$type->code}",
+                );
             }
         }
     }
