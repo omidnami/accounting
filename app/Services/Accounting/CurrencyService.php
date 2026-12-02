@@ -23,7 +23,13 @@ class CurrencyService
             return Currency::query()->findOrFail($store->base_currency_id);
         }
 
-        return $this->findOrCreate((string) ($store->currency ?: 'IRR'));
+        $currency = $this->findOrCreate((string) ($store->currency ?: 'IRR'));
+
+        if ($store->exists && $store->base_currency_id === null) {
+            $store->forceFill(['base_currency_id' => $currency->id])->save();
+        }
+
+        return $currency;
     }
 
     public function findOrCreate(string $code): Currency
@@ -73,6 +79,28 @@ class CurrencyService
         }
 
         return Decimal::normalize($rate->rate, self::RATE_SCALE);
+    }
+
+    public function latestRateToBase(
+        Currency $quote,
+        Store $store,
+        CarbonImmutable $at,
+    ): ?string {
+        $base = $this->baseCurrency($store);
+
+        if ($base->is($quote)) {
+            return '1.00000000';
+        }
+
+        $rate = CurrencyRate::query()
+            ->where('base_currency_id', $base->id)
+            ->where('quote_currency_id', $quote->id)
+            ->where('effective_at', '<=', $at)
+            ->orderByDesc('effective_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $rate ? Decimal::normalize($rate->rate, self::RATE_SCALE) : null;
     }
 
     public function convert(

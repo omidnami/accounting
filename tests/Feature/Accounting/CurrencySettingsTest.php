@@ -176,6 +176,13 @@ it('updates a rate when the same currency and date are submitted again', functio
         ])
         ->assertRedirect(route('currency-settings.edit'));
 
+    $updated = CurrencyRate::query()->where('quote_currency_id', $usd->id)->firstOrFail();
+
     expect(CurrencyRate::query()->where('quote_currency_id', $usd->id)->count())->toBe(1)
-        ->and(CurrencyRate::query()->where('quote_currency_id', $usd->id)->value('rate'))->toBe('1000000.00000000');
+        ->and($updated->rate)->toBe('1000000.00000000')
+        ->and(\App\Models\AuditLog::query()
+            ->where('event', 'updated')
+            ->where('auditable_id', $updated->id)
+            ->where('auditable_type', $updated->getMorphClass())
+            ->exists())->toBeTrue();
 });

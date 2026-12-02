@@ -13,6 +13,7 @@ use App\Enums\NormalBalance;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Currency;
+use App\Models\CurrencyRate;
 use App\Models\FiscalYear;
 use App\Models\AccountingPeriod;
 use App\Models\Check;
@@ -344,4 +345,51 @@ it('keeps foreign currency and original amounts on a base-amount journal entry',
         ->and($entry->exchange_rate_snapshot)->toBe('1000000.00000000')
         ->and($entry->lines->first()->debit)->toBe('100.00')
         ->and($entry->lines->first()->original_debit)->toBe('0.0001');
+});
+
+
+it('uses the latest market rate when capturing an invoice snapshot', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+    CurrencyRate::query()->create([
+        'base_currency_id' => $store->base_currency_id,
+        'quote_currency_id' => $usd->id,
+        'rate' => '900000',
+        'effective_at' => '2026-03-25 00:00:00',
+    ]);
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'CUR-RATE-CUST',
+        'entity_type' => 'individual',
+        'name' => 'مشتری نرخ',
+        'is_active' => true,
+    ]);
+    $customer = Customer::query()->create([
+        'party_id' => $party->id,
+        'is_active' => true,
+    ]);
+
+    $invoice = Invoice::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'customer_id' => $customer->id,
+        'invoice_number' => 'INV-RATE-1',
+        'type' => InvoiceType::Sales,
+        'invoice_date' => '2026-04-01',
+        'currency_id' => $usd->id,
+        'exchange_rate_snapshot' => '1000000',
+        'subtotal' => '900000.00',
+        'total' => '900000.00',
+    ]);
+
+    $invoice->captureCurrencySnapshot();
+
+    expect($invoice->refresh()->exchange_rate_snapshot)->toBe('900000.00000000')
+        ->and($invoice->original_total)->toBe('1.0000');
 });

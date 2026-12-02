@@ -92,7 +92,12 @@ class Invoice extends Model
         if ($currency->is($base)) {
             $snapshot = $service->snapshot($this->total, $currency, $store, $this->invoice_date);
         } else {
-            $rate = Decimal::normalize($this->exchange_rate_snapshot ?? 0, 8);
+            if (! $currency->is_active) {
+                throw new DomainException('ارز فاکتور فعال نیست.');
+            }
+
+            $rate = $service->latestRateToBase($currency, $store, $this->invoice_date)
+                ?? Decimal::normalize($this->exchange_rate_snapshot ?? 0, 8);
 
             if (! Decimal::isPositive($rate)) {
                 throw new DomainException('برای فاکتور ارزی، نرخ تسعیر معتبر الزامی است.');

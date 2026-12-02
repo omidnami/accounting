@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\Payment;
 use App\Models\Receipt;
 use App\Models\Store;
+use App\Services\Audit\AuditLogService;
 use App\Support\Decimal;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -18,6 +19,7 @@ class CurrencySettingsService
 {
     public function __construct(
         private readonly CurrencyService $currencies,
+        private readonly AuditLogService $audit,
     ) {}
 
     /**
@@ -153,16 +155,51 @@ class CurrencySettingsService
 
         $at = CarbonImmutable::parse($effectiveAt)->startOfDay();
 
-        return CurrencyRate::query()->updateOrCreate(
-            [
-                'base_currency_id' => $base->id,
-                'quote_currency_id' => $quote->id,
-                'effective_at' => $at,
-            ],
-            [
+        $source = $source !== null && trim($source) !== '' ? trim($source) : null;
+
+        $existing = CurrencyRate::query()
+            ->where('base_currency_id', $base->id)
+            ->where('quote_currency_id', $quote->id)
+            ->where('effective_at', $at)
+            ->first();
+
+        if ($existing) {
+            if (Decimal::compare($existing->rate, $normalized, CurrencyService::RATE_SCALE) === 0
+                && $existing->source === $source) {
+                return $existing;
+            }
+
+            $old = [
+                'rate' => Decimal::normalize($existing->rate, CurrencyService::RATE_SCALE),
+                'source' => $existing->source,
+            ];
+
+            $existing->forceFill([
                 'rate' => $normalized,
-                'source' => $source !== null && trim($source) !== '' ? trim($source) : null,
-            ],
-        );
+                'source' => $source,
+            ])->save();
+
+            $this->audit->record('updated', $existing, $old, [
+                'rate' => $normalized,
+                'source' => $source,
+            ], "ویرایش نرخ تسعیر {$quote->code} در {$at->toDateString()}");
+
+            return $existing;
+        }
+
+        $rate = CurrencyRate::query()->create([
+            'base_currency_id' => $base->id,
+            'quote_currency_id' => $quote->id,
+            'effective_at' => $at,
+            'rate' => $normalized,
+            'source' => $source,
+        ]);
+
+        $this->audit->record('created', $rate, [], [
+            'rate' => $normalized,
+            'source' => $source,
+        ], "ثبت نرخ تسعیر {$quote->code} در {$at->toDateString()}");
+
+        return $rate;
     }
 }

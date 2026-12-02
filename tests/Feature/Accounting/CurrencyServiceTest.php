@@ -30,7 +30,8 @@ function currencyStore(string $code = 'IRR'): array
 it('resolves the base currency from the store', function () {
     [$store, $currency] = currencyStore();
 
-    expect(app(CurrencyService::class)->baseCurrency($store)->is($currency))->toBeTrue();
+    expect(app(CurrencyService::class)->baseCurrency($store)->is($currency))->toBeTrue()
+        ->and($store->refresh()->base_currency_id)->toBe($currency->id);
 });
 
 it('falls back to the legacy store currency code', function () {
