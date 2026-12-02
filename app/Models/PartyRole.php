@@ -9,6 +9,7 @@ class PartyRole extends Model
 {
     protected $fillable = [
         'store_id',
+        'store_scope_id',
         'code',
         'name',
         'module_code',
@@ -17,6 +18,13 @@ class PartyRole extends Model
         'profile_schema_json',
         'version',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (PartyRole $role): void {
+            $role->store_scope_id = $role->store_id ?? 0;
+        });
+    }
 
     protected function casts(): array
     {

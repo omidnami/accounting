@@ -8,6 +8,8 @@ use App\Models\PartyRoleAssignment;
 use App\Models\Store;
 use App\Models\User;
 use Database\Seeders\AccountSeeder;
+use Database\Seeders\PartyRoleSeeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 function partyRoleContext(): array
 {
@@ -208,4 +210,56 @@ it('creates a new assignment when a role is reactivated later', function () {
         ->and($second->is_active)->toBeTrue()
         ->and($first->fresh()->is_active)->toBeFalse()
         ->and($first->fresh()->valid_to)->not->toBeNull();
+});
+
+
+it('prevents duplicate global role codes', function () {
+    partyRoleContext();
+    PartyRole::query()->create([
+        'store_id' => null,
+        'code' => 'duplicate-role',
+        'name' => 'نقش تکراری',
+        'is_system' => false,
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    expect(fn () => PartyRole::query()->create([
+        'store_id' => null,
+        'code' => 'duplicate-role',
+        'name' => 'نقش تکراری دوم',
+        'is_system' => false,
+        'is_active' => true,
+        'version' => 1,
+    ]))->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('prevents duplicate document party role rows', function () {
+    ['store' => $store, 'party' => $party] = partyRoleContext();
+    $assignment = $party->syncRole('customer', true);
+    $data = [
+        'document_type' => 'invoice',
+        'document_id' => 10,
+        'store_id' => $store->id,
+        'party_id' => $party->id,
+        'party_role_id' => $assignment->party_role_id,
+        'party_role_assignment_id' => $assignment->id,
+        'is_primary' => true,
+        'document_date' => '2026-04-01',
+    ];
+
+    DocumentPartyRole::query()->create($data);
+
+    expect(fn () => DocumentPartyRole::query()->create($data))
+        ->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('does not alter assignments when the role seeder runs again', function () {
+    ['party' => $party] = partyRoleContext();
+    $assignment = $party->syncRole('customer', true);
+    $assignment->forceFill(['is_active' => false, 'valid_to' => now()->toDateString()])->save();
+
+    app(PartyRoleSeeder::class)->run();
+
+    expect($assignment->fresh()->is_active)->toBeFalse();
 });
