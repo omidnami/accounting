@@ -69,6 +69,14 @@ class DimensionValue extends Model
     }
 
     /**
+     * @return HasMany<JournalEntryLineDimension, $this>
+     */
+    public function journalEntryLineDimensions(): HasMany
+    {
+        return $this->hasMany(JournalEntryLineDimension::class, 'dimension_value_id');
+    }
+
+    /**
      * @return HasMany<DimensionValue, $this>
      */
     public function children(): HasMany

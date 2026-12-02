@@ -5,6 +5,7 @@ import {
     Boxes,
     BriefcaseBusiness,
     Coins,
+    FolderKanban,
     LayoutGrid,
     Landmark,
     PackageSearch,
@@ -29,6 +30,7 @@ import { index as productCategories } from '@/routes/product-categories';
 import { index as products } from '@/routes/products';
 import { edit as accountPack } from '@/routes/account-pack';
 import { edit as currencySettings } from '@/routes/currency-settings';
+import { edit as dimensionSettings } from '@/routes/dimension-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 import { index as purchases } from '@/routes/purchases';
 import { index as receipts } from '@/routes/receipts';
@@ -214,6 +216,11 @@ export function useMainNavigation(
                         title: 'تنظیمات ارز',
                         href: currencySettings(),
                         icon: Coins,
+                    },
+                    {
+                        title: 'تفصیلی‌ها',
+                        href: dimensionSettings(),
+                        icon: FolderKanban,
                     },
                     {
                         title: 'تنظیمات چاپ',

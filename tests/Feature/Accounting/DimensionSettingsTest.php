@@ -1,0 +1,103 @@
+<?php
+
+use App\Enums\UserRole;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
+use App\Models\Store;
+use App\Models\User;
+use Database\Seeders\AccountSeeder;
+use Inertia\Testing\AssertableInertia as Assert;
+
+function dimensionSettingsContext(): array
+{
+    app(AccountSeeder::class)->run();
+
+    $store = Store::query()->where('code', 'MAIN')->firstOrFail();
+    $manager = User::factory()->create();
+    $manager->forceFill(['role' => UserRole::Manager])->save();
+    $project = DimensionType::query()->where('code', 'project')->firstOrFail();
+
+    return compact('store', 'manager', 'project');
+}
+
+it('shows manageable dimension types', function () {
+    ['manager' => $manager] = dimensionSettingsContext();
+
+    $this->actingAs($manager)
+        ->get(route('dimension-settings.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/Dimensions')
+            ->has('types', 3));
+});
+
+it('creates a custom dimension value', function () {
+    ['store' => $store, 'manager' => $manager, 'project' => $project] = dimensionSettingsContext();
+
+    $this->actingAs($manager)
+        ->post(route('dimension-settings.store'), [
+            'dimension_type_id' => $project->id,
+            'code' => 'prj-001',
+            'name' => 'پروژهٔ آزمایشی',
+        ])
+        ->assertRedirect(route('dimension-settings.edit'))
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('dimension_values', [
+        'store_id' => $store->id,
+        'dimension_type_id' => $project->id,
+        'code' => 'PRJ-001',
+        'name' => 'پروژهٔ آزمایشی',
+    ]);
+});
+
+it('updates and deletes an unused dimension value', function () {
+    ['store' => $store, 'manager' => $manager, 'project' => $project] = dimensionSettingsContext();
+    $value = DimensionValue::query()->create([
+        'dimension_type_id' => $project->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'PRJ-002',
+        'name' => 'نام قبلی',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $this->actingAs($manager)
+        ->patch(route('dimension-settings.update', $value), [
+            'code' => 'PRJ-002',
+            'name' => 'نام جدید',
+            'is_active' => true,
+        ])
+        ->assertRedirect(route('dimension-settings.edit'));
+
+    expect($value->refresh()->name)->toBe('نام جدید');
+
+    $this->actingAs($manager)
+        ->delete(route('dimension-settings.destroy', $value))
+        ->assertRedirect(route('dimension-settings.edit'));
+
+    expect(DimensionValue::query()->whereKey($value->id)->exists())->toBeFalse();
+});
+
+it('rejects duplicate dimension codes', function () {
+    ['manager' => $manager, 'project' => $project] = dimensionSettingsContext();
+    $payload = [
+        'dimension_type_id' => $project->id,
+        'code' => 'DUP-1',
+        'name' => 'تکراری',
+    ];
+
+    $this->actingAs($manager)->post(route('dimension-settings.store'), $payload)->assertSessionHasNoErrors();
+    $this->actingAs($manager)->post(route('dimension-settings.store'), $payload)->assertSessionHasErrors('code');
+});
+
+it('forbids non-managers from dimension settings', function () {
+    dimensionSettingsContext();
+    $accountant = User::factory()->create(['role' => UserRole::Accountant]);
+
+    $this->actingAs($accountant)
+        ->get(route('dimension-settings.edit'))
+        ->assertForbidden();
+});

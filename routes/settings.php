@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Settings\AccountPackSettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
+use App\Http\Controllers\Settings\DimensionSettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -26,6 +27,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('user-password.update');
+
+    Route::get('settings/dimensions', [DimensionSettingsController::class, 'edit'])
+        ->name('dimension-settings.edit');
+    Route::post('settings/dimensions', [DimensionSettingsController::class, 'store'])
+        ->name('dimension-settings.store');
+    Route::patch('settings/dimensions/{dimensionValue}', [DimensionSettingsController::class, 'update'])
+        ->name('dimension-settings.update');
+    Route::delete('settings/dimensions/{dimensionValue}', [DimensionSettingsController::class, 'destroy'])
+        ->name('dimension-settings.destroy');
 
     Route::get('settings/account-pack', [AccountPackSettingsController::class, 'edit'])
         ->name('account-pack.edit');
