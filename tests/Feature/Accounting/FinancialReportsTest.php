@@ -123,7 +123,7 @@ it('builds an account ledger with opening and running balances', function () {
 
 it('aggregates subsidiary activity for a general account ledger', function () {
     $context = createReportContext();
-    $assets = $context['cash']->parent;
+    $assets = $context['cash']->parent->parent;
     $ledger = app(AccountLedgerReportService::class)->report(
         $assets,
         $context['store']->id,

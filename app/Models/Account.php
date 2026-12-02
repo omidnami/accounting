@@ -113,6 +113,16 @@ class Account extends Model
         return $this->level === AccountLevel::General;
     }
 
+    public function isClass(): bool
+    {
+        return $this->level === AccountLevel::ClassLevel;
+    }
+
+    public function isSubsidiary(): bool
+    {
+        return $this->level === AccountLevel::Subsidiary;
+    }
+
     protected static function booted(): void
     {
         static::saving(function (Account $account): void {
@@ -153,16 +163,18 @@ class Account extends Model
                 }
             }
 
-            if ($account->level === AccountLevel::General && $account->parent_id !== null) {
-                throw new DomainException('حساب کل نمی‌تواند حساب والد داشته باشد.');
-            }
+            if ($account->level === AccountLevel::General) {
+                if ($account->parent_id !== null) {
+                    throw new DomainException('حساب گروه نمی‌تواند حساب والد داشته باشد.');
+                }
 
-            if ($account->level !== AccountLevel::Subsidiary) {
                 return;
             }
 
             if ($account->parent_id === null) {
-                throw new DomainException('حساب معین باید به یک حساب کل متصل باشد.');
+                throw new DomainException($account->isClass()
+                    ? 'حساب کل باید به یک حساب گروه متصل باشد.'
+                    : 'حساب معین باید به یک حساب کل متصل باشد.');
             }
 
             if ($account->exists && $account->parent_id === $account->getKey()) {
@@ -171,16 +183,24 @@ class Account extends Model
 
             $parent = Account::query()->find($account->parent_id);
 
-            if (! $parent || ! $parent->isGeneral()) {
+            if (! $parent) {
+                throw new DomainException('حساب والد انتخاب‌شده معتبر نیست.');
+            }
+
+            if ($account->isClass() && ! $parent->isGeneral()) {
+                throw new DomainException('والد حساب کل باید یک حساب گروه باشد.');
+            }
+
+            if ($account->isSubsidiary() && ! $parent->isClass()) {
                 throw new DomainException('والد حساب معین باید یک حساب کل باشد.');
             }
 
             if ($parent->type !== $account->type) {
-                throw new DomainException('نوع حساب معین باید با حساب کل والد یکسان باشد.');
+                throw new DomainException('نوع حساب باید با حساب والد یکسان باشد.');
             }
 
             if ((int) $parent->store_id !== (int) $account->store_id) {
-                throw new DomainException('حساب کل و معین باید متعلق به یک فروشگاه باشند.');
+                throw new DomainException('حساب والد و فرزند باید متعلق به یک فروشگاه باشند.');
             }
 
             $ancestor = $parent;

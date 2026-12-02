@@ -266,16 +266,124 @@ class AccountSeeder extends Seeder
                 'level' => AccountLevel::Subsidiary,
                 'normal_balance' => NormalBalance::Debit,
             ],
+            [
+                'code' => '1108',
+                'name' => 'پیش‌پرداخت تأمین‌کننده‌ها',
+                'type' => AccountType::Asset,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Debit,
+                'requires_party' => true,
+            ],
+            [
+                'code' => '2105',
+                'name' => 'پیش‌دریافت‌های مشتریان',
+                'type' => AccountType::Liability,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Credit,
+                'requires_party' => true,
+            ],
+            [
+                'code' => '3103',
+                'name' => 'حساب متوازن‌کننده افتتاحیه',
+                'type' => AccountType::Equity,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Credit,
+            ],
+            [
+                'code' => '3201',
+                'name' => 'برداشت سرمایه',
+                'type' => AccountType::Equity,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Debit,
+            ],
+            [
+                'code' => '4201',
+                'name' => 'سایر درآمدها',
+                'type' => AccountType::Revenue,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Credit,
+            ],
+            [
+                'code' => '4202',
+                'name' => 'درآمد بهره',
+                'type' => AccountType::Revenue,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Credit,
+            ],
+            [
+                'code' => '4203',
+                'name' => 'سود تسعیر تسویه',
+                'type' => AccountType::Revenue,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Credit,
+            ],
+            [
+                'code' => '5201',
+                'name' => 'هزینه‌های بانکی و مالی',
+                'type' => AccountType::Expense,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Debit,
+            ],
+            [
+                'code' => '5202',
+                'name' => 'اختلاف گرد کردن ارز',
+                'type' => AccountType::Expense,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Debit,
+            ],
+            [
+                'code' => '5203',
+                'name' => 'زیان تسعیر تسویه',
+                'type' => AccountType::Expense,
+                'level' => AccountLevel::Subsidiary,
+                'normal_balance' => NormalBalance::Debit,
+            ],
         ];
 
         DB::transaction(function () use ($accounts, $store): void {
             foreach ($accounts as $account) {
-                $parentId = isset($account['parent_code'])
-                    ? Account::query()
-                        ->where('store_id', $store->id)
-                        ->where('code', $account['parent_code'])
-                        ->value('id')
-                    : null;
+                if ($account['level'] !== AccountLevel::General) {
+                    continue;
+                }
+
+                Account::query()->firstOrCreate(
+                    [
+                        'store_id' => $store->id,
+                        'code' => $account['code'],
+                    ],
+                    [
+                        'parent_id' => null,
+                        'name' => $account['name'],
+                        'type' => $account['type'],
+                        'level' => $account['level'],
+                        'normal_balance' => $account['normal_balance'],
+                        'requires_party' => false,
+                        'is_active' => true,
+                    ],
+                );
+            }
+        });
+
+        $this->ensureThreeLevelStructure($store);
+
+        DB::transaction(function () use ($accounts, $store): void {
+            $classByPrefix = [
+                '11' => '1100', '12' => '1200', '21' => '2100', '22' => '2200',
+                '31' => '3100', '32' => '3200', '41' => '4100', '42' => '4200',
+                '51' => '5100', '52' => '5200',
+            ];
+            $classIds = Account::query()
+                ->where('store_id', $store->id)
+                ->where('level', AccountLevel::ClassLevel)
+                ->pluck('id', 'code');
+
+            foreach ($accounts as $account) {
+                if ($account['level'] !== AccountLevel::Subsidiary) {
+                    continue;
+                }
+
+                $classCode = $classByPrefix[substr((string) $account['code'], 0, 2)] ?? null;
+                $parentId = $classCode !== null ? ($classIds[$classCode] ?? null) : null;
 
                 Account::query()->firstOrCreate(
                     [
@@ -333,4 +441,91 @@ class AccountSeeder extends Seeder
             ],
         );
     }
+
+    private function ensureThreeLevelStructure(Store $store): void
+    {
+        $classes = [
+            '1100' => ['name' => 'دارایی جاری', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
+            '1200' => ['name' => 'دارایی غیرجاری', 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit],
+            '2100' => ['name' => 'بدهی جاری', 'type' => AccountType::Liability, 'normal_balance' => NormalBalance::Credit],
+            '3100' => ['name' => 'سرمایه و سود انباشته', 'type' => AccountType::Equity, 'normal_balance' => NormalBalance::Credit],
+            '3200' => ['name' => 'برداشت و contra equity', 'type' => AccountType::Equity, 'normal_balance' => NormalBalance::Debit],
+            '4100' => ['name' => 'درآمد عملیاتی', 'type' => AccountType::Revenue, 'normal_balance' => NormalBalance::Credit],
+            '4200' => ['name' => 'سایر درآمدها', 'type' => AccountType::Revenue, 'normal_balance' => NormalBalance::Credit],
+            '5100' => ['name' => 'بهای تمام‌شده و هزینهٔ عملیاتی', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
+            '5200' => ['name' => 'هزینه‌های مالی و بانکی', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
+        ];
+
+        $classByPrefix = [
+            '11' => '1100', '12' => '1200', '21' => '2100', '22' => '2200',
+            '31' => '3100', '32' => '3200', '41' => '4100', '42' => '4200',
+            '51' => '5100', '52' => '5200',
+        ];
+
+        DB::transaction(function () use ($store, $classes, $classByPrefix): void {
+            $groupIds = Account::query()
+                ->where('store_id', $store->id)
+                ->where('level', AccountLevel::General)
+                ->pluck('id', 'code');
+
+            foreach ($classes as $code => $class) {
+                $groupId = $groupIds[substr($code, 0, 1).'000'] ?? null;
+
+                if ($groupId === null) {
+                    continue;
+                }
+
+                Account::query()->firstOrCreate(
+                    ['store_id' => $store->id, 'code' => $code],
+                    [
+                        'parent_id' => $groupId,
+                        'name' => $class['name'],
+                        'type' => $class['type'],
+                        'level' => AccountLevel::ClassLevel,
+                        'normal_balance' => $class['normal_balance'],
+                        'requires_party' => false,
+                        'is_active' => true,
+                    ],
+                );
+            }
+
+            $classIds = Account::query()
+                ->where('store_id', $store->id)
+                ->where('level', AccountLevel::ClassLevel)
+                ->pluck('id', 'code');
+
+            if (isset($classIds['1100'])) {
+                Account::query()->firstOrCreate(
+                    ['store_id' => $store->id, 'code' => '1109'],
+                    [
+                        'parent_id' => $classIds['1100'],
+                        'name' => 'کالای در راه بین شعب',
+                        'type' => AccountType::Asset,
+                        'level' => AccountLevel::Subsidiary,
+                        'normal_balance' => NormalBalance::Debit,
+                        'requires_party' => false,
+                        'is_active' => true,
+                    ],
+                );
+            }
+
+            $subsidiaries = Account::query()
+                ->where('store_id', $store->id)
+                ->where('level', AccountLevel::Subsidiary)
+                ->get(['id', 'code']);
+
+            foreach ($subsidiaries as $subsidiary) {
+                $classCode = $classByPrefix[substr((string) $subsidiary->code, 0, 2)] ?? null;
+
+                if ($classCode === null || ! isset($classIds[$classCode])) {
+                    continue;
+                }
+
+                DB::table('accounts')
+                    ->where('id', $subsidiary->id)
+                    ->update(['parent_id' => $classIds[$classCode]]);
+            }
+        });
+    }
+
 }

@@ -41,10 +41,7 @@ class AccountRequest extends FormRequest
             'parent_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('accounts', 'id')->where(function ($query) use ($storeId): void {
-                    $query->where('store_id', $storeId)
-                        ->where('level', AccountLevel::General->value);
-                }),
+                Rule::exists('accounts', 'id')->where(fn ($query) => $query->where('store_id', $storeId)),
             ],
             'requires_party' => ['sometimes', 'boolean'],
             'description' => ['nullable', 'string', 'max:2000'],
@@ -69,7 +66,7 @@ class AccountRequest extends FormRequest
             'code.required' => 'کد حساب را وارد کنید.',
             'code.regex' => 'کد حساب باید چهار رقم و مطابق الگوی کدینگ باشد.',
             'code.unique' => 'این کد حساب در فروشگاه قبلاً ثبت شده است.',
-            'parent_id.exists' => 'حساب والد باید یک حساب کل همین فروشگاه باشد.',
+            'parent_id.exists' => 'حساب والد باید متعلق به همین فروشگاه باشد.',
         ];
     }
 }

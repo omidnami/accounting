@@ -29,9 +29,19 @@ function treasuryAccountServiceAccounts(Store $store): array
         'normal_balance' => NormalBalance::Debit,
         'is_active' => true,
     ]);
-    $cash = Account::query()->create([
+    $class = Account::query()->create([
         'store_id' => $store->id,
         'parent_id' => $assets->id,
+        'code' => '1100',
+        'name' => 'دارایی جاری',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
+        'normal_balance' => NormalBalance::Debit,
+        'is_active' => true,
+    ]);
+    $cash = Account::query()->create([
+        'store_id' => $store->id,
+        'parent_id' => $class->id,
         'code' => '1101',
         'name' => 'صندوق',
         'type' => AccountType::Asset,
@@ -41,7 +51,7 @@ function treasuryAccountServiceAccounts(Store $store): array
     ]);
     $bank = Account::query()->create([
         'store_id' => $store->id,
-        'parent_id' => $assets->id,
+        'parent_id' => $class->id,
         'code' => '1102',
         'name' => 'بانک',
         'type' => AccountType::Asset,

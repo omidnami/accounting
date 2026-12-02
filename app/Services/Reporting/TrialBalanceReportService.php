@@ -36,14 +36,16 @@ class TrialBalanceReportService
             ],
         ])->all();
 
-        foreach ($accounts->where('level', AccountLevel::Subsidiary) as $account) {
-            if ($account->parent_id !== null && isset($nodes[$account->parent_id])) {
-                foreach (['opening_debit', 'opening_credit', 'debit', 'credit'] as $key) {
-                    $nodes[$account->parent_id][$key] = Decimal::add(
-                        $nodes[$account->parent_id][$key],
-                        $nodes[$account->id][$key],
-                        2,
-                    );
+        foreach ([AccountLevel::Subsidiary, AccountLevel::ClassLevel] as $level) {
+            foreach ($accounts->where('level', $level) as $account) {
+                if ($account->parent_id !== null && isset($nodes[$account->parent_id])) {
+                    foreach (['opening_debit', 'opening_credit', 'debit', 'credit'] as $key) {
+                        $nodes[$account->parent_id][$key] = Decimal::add(
+                            $nodes[$account->parent_id][$key],
+                            $nodes[$account->id][$key],
+                            2,
+                        );
+                    }
                 }
             }
         }

@@ -30,13 +30,17 @@ function yearEndClosingAccounts(Store $store): array
 {
     $definitions = [
         '1000' => ['دارایی‌ها', AccountType::Asset, AccountLevel::General, null],
-        '1101' => ['صندوق', AccountType::Asset, AccountLevel::Subsidiary, '1000'],
+        '1100' => ['دارایی جاری', AccountType::Asset, AccountLevel::ClassLevel, '1000'],
+        '1101' => ['صندوق', AccountType::Asset, AccountLevel::Subsidiary, '1100'],
         '3000' => ['سرمایه', AccountType::Equity, AccountLevel::General, null],
-        '3102' => ['سود و زیان انباشته', AccountType::Equity, AccountLevel::Subsidiary, '3000'],
+        '3100' => ['سرمایه و سود انباشته', AccountType::Equity, AccountLevel::ClassLevel, '3000'],
+        '3102' => ['سود و زیان انباشته', AccountType::Equity, AccountLevel::Subsidiary, '3100'],
         '4000' => ['درآمدها', AccountType::Revenue, AccountLevel::General, null],
-        '4101' => ['فروش', AccountType::Revenue, AccountLevel::Subsidiary, '4000'],
+        '4100' => ['درآمد عملیاتی', AccountType::Revenue, AccountLevel::ClassLevel, '4000'],
+        '4101' => ['فروش', AccountType::Revenue, AccountLevel::Subsidiary, '4100'],
         '5000' => ['هزینه‌ها', AccountType::Expense, AccountLevel::General, null],
-        '5102' => ['اجاره', AccountType::Expense, AccountLevel::Subsidiary, '5000'],
+        '5100' => ['هزینهٔ عملیاتی', AccountType::Expense, AccountLevel::ClassLevel, '5000'],
+        '5102' => ['اجاره', AccountType::Expense, AccountLevel::Subsidiary, '5100'],
     ];
     $accounts = [];
 

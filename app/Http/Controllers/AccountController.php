@@ -134,7 +134,7 @@ class AccountController extends Controller
     {
         return Account::query()
             ->where('store_id', $this->mainStore()->id)
-            ->where('level', AccountLevel::General)
+            ->whereIn('level', [AccountLevel::General, AccountLevel::ClassLevel])
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name'])

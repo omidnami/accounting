@@ -127,7 +127,8 @@ defineOptions({
                         class="h-10 rounded-md border bg-background px-3 text-sm"
                         :disabled="Boolean(account?.usage_count)"
                     >
-                        <option value="general">کل</option>
+                        <option value="general">گروه</option>
+                        <option value="class">کل</option>
                         <option value="subsidiary">معین</option>
                     </select>
                     <InputError :message="fieldError('level')" />

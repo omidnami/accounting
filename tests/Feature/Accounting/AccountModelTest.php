@@ -14,9 +14,9 @@ function createAccountStore(): Store
     ]);
 }
 
-it('connects subsidiary accounts to a same-type general account', function () {
-    $store = createAccountStore();
-    $general = Account::query()->create([
+function createAccountGroup(Store $store): Account
+{
+    return Account::query()->create([
         'store_id' => $store->id,
         'code' => '1000',
         'name' => 'دارایی‌ها',
@@ -24,10 +24,29 @@ it('connects subsidiary accounts to a same-type general account', function () {
         'level' => AccountLevel::General,
         'normal_balance' => NormalBalance::Debit,
     ]);
+}
+
+function createAccountClass(Store $store, Account $group): Account
+{
+    return Account::query()->create([
+        'store_id' => $store->id,
+        'parent_id' => $group->id,
+        'code' => '1100',
+        'name' => 'دارایی جاری',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
+        'normal_balance' => NormalBalance::Debit,
+    ]);
+}
+
+it('connects group, class and subsidiary accounts', function () {
+    $store = createAccountStore();
+    $general = createAccountGroup($store);
+    $class = createAccountClass($store, $general);
 
     $cash = Account::query()->create([
         'store_id' => $store->id,
-        'parent_id' => $general->id,
+        'parent_id' => $class->id,
         'code' => '1101',
         'name' => 'صندوق',
         'type' => AccountType::Asset,
@@ -35,13 +54,15 @@ it('connects subsidiary accounts to a same-type general account', function () {
         'normal_balance' => NormalBalance::Debit,
     ]);
 
-    expect($cash->parent->is($general))->toBeTrue()
-        ->and($general->children)->toHaveCount(1)
-        ->and($general->children->first()->is($cash))->toBeTrue()
-        ->and($cash->isGeneral())->toBeFalse();
+    expect($cash->parent->is($class))->toBeTrue()
+        ->and($class->parent->is($general))->toBeTrue()
+        ->and($class->children)->toHaveCount(1)
+        ->and($cash->isSubsidiary())->toBeTrue()
+        ->and($class->isClass())->toBeTrue()
+        ->and($general->isGeneral())->toBeTrue();
 });
 
-it('rejects a subsidiary account without a general parent', function () {
+it('rejects a subsidiary account without a class parent', function () {
     $store = createAccountStore();
 
     Account::query()->create([
@@ -50,6 +71,19 @@ it('rejects a subsidiary account without a general parent', function () {
         'name' => 'صندوق بدون والد',
         'type' => AccountType::Asset,
         'level' => AccountLevel::Subsidiary,
+        'normal_balance' => NormalBalance::Debit,
+    ]);
+})->throws(DomainException::class);
+
+it('rejects a class account without a group parent', function () {
+    $store = createAccountStore();
+
+    Account::query()->create([
+        'store_id' => $store->id,
+        'code' => '1100',
+        'name' => 'کل بدون گروه',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
         'normal_balance' => NormalBalance::Debit,
     ]);
 })->throws(DomainException::class);
@@ -64,10 +98,19 @@ it('rejects an account hierarchy with mismatched account types', function () {
         'level' => AccountLevel::General,
         'normal_balance' => NormalBalance::Credit,
     ]);
+    $liabilityClass = Account::query()->create([
+        'store_id' => $store->id,
+        'parent_id' => $liabilities->id,
+        'code' => '2100',
+        'name' => 'بدهی جاری',
+        'type' => AccountType::Liability,
+        'level' => AccountLevel::ClassLevel,
+        'normal_balance' => NormalBalance::Credit,
+    ]);
 
     Account::query()->create([
         'store_id' => $store->id,
-        'parent_id' => $liabilities->id,
+        'parent_id' => $liabilityClass->id,
         'code' => '1101',
         'name' => 'صندوق',
         'type' => AccountType::Asset,
@@ -78,24 +121,8 @@ it('rejects an account hierarchy with mismatched account types', function () {
 
 it('prevents deleting an account that has children', function () {
     $store = createAccountStore();
-    $general = Account::query()->create([
-        'store_id' => $store->id,
-        'code' => '1000',
-        'name' => 'دارایی‌ها',
-        'type' => AccountType::Asset,
-        'level' => AccountLevel::General,
-        'normal_balance' => NormalBalance::Debit,
-    ]);
-
-    Account::query()->create([
-        'store_id' => $store->id,
-        'parent_id' => $general->id,
-        'code' => '1101',
-        'name' => 'صندوق',
-        'type' => AccountType::Asset,
-        'level' => AccountLevel::Subsidiary,
-        'normal_balance' => NormalBalance::Debit,
-    ]);
+    $general = createAccountGroup($store);
+    createAccountClass($store, $general);
 
     $general->delete();
 })->throws(DomainException::class);
@@ -106,18 +133,12 @@ it('rejects linking a subsidiary account to another store', function () {
         'code' => 'ACCOUNT-TEST-2',
         'name' => 'فروشگاه دوم',
     ]);
-    $general = Account::query()->create([
-        'store_id' => $firstStore->id,
-        'code' => '1000',
-        'name' => 'دارایی‌ها',
-        'type' => AccountType::Asset,
-        'level' => AccountLevel::General,
-        'normal_balance' => NormalBalance::Debit,
-    ]);
+    $general = createAccountGroup($firstStore);
+    $class = createAccountClass($firstStore, $general);
 
     Account::query()->create([
         'store_id' => $secondStore->id,
-        'parent_id' => $general->id,
+        'parent_id' => $class->id,
         'code' => '1101',
         'name' => 'صندوق',
         'type' => AccountType::Asset,

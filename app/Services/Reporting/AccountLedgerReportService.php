@@ -84,9 +84,7 @@ class AccountLedgerReportService
             throw new DomainException('حساب گزارش متعلق به فروشگاه درخواستی نیست.');
         }
 
-        $accountIds = $account->isGeneral()
-            ? $account->children()->pluck('id')
-            : collect([$account->id]);
+        $accountIds = $this->accountIds($account);
 
         return JournalEntryLine::query()
             ->select('journal_entry_lines.*')
@@ -95,6 +93,36 @@ class AccountLedgerReportService
             ->where('journal_entries.status', 'posted')
             ->where('journal_entries.store_id', $storeId)
             ->when($branchId !== null, fn ($query) => $query->where('journal_entries.branch_id', $branchId));
+    }
+
+    /**
+     * @return Collection<int, int>
+     */
+    private function accountIds(Account $account): Collection
+    {
+        if ($account->isSubsidiary()) {
+            return collect([$account->id]);
+        }
+
+        $accounts = Account::query()
+            ->where('store_id', $account->store_id)
+            ->get(['id', 'parent_id']);
+
+        $ids = [$account->id];
+        $frontier = [$account->id];
+
+        while ($frontier !== []) {
+            $children = $accounts
+                ->whereIn('parent_id', $frontier)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            $frontier = array_values(array_diff($children, $ids));
+            $ids = [...$ids, ...$frontier];
+        }
+
+        return collect($ids);
     }
 
     /**

@@ -34,7 +34,7 @@ it('creates a valid subsidiary account and enforces store-scoped codes', functio
     app(StoreSeeder::class)->run();
     app(AccountSeeder::class)->run();
     $manager = accountManagementManager();
-    $parent = Account::query()->where('code', '1000')->firstOrFail();
+    $parent = Account::query()->where('code', '1100')->firstOrFail();
 
     $this->actingAs($manager)->post(route('accounts.store'), [
         'code' => '1099',
@@ -59,12 +59,21 @@ it('creates a valid subsidiary account and enforces store-scoped codes', functio
     ])->assertSessionHasErrors('code');
 
     $secondStore = Store::query()->create(['code' => 'SECOND', 'name' => 'Second']);
-    $secondParent = Account::query()->create([
+    $secondGroup = Account::query()->create([
         'store_id' => $secondStore->id,
         'code' => '1000',
         'name' => 'Assets',
         'type' => AccountType::Asset,
         'level' => AccountLevel::General,
+        'normal_balance' => NormalBalance::Debit,
+    ]);
+    $secondParent = Account::query()->create([
+        'store_id' => $secondStore->id,
+        'parent_id' => $secondGroup->id,
+        'code' => '1100',
+        'name' => 'Current Assets',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
         'normal_balance' => NormalBalance::Debit,
     ]);
     $secondAccount = Account::query()->create([

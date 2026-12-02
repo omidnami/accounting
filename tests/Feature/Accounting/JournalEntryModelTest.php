@@ -233,9 +233,18 @@ it('rejects a line account from another store', function () {
         'level' => AccountLevel::General,
         'normal_balance' => NormalBalance::Debit,
     ]);
-    $otherCash = Account::query()->create([
+    $otherClass = Account::query()->create([
         'store_id' => $otherStore->id,
         'parent_id' => $otherGeneral->id,
+        'code' => '9901',
+        'name' => 'دارایی جاری',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
+        'normal_balance' => NormalBalance::Debit,
+    ]);
+    $otherCash = Account::query()->create([
+        'store_id' => $otherStore->id,
+        'parent_id' => $otherClass->id,
         'code' => '9911',
         'name' => 'صندوق',
         'type' => AccountType::Asset,

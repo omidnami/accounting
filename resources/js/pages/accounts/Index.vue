@@ -28,7 +28,8 @@ const typeLabels: Record<string, string> = {
     expense: 'هزینه',
 };
 const levelLabels: Record<string, string> = {
-    general: 'کل',
+    general: 'گروه',
+    class: 'کل',
     subsidiary: 'معین',
 };
 

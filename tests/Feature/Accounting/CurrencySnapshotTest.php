@@ -73,9 +73,20 @@ function currencySnapshotContext(): array
         'is_active' => true,
     ]);
 
-    $account = Account::query()->create([
+    $class = Account::query()->create([
         'store_id' => $store->id,
         'parent_id' => $group->id,
+        'code' => '1100',
+        'name' => 'دارایی جاری',
+        'type' => AccountType::Asset,
+        'level' => AccountLevel::ClassLevel,
+        'normal_balance' => NormalBalance::Debit,
+        'is_active' => true,
+    ]);
+
+    $account = Account::query()->create([
+        'store_id' => $store->id,
+        'parent_id' => $class->id,
         'code' => '1101',
         'name' => 'صندوق',
         'type' => AccountType::Asset,

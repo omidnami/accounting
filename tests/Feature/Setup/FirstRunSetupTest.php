@@ -29,7 +29,7 @@ it('creates the first manager, store, branch, warehouse, fiscal year and chart a
         ->and(Branch::query()->where('store_id', $store->id)->count())->toBe(1)
         ->and(Warehouse::query()->where('store_id', $store->id)->count())->toBe(1)
         ->and($store->fiscalYears()->count())->toBe(1)
-        ->and(Account::query()->where('store_id', $store->id)->count())->toBe(31);
+        ->and(Account::query()->where('store_id', $store->id)->count())->toBe(51);
 
     $this->get(route('setup.index'))->assertNotFound();
 });

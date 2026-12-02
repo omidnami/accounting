@@ -61,7 +61,7 @@ it('sets up the first manager and accounting foundation directly and only once',
             'branches' => 1,
             'warehouses' => 1,
             'fiscal_years' => 1,
-            'accounts' => 31,
+            'accounts' => 51,
             'treasury_accounts' => 3,
         ])
         ->and(Auth::check())->toBeFalse();
@@ -72,7 +72,7 @@ it('sets up the first manager and accounting foundation directly and only once',
 
     expect(User::query()->count())->toBe(1)
         ->and(Store::query()->count())->toBe(1)
-        ->and(Account::query()->count())->toBe(31);
+        ->and(Account::query()->count())->toBe(51);
 });
 
 it('rolls back the entire first run setup when manager creation fails', function () {
