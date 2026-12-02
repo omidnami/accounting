@@ -34,7 +34,9 @@ it('shows the active account pack and mappings', function () {
             ->where('pack.version', '2.0.0')
             ->where('pack.items_count', 51)
             ->has('mappings', 38)
-            ->has('accounts'));
+            ->has('accounts')
+            ->where('parity.counts.blocking_issues', 0)
+            ->where('parity.can_apply', false));
 });
 
 it('updates a mapping and increments its version', function () {
@@ -86,5 +88,67 @@ it('forbids non-managers from account pack settings', function () {
 
     $this->actingAs($accountant)
         ->get(route('account-pack.edit'))
+        ->assertForbidden();
+});
+
+
+it('detects and repairs a missing pack account', function () {
+    ['store' => $store, 'manager' => $manager] = accountPackSettingsContext();
+    AccountMapping::query()
+        ->where('store_id', $store->id)
+        ->where('mapping_key', 'goods_in_transit')
+        ->delete();
+    Account::query()
+        ->where('store_id', $store->id)
+        ->where('code', '1109')
+        ->firstOrFail()
+        ->delete();
+
+    $this->actingAs($manager)
+        ->get(route('account-pack.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('parity.counts.missing_accounts', 1)
+            ->where('parity.can_apply', true));
+
+    $this->actingAs($manager)
+        ->post(route('account-pack.apply'))
+        ->assertRedirect(route('account-pack.edit'));
+
+    expect(Account::query()->where('store_id', $store->id)->where('code', '1109')->exists())->toBeTrue();
+});
+
+it('detects and repairs a missing mapping', function () {
+    ['store' => $store, 'manager' => $manager] = accountPackSettingsContext();
+    AccountMapping::query()
+        ->where('store_id', $store->id)
+        ->where('mapping_key', 'cash')
+        ->delete();
+
+    $this->actingAs($manager)
+        ->get(route('account-pack.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('parity.counts.missing_mappings', 1)
+            ->where('parity.can_apply', true));
+
+    $this->actingAs($manager)
+        ->post(route('account-pack.apply'))
+        ->assertRedirect(route('account-pack.edit'));
+
+    $mapping = AccountMapping::query()
+        ->where('store_id', $store->id)
+        ->where('mapping_key', 'cash')
+        ->firstOrFail();
+
+    expect($mapping->account->code)->toBe('1101');
+});
+
+it('forbids non-managers from applying the account pack', function () {
+    accountPackSettingsContext();
+    $accountant = User::factory()->create(['role' => UserRole::Accountant]);
+
+    $this->actingAs($accountant)
+        ->post(route('account-pack.apply'))
         ->assertForbidden();
 });

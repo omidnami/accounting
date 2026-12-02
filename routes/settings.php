@@ -31,6 +31,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('account-pack.edit');
     Route::patch('settings/account-pack', [AccountPackSettingsController::class, 'update'])
         ->name('account-pack.update');
+    Route::post('settings/account-pack/apply', [AccountPackSettingsController::class, 'apply'])
+        ->name('account-pack.apply');
 
     Route::get('settings/currency', [CurrencySettingsController::class, 'edit'])
         ->name('currency-settings.edit');

@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Models\AccountPack;
 use App\Services\Accounting\AccountPackSettingsService;
+use App\Services\Accounting\AccountPackUpgradeService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,11 +19,20 @@ class AccountPackSettingsController extends Controller
     public function edit(
         Request $request,
         AccountPackSettingsService $settings,
+        AccountPackUpgradeService $upgrade,
     ): Response {
         abort_unless($request->user()?->canManageStoreSettings(), 403);
 
+        $store = $this->mainStore();
+        $overview = $settings->overview($store);
+        $pack = AccountPack::query()
+            ->where('code', $overview['pack']['code'] ?? 'BASE_IR')
+            ->where('version', $overview['pack']['version'] ?? '2.0.0')
+            ->first();
+
         return Inertia::render('settings/AccountPack', [
-            ...$settings->overview($this->mainStore()),
+            ...$overview,
+            'parity' => $pack === null ? null : $upgrade->parity($store, $pack),
         ]);
     }
 
@@ -56,6 +67,35 @@ class AccountPackSettingsController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => 'نگاشت حساب‌ها ذخیره شد.',
+        ]);
+
+        return to_route('account-pack.edit');
+    }
+
+    public function apply(
+        Request $request,
+        AccountPackSettingsService $settings,
+        AccountPackUpgradeService $upgrade,
+    ): RedirectResponse {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+
+        $store = $this->mainStore();
+        $overview = $settings->overview($store);
+
+        if ($overview['pack'] === null) {
+            throw ValidationException::withMessages(['pack' => 'بستهٔ حسابداری فعال پیدا نشد.']);
+        }
+
+        $pack = AccountPack::query()
+            ->where('code', $overview['pack']['code'])
+            ->where('version', $overview['pack']['version'])
+            ->firstOrFail();
+
+        $result = $upgrade->apply($store, $pack, $request->user());
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "{$result['created_accounts']} حساب و {$result['created_mappings']} نگاشت ایجاد شد.",
         ]);
 
         return to_route('account-pack.edit');

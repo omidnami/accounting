@@ -5,6 +5,7 @@ import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
+    apply as applyAccountPack,
     edit as accountPack,
     update as updateAccountPack,
 } from '@/routes/account-pack';
@@ -28,6 +29,18 @@ const props = defineProps<{
         version: number;
     }>;
     accounts: Array<{ id: number; code: string; name: string }>;
+    parity: {
+        counts: {
+            pack_items: number;
+            store_accounts: number;
+            mappings: number;
+            missing_accounts: number;
+            missing_mappings: number;
+            blocking_issues: number;
+        };
+        can_apply: boolean;
+        issues: Array<{ type: string; code: string; message: string }>;
+    } | null;
 }>();
 
 const form = useForm({
@@ -39,8 +52,14 @@ const form = useForm({
     ) as Record<string, number>,
 });
 
+const applyForm = useForm({});
+
 const submit = () => {
     form.patch(updateAccountPack().url, { preserveScroll: true });
+};
+
+const applyMissing = () => {
+    applyForm.post(applyAccountPack().url, { preserveScroll: true });
 };
 
 defineOptions({
@@ -111,6 +130,71 @@ defineOptions({
                 تغییر هر نگاشت فقط روی اسناد جدید اثر دارد؛ اسناد ثبت‌شده
                 بازنویسی نمی‌شوند و نسخهٔ نگاشت افزایش می‌یابد.
             </p>
+        </section>
+
+        <section
+            v-if="parity"
+            class="rounded-2xl border bg-card p-5 shadow-sm sm:p-6"
+        >
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <h2 class="text-sm font-bold">تطبیق بسته با فروشگاه</h2>
+                    <p class="mt-1 text-[10px] text-muted-foreground">
+                        بررسی می‌کند حساب‌ها و نگاشت‌های بسته با دادهٔ فعلی
+                        فروشگاه هم‌خوان باشند.
+                    </p>
+                </div>
+                <Button
+                    v-if="parity.can_apply"
+                    type="button"
+                    :disabled="applyForm.processing"
+                    @click="applyMissing"
+                >
+                    <Save class="size-4" />
+                    ایجاد موارد ناقص
+                </Button>
+            </div>
+
+            <div class="mt-4 grid gap-2 text-[11px] sm:grid-cols-3">
+                <div class="rounded-xl bg-muted/40 px-3 py-2">
+                    حساب‌های بسته:
+                    <span class="font-bold">{{
+                        parity.counts.pack_items
+                    }}</span>
+                </div>
+                <div class="rounded-xl bg-muted/40 px-3 py-2">
+                    حساب‌های فروشگاه:
+                    <span class="font-bold">{{
+                        parity.counts.store_accounts
+                    }}</span>
+                </div>
+                <div class="rounded-xl bg-muted/40 px-3 py-2">
+                    نگاشت‌ها:
+                    <span class="font-bold">{{ parity.counts.mappings }}</span>
+                </div>
+            </div>
+
+            <p
+                v-if="parity.issues.length === 0"
+                class="mt-4 rounded-xl border border-emerald-300/60 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+            >
+                بسته با دادهٔ فعلی کاملاً منطبق است.
+            </p>
+            <div v-else class="mt-4 space-y-2">
+                <p class="text-[11px] font-semibold">
+                    {{ parity.issues.length }} مورد نیازمند بررسی
+                </p>
+                <ul class="space-y-1 text-[10px] leading-6">
+                    <li
+                        v-for="issue in parity.issues"
+                        :key="`${issue.type}-${issue.code}`"
+                        class="rounded-lg bg-amber-50 px-3 py-1.5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                    >
+                        <span class="font-mono">{{ issue.code }}</span> —
+                        {{ issue.message }}
+                    </li>
+                </ul>
+            </div>
         </section>
 
         <form
