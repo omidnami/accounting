@@ -32,12 +32,19 @@ type AccountOption = {
     can_use_opening: boolean;
 };
 type PartyOption = { id: number; code: string; name: string };
+type DimensionOption = {
+    id: number;
+    code: string;
+    name: string;
+    values: Array<{ id: number; code: string; name: string }>;
+};
 type FormLine = {
     account_id: string;
     party_id: string;
     debit: string;
     credit: string;
     description: string;
+    dimensions: Record<string, string>;
 };
 type EditableEntry = {
     id: number;
@@ -50,6 +57,10 @@ type EditableEntry = {
         debit: string;
         credit: string;
         description: string | null;
+        dimensions: Array<{
+            dimension_type_id: number;
+            dimension_value_id: number;
+        }>;
     }>;
 };
 
@@ -58,6 +69,7 @@ const props = defineProps<{
     default_kind: 'manual' | 'opening';
     accounts: AccountOption[];
     parties: PartyOption[];
+    dimensions: DimensionOption[];
     fiscal_year: {
         id: number;
         title: string;
@@ -73,6 +85,7 @@ const blankLine = (): FormLine => ({
     debit: '0',
     credit: '0',
     description: '',
+    dimensions: {},
 });
 const initialLines = (): FormLine[] =>
     props.entry
@@ -82,6 +95,12 @@ const initialLines = (): FormLine[] =>
               debit: line.debit,
               credit: line.credit,
               description: line.description ?? '',
+              dimensions: Object.fromEntries(
+                  (line.dimensions ?? []).map((dimension) => [
+                      dimension.dimension_type_id.toString(),
+                      dimension.dimension_value_id.toString(),
+                  ]),
+              ),
           }))
         : [blankLine(), blankLine()];
 const form = useForm({
@@ -177,6 +196,19 @@ const submit = () => {
         serverError.value = 'مبلغ سند باید بزرگ‌تر از صفر باشد.';
         return;
     }
+
+    form.transform((data) => ({
+        ...data,
+        lines: form.lines.map((line) => ({
+            ...line,
+            dimensions: Object.entries(line.dimensions)
+                .filter(([, value]) => value !== '')
+                .map(([typeId, valueId]) => ({
+                    dimension_type_id: Number(typeId),
+                    dimension_value_id: Number(valueId),
+                })),
+        })),
+    }));
 
     if (props.entry) {
         form.put(updateJournal(props.entry.id).url, {
@@ -447,6 +479,38 @@ defineOptions({
                                 :message="lineError(index, 'description')"
                             />
                         </label>
+                        <div
+                            v-if="dimensions.length"
+                            class="grid gap-3 sm:grid-cols-3 xl:col-span-6"
+                        >
+                            <label
+                                v-for="dimension in dimensions"
+                                :key="dimension.id"
+                                class="space-y-1"
+                            >
+                                <span
+                                    class="text-[10px] font-semibold text-muted-foreground"
+                                    >{{ dimension.name }}</span
+                                >
+                                <select
+                                    v-model="
+                                        line.dimensions[dimension.id.toString()]
+                                    "
+                                    class="h-9 w-full rounded-lg border border-input bg-background px-2 text-xs"
+                                >
+                                    <option value="">
+                                        بدون {{ dimension.name }}
+                                    </option>
+                                    <option
+                                        v-for="value in dimension.values"
+                                        :key="value.id"
+                                        :value="value.id.toString()"
+                                    >
+                                        {{ value.code }} — {{ value.name }}
+                                    </option>
+                                </select>
+                            </label>
+                        </div>
                         <Button
                             type="button"
                             variant="ghost"

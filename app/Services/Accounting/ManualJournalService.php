@@ -12,6 +12,8 @@ use App\Enums\JournalEntryStatus;
 use App\Models\Account;
 use App\Models\AccountingPeriod;
 use App\Models\Branch;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\Party;
@@ -30,6 +32,7 @@ class ManualJournalService
         private readonly PostingService $posting,
         private readonly SettingService $settings,
         private readonly DocumentNumberService $documentNumbers,
+        private readonly DimensionService $dimensions,
     ) {}
 
     /**
@@ -141,6 +144,29 @@ class ManualJournalService
                 ->where('is_active', true)
                 ->orderBy('name')
                 ->get(['id', 'code', 'name']),
+            'dimensions' => DimensionType::query()
+                ->whereIn('code', ['cost_center', 'profit_center', 'project'])
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get()
+                ->map(fn (DimensionType $type): array => [
+                    'id' => $type->id,
+                    'code' => $type->code,
+                    'name' => $type->name,
+                    'values' => DimensionValue::query()
+                        ->where('dimension_type_id', $type->id)
+                        ->where('store_id', $store->id)
+                        ->where('is_active', true)
+                        ->orderBy('code')
+                        ->get(['id', 'code', 'name'])
+                        ->map(fn (DimensionValue $value): array => [
+                            'id' => $value->id,
+                            'code' => $value->code,
+                            'name' => $value->name,
+                        ])
+                        ->all(),
+                ])
+                ->all(),
             'fiscal_year' => $fiscalYear ? [
                 'id' => $fiscalYear->id,
                 'title' => $fiscalYear->title,
@@ -255,10 +281,17 @@ class ManualJournalService
             $locked->lines()->delete();
 
             foreach ($lines as $index => $line) {
-                $locked->lines()->create([
+                $requestedDimensions = $line['dimensions'] ?? [];
+                unset($line['dimensions']);
+
+                $createdLine = $locked->lines()->create([
                     ...$line,
                     'sort_order' => $index + 1,
                 ]);
+
+                $store = $locked->store()->firstOrFail();
+                $this->dimensions->attachRequested($createdLine, is_array($requestedDimensions) ? $requestedDimensions : [], $store);
+                $this->dimensions->syncLine($createdLine);
             }
 
             $locked->assertBalanced();
@@ -346,6 +379,7 @@ class ManualJournalService
         $entry->load([
             'lines.account',
             'lines.party',
+            'lines.dimensions',
             'creator:id,name',
             'branch:id,name',
             'fiscalYear:id,title',
@@ -372,6 +406,10 @@ class ManualJournalService
                 'debit' => Decimal::normalize($line->debit, Decimal::MONEY_SCALE),
                 'credit' => Decimal::normalize($line->credit, Decimal::MONEY_SCALE),
                 'description' => $line->description,
+                'dimensions' => $line->dimensions->map(fn ($dimension): array => [
+                    'dimension_type_id' => $dimension->dimension_type_id,
+                    'dimension_value_id' => $dimension->dimension_value_id,
+                ])->values()->all(),
             ])->values(),
         ];
     }
@@ -387,7 +425,7 @@ class ManualJournalService
             throw new DomainException('فقط سند دستی پیش‌نویس قابل ویرایش است.');
         }
 
-        $entry->load(['lines.account']);
+        $entry->load(['lines.account', 'lines.dimensions']);
 
         return [
             'id' => $entry->id,
@@ -400,6 +438,10 @@ class ManualJournalService
                 'debit' => Decimal::normalize($line->debit, Decimal::MONEY_SCALE),
                 'credit' => Decimal::normalize($line->credit, Decimal::MONEY_SCALE),
                 'description' => $line->description,
+                'dimensions' => $line->dimensions->map(fn ($dimension): array => [
+                    'dimension_type_id' => $dimension->dimension_type_id,
+                    'dimension_value_id' => $dimension->dimension_value_id,
+                ])->values()->all(),
             ])->values()->all(),
         ];
     }
@@ -490,6 +532,15 @@ class ManualJournalService
                     'party_id' => isset($line['party_id']) && $line['party_id'] !== ''
                         ? (int) $line['party_id']
                         : null,
+                    'dimensions' => collect(is_array($line['dimensions'] ?? null) ? $line['dimensions'] : [])
+                        ->filter(fn (mixed $dimension): bool => is_array($dimension))
+                        ->map(fn (array $dimension): array => [
+                            'dimension_type_id' => (int) ($dimension['dimension_type_id'] ?? 0),
+                            'dimension_value_id' => (int) ($dimension['dimension_value_id'] ?? 0),
+                        ])
+                        ->filter(fn (array $dimension): bool => $dimension['dimension_type_id'] > 0 && $dimension['dimension_value_id'] > 0)
+                        ->values()
+                        ->all(),
                     'debit' => Decimal::normalize($line['debit'] ?? 0, Decimal::MONEY_SCALE),
                     'credit' => Decimal::normalize($line['credit'] ?? 0, Decimal::MONEY_SCALE),
                     'description' => isset($line['description']) && trim((string) $line['description']) !== ''
@@ -526,6 +577,49 @@ class ManualJournalService
         }
 
         $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
+        $dimensionTypeIds = collect($lines)
+            ->flatMap(fn (array $line): array => collect($line['dimensions'] ?? [])->pluck('dimension_type_id')->all())
+            ->unique()
+            ->values();
+        $dimensionTypes = DimensionType::query()
+            ->whereIn('id', $dimensionTypeIds)
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('id');
+
+        if ($dimensionTypes->count() !== $dimensionTypeIds->count()) {
+            throw new DomainException('نوع تفصیلی انتخاب‌شده معتبر نیست.');
+        }
+
+        $dimensionValueIds = collect($lines)
+            ->flatMap(fn (array $line): array => collect($line['dimensions'] ?? [])->pluck('dimension_value_id')->all())
+            ->unique()
+            ->values();
+        $dimensionValues = DimensionValue::query()
+            ->whereIn('id', $dimensionValueIds)
+            ->where('store_id', $store->id)
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('id');
+
+        if ($dimensionValues->count() !== $dimensionValueIds->count()) {
+            throw new DomainException('مقدار تفصیلی انتخاب‌شده معتبر یا متعلق به این فروشگاه نیست.');
+        }
+
+        foreach ($lines as $line) {
+            foreach ($line['dimensions'] ?? [] as $dimension) {
+                $value = $dimensionValues->get($dimension['dimension_value_id']);
+
+                if (! $value || (int) $value->dimension_type_id !== $dimension['dimension_type_id']) {
+                    throw new DomainException('نوع و مقدار تفصیلی با هم سازگار نیستند.');
+                }
+
+                if ($value->branch_id !== null && (int) $value->branch_id !== (int) $branch->id) {
+                    throw new DomainException('مقدار تفصیلی متعلق به شعبهٔ سند نیست.');
+                }
+            }
+        }
+
         $debitTotal = '0.00';
         $creditTotal = '0.00';
 

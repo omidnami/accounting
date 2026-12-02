@@ -60,6 +60,9 @@ class PostingService
             $entry = JournalEntry::query()->create($attributes);
 
             foreach (array_values($lines) as $index => $line) {
+                $requestedDimensions = $line['dimensions'] ?? [];
+                unset($line['dimensions']);
+
                 $originalDebit = Decimal::normalize($line['original_debit'] ?? $line['debit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
                 $originalCredit = Decimal::normalize($line['original_credit'] ?? $line['credit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
 
@@ -75,6 +78,7 @@ class PostingService
                     'sort_order' => $line['sort_order'] ?? $index + 1,
                 ]);
 
+                $this->dimensions->attachRequested($createdLine, is_array($requestedDimensions) ? $requestedDimensions : [], $store);
                 $this->dimensions->syncLine($createdLine);
             }
 

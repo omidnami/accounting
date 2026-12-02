@@ -6,7 +6,9 @@ use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\Party;
 use App\Models\Store;
+use App\Models\User;
 use App\Services\Accounting\DimensionService;
+use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
@@ -93,4 +95,96 @@ it('attaches the party dimension to a journal line', function () {
     expect($dimension->type->code)->toBe('party')
         ->and($dimension->value->party_id)->toBe($party->id)
         ->and($dimension->value_code_snapshot)->toBe('DIM-PARTY-2');
+});
+
+
+it('attaches a requested custom dimension to a journal line', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'DIM-PARTY-3',
+        'name' => 'مشتری پروژه',
+        'is_active' => true,
+    ]);
+    $receivable = Account::query()->where('store_id', $store->id)->where('code', '1103')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $project = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'PROJECT-1',
+        'name' => 'پروژهٔ نمونه',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-DIM-2',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند پروژه',
+    ], [
+        [
+            'account_id' => $receivable->id,
+            'party_id' => $party->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $projectType->id, 'dimension_value_id' => $project->id],
+            ],
+        ],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    $line = $entry->lines()->where('party_id', $party->id)->firstOrFail();
+    $dimension = $line->dimensions()->where('dimension_type_id', $projectType->id)->firstOrFail();
+
+    expect($dimension->value_code_snapshot)->toBe('PROJECT-1')
+        ->and($dimension->value_name_snapshot)->toBe('پروژهٔ نمونه');
+});
+
+
+it('stores dimensions submitted through a manual journal', function () {
+    ['store' => $store, 'branch' => $branch, 'period' => $period] = dimensionContext();
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $project = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'MANUAL-PROJECT',
+        'name' => 'پروژهٔ سند دستی',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $entry = app(ManualJournalService::class)->createDraft($store, [
+        'entry_kind' => 'manual',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند دستی با تفصیلی',
+        'lines' => [
+            [
+                'account_id' => $cash->id,
+                'debit' => '50',
+                'credit' => '0',
+                'dimensions' => [
+                    ['dimension_type_id' => $projectType->id, 'dimension_value_id' => $project->id],
+                ],
+            ],
+            ['account_id' => $sales->id, 'debit' => '0', 'credit' => '50'],
+        ],
+    ], $user, $branch);
+
+    $line = $entry->lines()->where('account_id', $cash->id)->firstOrFail();
+
+    expect($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });

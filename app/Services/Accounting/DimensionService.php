@@ -95,6 +95,48 @@ class DimensionService
         );
     }
 
+    /**
+     * @param  array<int, array{dimension_type_id?: int|null, type?: string|null, dimension_value_id?: int|null, value_id?: int|null}>  $requests
+     */
+    public function attachRequested(JournalEntryLine $line, array $requests, Store $store): void
+    {
+        foreach ($requests as $request) {
+            if (! is_array($request)) {
+                continue;
+            }
+
+            $valueId = (int) ($request['dimension_value_id'] ?? $request['value_id'] ?? 0);
+
+            if ($valueId <= 0) {
+                continue;
+            }
+
+            $typeId = (int) ($request['dimension_type_id'] ?? 0);
+            $typeCode = isset($request['type']) ? (string) $request['type'] : null;
+
+            $type = $typeId > 0
+                ? DimensionType::query()->whereKey($typeId)->where('is_active', true)->first()
+                : ($typeCode !== null ? $this->type($typeCode) : null);
+
+            if (! $type) {
+                throw new DomainException('نوع تفصیلی انتخاب‌شده معتبر نیست.');
+            }
+
+            $value = DimensionValue::query()
+                ->whereKey($valueId)
+                ->where('dimension_type_id', $type->id)
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $value) {
+                throw new DomainException('مقدار تفصیلی انتخاب‌شده معتبر یا متعلق به این فروشگاه نیست.');
+            }
+
+            $this->attach($line, $type, $value);
+        }
+    }
+
     public function syncLine(JournalEntryLine $line): void
     {
         if ($line->party_id === null) {
