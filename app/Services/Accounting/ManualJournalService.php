@@ -16,6 +16,7 @@ use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\InventoryOpening;
+use App\Models\OpeningBatch;
 use App\Models\JournalEntry;
 use App\Models\Party;
 use App\Models\Store;
@@ -714,7 +715,7 @@ class ManualJournalService
             ->where('branch_id', $branch->id)
             ->where('fiscal_year_id', $fiscalYear->id)
             ->where('entry_kind', JournalEntryKind::Opening)
-            ->where('source_type', InventoryOpening::class)
+            ->whereIn('source_type', [InventoryOpening::class, OpeningBatch::class])
             ->exists();
 
         if ($inventoryOpeningExists) {

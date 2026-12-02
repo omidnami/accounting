@@ -1,0 +1,107 @@
+<?php
+
+use App\Enums\AccountLevel;
+use App\Enums\AccountType;
+use App\Enums\NormalBalance;
+use App\Enums\UserRole;
+use App\Models\Account;
+use App\Models\InventoryMovement;
+use App\Models\OpeningBatch;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\TreasuryAccount;
+use App\Models\User;
+use App\Services\Accounting\OpeningBatchService;
+use Database\Seeders\AccountingSetupSeeder;
+use Database\Seeders\AccountSeeder;
+
+function openingBatchContext(): array
+{
+    app(AccountSeeder::class)->run();
+    app(AccountingSetupSeeder::class)->run();
+
+    $store = Store::query()->where('code', 'MAIN')->firstOrFail();
+    $branch = $store->defaultBranch()->firstOrFail();
+    $warehouse = $branch->warehouses()->where('is_default', true)->firstOrFail();
+    $fiscalYear = $store->fiscalYears()->where('is_current', true)->firstOrFail();
+    $manager = User::factory()->create();
+    $manager->forceFill(['role' => UserRole::Manager])->save();
+    $capital = Account::query()->where('store_id', $store->id)->where('code', '3101')->firstOrFail();
+    $cash = TreasuryAccount::query()->where('store_id', $store->id)->where('type', 'cash')->firstOrFail();
+    $product = Product::query()->create([
+        'code' => 'BATCH-PRODUCT',
+        'name' => 'کالای افتتاحیه واحدی',
+        'purchase_price' => 100,
+        'sale_price' => 200,
+        'item_type' => 'stock',
+        'is_active' => true,
+    ]);
+
+    return compact('store', 'branch', 'warehouse', 'fiscalYear', 'manager', 'capital', 'cash', 'product');
+}
+
+it('posts a unified treasury and gl opening batch', function () {
+    $context = openingBatchContext();
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            ['type' => 'treasury', 'treasury_account_id' => $context['cash']->id, 'debit' => '1000', 'credit' => '0'],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '1000'],
+        ],
+        $context['manager'],
+        'batch-treasury-1',
+    );
+
+    expect($batch->status)->toBe('posted')
+        ->and($batch->journalEntry)->not->toBeNull()
+        ->and($batch->journalEntry->totalDebit())->toBe('1000.00')
+        ->and($batch->journalEntry->totalCredit())->toBe('1000.00')
+        ->and($batch->lines()->count())->toBe(2);
+});
+
+it('posts an inventory line and creates its movement', function () {
+    $context = openingBatchContext();
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            [
+                'type' => 'inventory',
+                'warehouse_id' => $context['warehouse']->id,
+                'product_id' => $context['product']->id,
+                'quantity' => '2',
+                'unit_cost' => '100',
+            ],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '200'],
+        ],
+        $context['manager'],
+        'batch-inventory-1',
+    );
+
+    expect(InventoryMovement::query()
+        ->where('source_type', $batch->getMorphClass())
+        ->where('source_id', $batch->id)
+        ->sum('total_cost'))->toBe(200);
+});
+
+it('is idempotent for the same opening request', function () {
+    $context = openingBatchContext();
+    $service = app(OpeningBatchService::class);
+    $payload = [
+        ['type' => 'treasury', 'treasury_account_id' => $context['cash']->id, 'debit' => '500', 'credit' => '0'],
+        ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '500'],
+    ];
+
+    $first = $service->post($context['store'], $context['branch'], $context['fiscalYear'], $context['fiscalYear']->starts_on->toDateString(), $payload, $context['manager'], 'batch-idem');
+    $second = $service->post($context['store'], $context['branch'], $context['fiscalYear'], $context['fiscalYear']->starts_on->toDateString(), $payload, $context['manager'], 'batch-idem');
+
+    expect($second->id)->toBe($first->id)
+        ->and(OpeningBatch::query()->count())->toBe(1);
+});

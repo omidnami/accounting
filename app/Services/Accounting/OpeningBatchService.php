@@ -1,0 +1,360 @@
+<?php
+
+namespace App\Services\Accounting;
+
+use App\Enums\InventoryMovementType;
+use App\Enums\JournalEntryKind;
+use App\Models\Account;
+use App\Models\Branch;
+use App\Models\DimensionType;
+use App\Models\FiscalYear;
+use App\Models\InventoryOpening;
+use App\Models\JournalEntry;
+use App\Models\OpeningBatch;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\TreasuryAccount;
+use App\Models\User;
+use App\Models\Warehouse;
+use App\Services\Inventory\InventoryService;
+use App\Support\Decimal;
+use App\Support\IdempotencyHasher;
+use Carbon\CarbonImmutable;
+use DomainException;
+use Illuminate\Support\Facades\DB;
+
+class OpeningBatchService
+{
+    public function __construct(
+        private readonly PostingService $posting,
+        private readonly InventoryService $inventory,
+        private readonly SettingService $settings,
+        private readonly DimensionService $dimensions,
+    ) {}
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    public function post(
+        Store $store,
+        Branch $branch,
+        FiscalYear $fiscalYear,
+        string $openingDate,
+        array $lines,
+        User $actor,
+        string $idempotencyKey,
+        ?string $notes = null,
+    ): OpeningBatch {
+        $openingDate = CarbonImmutable::parse($openingDate)->toDateString();
+        $payload = [
+            'store_id' => $store->id,
+            'branch_id' => $branch->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'opening_date' => $openingDate,
+            'lines' => $lines,
+        ];
+        $requestHash = IdempotencyHasher::hash('opening.batch', $payload);
+
+        return DB::transaction(function () use (
+            $store,
+            $branch,
+            $fiscalYear,
+            $openingDate,
+            $lines,
+            $actor,
+            $idempotencyKey,
+            $requestHash,
+            $notes,
+        ): OpeningBatch {
+            $existing = OpeningBatch::query()
+                ->where('store_id', $store->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing !== null) {
+                if (! hash_equals($existing->request_hash, $requestHash)) {
+                    throw new DomainException('کلید تکرارپذیری Opening با درخواست متفاوت استفاده شده است.');
+                }
+
+                return $existing;
+            }
+
+            $this->assertCanOpen($store, $branch, $fiscalYear, $openingDate);
+
+            $batch = OpeningBatch::query()->create([
+                'store_id' => $store->id,
+                'branch_id' => $branch->id,
+                'fiscal_year_id' => $fiscalYear->id,
+                'opening_scope' => 'fiscal_year',
+                'opening_date' => $openingDate,
+                'status' => 'draft',
+                'notes' => $notes,
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $requestHash,
+                'created_by' => $actor->id,
+            ]);
+
+            $jeLines = [];
+            $totalDebit = '0.00';
+            $totalCredit = '0.00';
+
+            foreach ($lines as $index => $line) {
+                $normalized = $this->normalizeLine($store, $branch, $batch, $line, $index);
+                $batch->lines()->create($normalized['model']);
+                $jeLines[] = $normalized['je'];
+                $totalDebit = Decimal::add($totalDebit, $normalized['model']['debit'], 2);
+                $totalCredit = Decimal::add($totalCredit, $normalized['model']['credit'], 2);
+            }
+
+            if ($jeLines === [] || Decimal::compare($totalDebit, $totalCredit, 2) !== 0) {
+                throw new DomainException('سند افتتاحیه باید حداقل یک ردیف و جمع بدهکار و بستانکار برابر داشته باشد.');
+            }
+
+            $entry = $this->posting->post([
+                'store_id' => $store->id,
+                'branch_id' => $branch->id,
+                'fiscal_year_id' => $fiscalYear->id,
+                'accounting_period_id' => $this->periodId($store, $fiscalYear, $openingDate),
+                'entry_kind' => JournalEntryKind::Opening,
+                'entry_date' => $openingDate,
+                'description' => 'سند افتتاحیهٔ واحد',
+                'source_type' => $batch->getMorphClass(),
+                'source_id' => $batch->id,
+                'created_by' => $actor->id,
+            ], $jeLines, $actor);
+
+            $batch->forceFill([
+                'journal_entry_id' => $entry->id,
+                'status' => 'posted',
+                'posted_by' => $actor->id,
+                'posted_at' => now(),
+            ])->save();
+
+            return $batch->refresh()->load('lines');
+        }, attempts: 3);
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     * @return array{model: array<string, mixed>, je: array<string, mixed>}
+     */
+    private function normalizeLine(
+        Store $store,
+        Branch $branch,
+        OpeningBatch $batch,
+        array $line,
+        int $index,
+    ): array {
+        $type = (string) ($line['type'] ?? 'gl');
+        $description = isset($line['description']) ? trim((string) $line['description']) : null;
+        $debit = Decimal::normalize($line['debit'] ?? 0, 2);
+        $credit = Decimal::normalize($line['credit'] ?? 0, 2);
+
+        $model = [
+            'opening_batch_id' => $batch->id,
+            'line_type' => $type,
+            'account_id' => null,
+            'party_id' => null,
+            'treasury_account_id' => null,
+            'warehouse_id' => null,
+            'product_id' => null,
+            'quantity' => null,
+            'unit_cost' => null,
+            'debit' => $debit,
+            'credit' => $credit,
+            'description' => $description,
+        ];
+        $dimensions = [];
+
+        if ($type === 'inventory') {
+            $warehouse = Warehouse::query()
+                ->whereKey((int) ($line['warehouse_id'] ?? 0))
+                ->where('store_id', $store->id)
+                ->where('branch_id', $branch->id)
+                ->first();
+
+            $product = Product::query()->whereKey((int) ($line['product_id'] ?? 0))->first();
+            $quantity = Decimal::normalize($line['quantity'] ?? 0, Decimal::QUANTITY_SCALE);
+            $unitCost = Decimal::normalize($line['unit_cost'] ?? 0, Decimal::UNIT_COST_SCALE);
+
+            if (! $warehouse || ! $product || ! Decimal::isPositive($quantity) || ! Decimal::isPositive($unitCost)) {
+                throw new DomainException('ردیف موجودی افتتاحیه معتبر نیست.');
+            }
+
+            if ($product->track_batches || $product->track_serials) {
+                throw new DomainException('برای کالای سریال/لات‌دار از صفحهٔ موجودی افتتاحیه استفاده کنید.');
+            }
+
+            $totalCost = Decimal::multiply($quantity, $unitCost, Decimal::MONEY_SCALE);
+            $accountId = $this->settings->defaultAccountId('inventory', $store->id);
+
+            $this->inventory->receive(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                quantity: $quantity,
+                unitCost: $unitCost,
+                movementDate: $batch->opening_date->toDateString(),
+                idempotencyKey: "opening-batch:{$batch->id}:item:{$index}",
+                movementType: InventoryMovementType::Opening,
+                source: $batch,
+                createdBy: $batch->created_by,
+                description: 'موجودی افتتاحیهٔ واحد',
+            );
+
+            $model['account_id'] = $accountId;
+            $model['warehouse_id'] = $warehouse->id;
+            $model['product_id'] = $product->id;
+            $model['quantity'] = $quantity;
+            $model['unit_cost'] = $unitCost;
+            $model['debit'] = $totalCost;
+            $model['credit'] = '0.00';
+
+            $dimensions[] = [
+                'dimension_type_id' => $this->dimensions->type('warehouse')->id,
+                'dimension_value_id' => $this->dimensions->warehouseValue($store, $warehouse)->id,
+            ];
+        } elseif ($type === 'treasury') {
+            $treasury = TreasuryAccount::query()
+                ->whereKey((int) ($line['treasury_account_id'] ?? 0))
+                ->where('store_id', $store->id)
+                ->where('branch_id', $branch->id)
+                ->first();
+
+            if (! $treasury) {
+                throw new DomainException('حساب خزانهٔ افتتاحیه معتبر نیست.');
+            }
+
+            $model['account_id'] = $treasury->gl_account_id;
+            $model['treasury_account_id'] = $treasury->id;
+
+            $dimensions[] = [
+                'dimension_type_id' => $this->dimensions->type('treasury_account')->id,
+                'dimension_value_id' => $this->dimensions->treasuryValue($store, $treasury)->id,
+            ];
+        } else {
+            $account = Account::query()
+                ->whereKey((int) ($line['account_id'] ?? 0))
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $account || ! $account->isSubsidiary()) {
+                throw new DomainException('حساب ردیف افتتاحیه معتبر نیست.');
+            }
+
+            $model['account_id'] = $account->id;
+
+            if ($type === 'party') {
+                $partyId = (int) ($line['party_id'] ?? 0);
+
+                if ($partyId <= 0) {
+                    throw new DomainException('برای ردیف طرف‌حساب، Party الزامی است.');
+                }
+
+                $model['party_id'] = $partyId;
+            }
+        }
+
+        if (Decimal::isPositive($model['debit']) === Decimal::isPositive($model['credit'])) {
+            throw new DomainException('هر ردیف افتتاحیه باید دقیقاً بدهکار یا بستانکار باشد.');
+        }
+
+        return [
+            'model' => $model,
+            'je' => [
+                'account_id' => $model['account_id'],
+                'party_id' => $model['party_id'],
+                'debit' => $model['debit'],
+                'credit' => $model['credit'],
+                'description' => $description,
+                'dimensions' => $dimensions,
+            ],
+        ];
+    }
+
+    private function assertCanOpen(
+        Store $store,
+        Branch $branch,
+        FiscalYear $fiscalYear,
+        string $openingDate,
+    ): void {
+        if ($openingDate !== $fiscalYear->starts_on->toDateString()) {
+            throw new DomainException('تاریخ افتتاحیه باید اولین روز سال مالی باشد.');
+        }
+
+        $hasPriorYear = FiscalYear::query()
+            ->where('store_id', $store->id)
+            ->where('starts_on', '<', $fiscalYear->starts_on)
+            ->exists();
+
+        if ($hasPriorYear) {
+            throw new DomainException('افتتاحیه فقط برای اولین سال مالی مجاز است.');
+        }
+
+        $hasPostedActivity = JournalEntry::query()
+            ->where('store_id', $store->id)
+            ->where('branch_id', $branch->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->where('status', 'posted')
+            ->exists();
+
+        if ($hasPostedActivity) {
+            throw new DomainException('پس از ثبت گردش، افتتاحیه مجاز نیست.');
+        }
+
+        $hasOpening = JournalEntry::query()
+            ->where('store_id', $store->id)
+            ->where('branch_id', $branch->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->where('entry_kind', JournalEntryKind::Opening)
+            ->exists();
+
+        if ($hasOpening) {
+            throw new DomainException('برای این شعبه و سال مالی قبلاً افتتاحیه ثبت شده است.');
+        }
+
+        if (InventoryOpening::query()
+            ->where('store_id', $store->id)
+            ->where('branch_id', $branch->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->exists()) {
+            throw new DomainException('موجودی افتتاحیهٔ انبار قبلاً ثبت شده است.');
+        }
+    }
+
+    private function periodId(Store $store, FiscalYear $fiscalYear, string $date): int
+    {
+        $period = $fiscalYear->periods()
+            ->where('store_id', $store->id)
+            ->whereDate('starts_on', '<=', $date)
+            ->whereDate('ends_on', '>=', $date)
+            ->first();
+
+        if (! $period) {
+            throw new DomainException('برای تاریخ افتتاحیه دورهٔ مالی پیدا نشد.');
+        }
+
+        return $period->id;
+    }
+
+    /**
+     * @return array{gl: string, subledger: string, difference: string}
+     */
+    public function reconciliation(OpeningBatch $batch): array
+    {
+        $batch->loadMissing('journalEntry', 'lines');
+        $gl = $batch->journalEntry?->totalDebit() ?? '0.00';
+        $inventory = (string) DB::table('inventory_movements')
+            ->where('source_type', $batch->getMorphClass())
+            ->where('source_id', $batch->id)
+            ->sum('total_cost');
+        $lineTotal = (string) $batch->lines()->sum('debit');
+
+        return [
+            'gl' => $gl,
+            'subledger' => Decimal::add($inventory, '0.00', 2),
+            'difference' => Decimal::subtract($gl, Decimal::add($lineTotal, '0.00', 2), 2),
+        ];
+    }
+}

@@ -12,6 +12,7 @@ use App\Models\InventoryMovement;
 use App\Models\InventoryOpening;
 use App\Models\InventoryOpeningItem;
 use App\Models\JournalEntry;
+use App\Models\OpeningBatch;
 use App\Models\JournalEntryLine;
 use App\Models\Product;
 use App\Models\ProductBatch;
@@ -102,7 +103,10 @@ class OpeningInventoryService
                     ->where('branch_id', $branch->id)
                     ->where('fiscal_year_id', $fiscalYear->id)
                     ->where('entry_kind', 'opening')
-                    ->whereNull('source_type')
+                    ->where(function ($query): void {
+                        $query->whereNull('source_type')
+                            ->orWhere('source_type', OpeningBatch::class);
+                    })
                     ->exists();
 
                 if ($manualOpeningExists) {
