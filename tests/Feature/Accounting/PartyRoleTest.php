@@ -191,3 +191,21 @@ it('accepts a custom role through the party form request', function () {
 
     expect($party->hasRole('employee'))->toBeTrue();
 });
+
+
+it('creates a new assignment when a role is reactivated later', function () {
+    ['party' => $party] = partyRoleContext();
+    $first = $party->syncRole('customer', true);
+    $first->forceFill([
+        'is_active' => false,
+        'valid_from' => now()->subDays(10)->toDateString(),
+        'valid_to' => now()->subDays(5)->toDateString(),
+    ])->save();
+
+    $second = $party->syncRole('customer', true);
+
+    expect($second->id)->not->toBe($first->id)
+        ->and($second->is_active)->toBeTrue()
+        ->and($first->fresh()->is_active)->toBeFalse()
+        ->and($first->fresh()->valid_to)->not->toBeNull();
+});

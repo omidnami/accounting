@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
 use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\DocumentPartyRole;
 use App\Models\InventoryBalance;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
@@ -598,7 +599,14 @@ it('posts a foreign currency invoice with currency and original amounts', functi
         ->where('status', 'posted')
         ->firstOrFail();
 
+    $documentRole = DocumentPartyRole::query()
+        ->where('document_type', $invoice->getMorphClass())
+        ->where('document_id', $invoice->id)
+        ->firstOrFail();
+
     expect($entry->currency_id)->toBe($usd->id)
         ->and($entry->exchange_rate_snapshot)->toBe('1000000.00000000')
-        ->and($entry->lines()->where('debit', '440.00')->firstOrFail()->original_debit)->toBe('0.0004');
+        ->and($entry->lines()->where('debit', '440.00')->firstOrFail()->original_debit)->toBe('0.0004')
+        ->and($documentRole->role->code)->toBe('customer')
+        ->and($documentRole->party_snapshot['code'])->toBe($context['customer']->party->code);
 });

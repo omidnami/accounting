@@ -153,35 +153,67 @@ class Party extends Model
             ->orderByDesc('valid_from')
             ->first();
 
-        if ($isActive) {
-            $this->roleAssignments()
-                ->where('party_role_id', $role->id)
-                ->where('is_active', true)
-                ->when($assignment !== null, fn ($query) => $query->whereKeyNot($assignment->id))
-                ->update([
+        if (! $isActive) {
+            if ($assignment === null) {
+                return $this->roleAssignments()->create([
+                    'party_role_id' => $role->id,
+                    'store_id' => $this->store_id,
                     'is_active' => false,
+                    'valid_from' => now()->toDateString(),
                     'valid_to' => now()->toDateString(),
+                    'assigned_by' => $assignedBy,
+                    'version' => 1,
                 ]);
+            }
+
+            $assignment->forceFill([
+                'is_active' => false,
+                'valid_to' => now()->toDateString(),
+                'assigned_by' => $assignedBy ?? $assignment->assigned_by,
+            ])->save();
+
+            return $assignment;
         }
 
-        if ($assignment === null) {
-            return $this->roleAssignments()->create([
-                'party_role_id' => $role->id,
-                'store_id' => $this->store_id,
-                'is_active' => $isActive,
-                'valid_from' => now()->toDateString(),
-                'assigned_by' => $assignedBy,
-                'version' => 1,
+        $this->roleAssignments()
+            ->where('party_role_id', $role->id)
+            ->where('is_active', true)
+            ->when($assignment !== null, fn ($query) => $query->whereKeyNot($assignment->id))
+            ->update([
+                'is_active' => false,
+                'valid_to' => now()->toDateString(),
             ]);
+
+        if ($assignment !== null
+            && $assignment->is_active
+            && $assignment->valid_to === null) {
+            if ($assignedBy !== null) {
+                $assignment->forceFill(['assigned_by' => $assignedBy])->save();
+            }
+
+            return $assignment;
         }
 
-        $assignment->forceFill([
-            'is_active' => $isActive,
-            'valid_to' => $isActive ? null : now()->toDateString(),
-            'assigned_by' => $assignedBy ?? $assignment->assigned_by,
-        ])->save();
+        $today = now()->toDateString();
 
-        return $assignment;
+        if ($assignment !== null && $assignment->valid_from?->toDateString() === $today) {
+            $assignment->forceFill([
+                'is_active' => true,
+                'valid_to' => null,
+                'assigned_by' => $assignedBy ?? $assignment->assigned_by,
+            ])->save();
+
+            return $assignment;
+        }
+
+        return $this->roleAssignments()->create([
+            'party_role_id' => $role->id,
+            'store_id' => $this->store_id,
+            'is_active' => true,
+            'valid_from' => $today,
+            'assigned_by' => $assignedBy,
+            'version' => 1,
+        ]);
     }
 
     /**

@@ -20,6 +20,7 @@ use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
 use App\Services\Inventory\InventoryService;
+use App\Services\Parties\DocumentPartyRoleService;
 use App\Services\Parties\PartySnapshotService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
@@ -38,6 +39,7 @@ class SalesService
         private readonly CustomerReceivableService $receivables,
         private readonly AccountingPeriodLockService $periods,
         private readonly PartySnapshotService $partySnapshots,
+        private readonly DocumentPartyRoleService $documentRoles,
     ) {}
 
     /**
@@ -400,6 +402,14 @@ class SalesService
                 $lines,
                 $approver,
                 $posContext,
+            );
+
+            $this->documentRoles->capture(
+                $locked,
+                $customer->party,
+                'customer',
+                $locked->invoice_date->toDateString(),
+                $approver->id,
             );
 
             $locked->confirmDocument();
