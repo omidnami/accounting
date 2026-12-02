@@ -279,6 +279,12 @@ class PartyController extends Controller
                 ->where('party_id', $party->id)
                 ->update(['is_active' => false]);
         }
+
+        $assignedBy = auth()->id();
+
+        foreach (['customer', 'supplier'] as $role) {
+            $party->syncRole($role, in_array($role, $roles, true), $assignedBy);
+        }
     }
 
     private function mainStore(): Store

@@ -66,6 +66,75 @@ class Party extends Model
     }
 
     /**
+     * @return HasMany<PartyRoleAssignment, $this>
+     */
+    public function roleAssignments(): HasMany
+    {
+        return $this->hasMany(PartyRoleAssignment::class);
+    }
+
+    /**
+     * @return HasMany<DocumentPartyRole, $this>
+     */
+    public function documentRoles(): HasMany
+    {
+        return $this->hasMany(DocumentPartyRole::class);
+    }
+
+    public function hasRole(string $code): bool
+    {
+        return $this->roleAssignments()
+            ->where('is_active', true)
+            ->whereHas('role', fn ($query) => $query->where('code', $code))
+            ->exists();
+    }
+
+    public function syncRole(string $code, bool $isActive, ?int $assignedBy = null): PartyRoleAssignment
+    {
+        $role = PartyRole::query()
+            ->where('code', $code)
+            ->where('is_active', true)
+            ->orderByRaw('store_id IS NULL DESC')
+            ->first();
+
+        if (! $role) {
+            $role = PartyRole::query()->firstOrCreate(
+                ['store_id' => null, 'code' => $code],
+                [
+                    'name' => $code,
+                    'is_system' => false,
+                    'is_active' => true,
+                    'version' => 1,
+                ],
+            );
+        }
+
+        $assignment = $this->roleAssignments()
+            ->where('party_role_id', $role->id)
+            ->orderByDesc('valid_from')
+            ->first();
+
+        if ($assignment === null) {
+            return $this->roleAssignments()->create([
+                'party_role_id' => $role->id,
+                'store_id' => $this->store_id,
+                'is_active' => $isActive,
+                'valid_from' => now()->toDateString(),
+                'assigned_by' => $assignedBy,
+                'version' => 1,
+            ]);
+        }
+
+        $assignment->forceFill([
+            'is_active' => $isActive,
+            'valid_to' => $isActive ? null : now()->toDateString(),
+            'assigned_by' => $assignedBy ?? $assignment->assigned_by,
+        ])->save();
+
+        return $assignment;
+    }
+
+    /**
      * @return HasMany<JournalEntryLine, $this>
      */
     public function journalEntryLines(): HasMany

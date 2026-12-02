@@ -443,6 +443,7 @@ class AccountSeeder extends Seeder
 
         $this->call(AccountPackSeeder::class);
         $this->call(DimensionSeeder::class);
+        $this->call(PartyRoleSeeder::class);
     }
 
     private function ensureThreeLevelStructure(Store $store): void
