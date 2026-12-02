@@ -91,7 +91,11 @@ class AccountPackSettingsController extends Controller
             ->where('version', $overview['pack']['version'])
             ->firstOrFail();
 
-        $result = $upgrade->apply($store, $pack, $request->user());
+        try {
+            $result = $upgrade->apply($store, $pack, $request->user());
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['pack' => $exception->getMessage()]);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',

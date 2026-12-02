@@ -11,6 +11,7 @@ use App\Models\AccountPack;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Audit\AuditLogService;
+use DomainException;
 
 class AccountPackUpgradeService
 {
@@ -120,6 +121,12 @@ class AccountPackUpgradeService
      */
     public function apply(Store $store, AccountPack $pack, User $user): array
     {
+        $parity = $this->parity($store, $pack);
+
+        if (($parity['counts']['blocking_issues'] ?? 0) > 0) {
+            throw new DomainException('پیش از اعمال بسته، اختلاف ساختاری حساب‌ها را برطرف کنید.');
+        }
+
         $items = $pack->items()
             ->orderByRaw("CASE level WHEN 'general' THEN 1 WHEN 'class' THEN 2 ELSE 3 END")
             ->orderBy('sort_order')

@@ -18,7 +18,10 @@ it('applies the base account pack and mappings', function () {
     $store = Store::query()->where('code', 'MAIN')->firstOrFail();
     $pack = AccountPack::query()->where('code', 'BASE_IR')->where('version', '2.0.0')->firstOrFail();
 
+    $legacy = AccountPack::query()->where('code', 'BASE_IR')->where('version', '1.0.0')->firstOrFail();
+
     expect($pack->items()->count())->toBe(51)
+        ->and($legacy->items()->count())->toBe(41)
         ->and($pack->manifest_hash)->not->toBeNull()
         ->and(StoreAccountPack::query()
             ->where('store_id', $store->id)

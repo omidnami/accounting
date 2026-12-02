@@ -6,6 +6,7 @@ use App\Enums\NormalBalance;
 use App\Enums\UserRole;
 use App\Models\Account;
 use App\Models\AccountMapping;
+use App\Models\AccountPackItem;
 use App\Models\Store;
 use App\Models\User;
 use Database\Seeders\AccountSeeder;
@@ -181,4 +182,19 @@ it('rejects a mapping target with the wrong account nature', function () {
         ->where('mapping_key', 'cash')
         ->firstOrFail()
         ->account->code)->toBe('1101');
+});
+
+
+it('blocks apply when the pack has a structural mismatch', function () {
+    ['manager' => $manager] = accountPackSettingsContext();
+    AccountPackItem::query()
+        ->whereHas('pack', fn ($query) => $query->where('code', 'BASE_IR')->where('version', '2.0.0'))
+        ->where('code', '1101')
+        ->update(['type' => 'liability']);
+
+    $this->actingAs($manager)
+        ->from(route('account-pack.edit'))
+        ->post(route('account-pack.apply'))
+        ->assertRedirect(route('account-pack.edit'))
+        ->assertSessionHasErrors('pack');
 });

@@ -31,6 +31,8 @@ class JournalEntryLine extends Model
         'credit',
         'original_debit',
         'original_credit',
+        'mapping_key_snapshot',
+        'account_pack_version_snapshot',
         'description',
         'sort_order',
     ];

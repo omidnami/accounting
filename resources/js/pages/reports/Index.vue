@@ -185,6 +185,9 @@ const tabs = [
     { key: 'cashflow', label: 'جریان نقد و بانک', icon: WalletCards },
 ] as const;
 const activeTab = ref<(typeof tabs)[number]['key']>('trial');
+const supportsDimensionFilter = computed(
+    () => activeTab.value === 'trial' || activeTab.value === 'ledger',
+);
 const from = ref(props.filters.from);
 const to = ref(props.filters.to);
 const accountId = ref<string>(props.filters.account_id?.toString() ?? '');
@@ -462,43 +465,45 @@ defineOptions({
                     </option>
                 </select>
             </label>
-            <label class="space-y-1.5">
-                <span class="text-xs font-semibold text-muted-foreground"
-                    >نوع تفصیلی</span
-                >
-                <select
-                    v-model="dimensionTypeId"
-                    class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                >
-                    <option value="">بدون فیلتر تفصیلی</option>
-                    <option
-                        v-for="type in dimensionTypes"
-                        :key="type.id"
-                        :value="type.id.toString()"
+            <template v-if="supportsDimensionFilter">
+                <label class="space-y-1.5">
+                    <span class="text-xs font-semibold text-muted-foreground"
+                        >نوع تفصیلی</span
                     >
-                        {{ type.name }}
-                    </option>
-                </select>
-            </label>
-            <label class="space-y-1.5">
-                <span class="text-xs font-semibold text-muted-foreground"
-                    >مقدار تفصیلی</span
-                >
-                <select
-                    v-model="dimensionValueId"
-                    :disabled="!dimensionTypeId"
-                    class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm disabled:opacity-45"
-                >
-                    <option value="">همهٔ مقادیر</option>
-                    <option
-                        v-for="value in dimensionValues"
-                        :key="value.id"
-                        :value="value.id.toString()"
+                    <select
+                        v-model="dimensionTypeId"
+                        class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                     >
-                        {{ value.code }} — {{ value.name }}
-                    </option>
-                </select>
-            </label>
+                        <option value="">بدون فیلتر تفصیلی</option>
+                        <option
+                            v-for="type in dimensionTypes"
+                            :key="type.id"
+                            :value="type.id.toString()"
+                        >
+                            {{ type.name }}
+                        </option>
+                    </select>
+                </label>
+                <label class="space-y-1.5">
+                    <span class="text-xs font-semibold text-muted-foreground"
+                        >مقدار تفصیلی</span
+                    >
+                    <select
+                        v-model="dimensionValueId"
+                        :disabled="!dimensionTypeId"
+                        class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm disabled:opacity-45"
+                    >
+                        <option value="">همهٔ مقادیر</option>
+                        <option
+                            v-for="value in dimensionValues"
+                            :key="value.id"
+                            :value="value.id.toString()"
+                        >
+                            {{ value.code }} — {{ value.name }}
+                        </option>
+                    </select>
+                </label>
+            </template>
             <label class="space-y-1.5">
                 <span class="text-xs font-semibold text-muted-foreground"
                     >تا تاریخ</span

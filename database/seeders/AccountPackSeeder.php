@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\AccountLevel;
 use App\Models\Account;
 use App\Models\AccountMapping;
 use App\Models\AccountPack;
@@ -78,6 +79,8 @@ class AccountPackSeeder extends Seeder
                 ],
             );
 
+            $this->seedLegacyPack($accounts);
+
             $accountsByCode = $accounts->keyBy('code');
 
             foreach ((array) config('accounting.default_accounts', []) as $mappingKey => $code) {
@@ -99,4 +102,59 @@ class AccountPackSeeder extends Seeder
             }
         });
     }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Account>  $accounts
+     */
+    private function seedLegacyPack($accounts): void
+    {
+        $pack = AccountPack::query()->firstOrCreate(
+            ['code' => self::PACK_CODE, 'version' => '1.0.0'],
+            [
+                'name' => 'بستهٔ پایهٔ حسابداری ایران — نسخهٔ اول',
+                'is_system' => true,
+                'is_active' => false,
+            ],
+        );
+
+        if (! $pack->wasRecentlyCreated) {
+            return;
+        }
+
+        $items = $accounts
+            ->filter(fn (Account $account): bool => $account->code !== '1109'
+                && $account->level !== AccountLevel::ClassLevel)
+            ->sortBy('code')
+            ->map(function (Account $account): array {
+                return [
+                    'item_key' => $account->code,
+                    'code' => $account->code,
+                    'name' => $account->name,
+                    'type' => $account->type->value,
+                    'level' => $account->level->value,
+                    'parent_code' => $account->level === AccountLevel::Subsidiary
+                        ? substr((string) $account->code, 0, 1).'000'
+                        : null,
+                    'normal_balance' => $account->normal_balance->value,
+                    'requires_party' => $account->requires_party,
+                    'is_contra' => in_array($account->code, (array) config('accounting.contra_account_codes', []), true),
+                    'posting_policy' => $account->code === '3103' ? 'opening_only' : 'postable',
+                    'is_optional' => false,
+                    'sort_order' => (int) $account->code,
+                ];
+            })
+            ->values();
+
+        foreach ($items as $item) {
+            $pack->items()->firstOrCreate(
+                ['item_key' => $item['item_key']],
+                $item,
+            );
+        }
+
+        $pack->forceFill([
+            'manifest_hash' => hash('sha256', json_encode($items->all(), JSON_UNESCAPED_UNICODE) ?: ''),
+        ])->save();
+    }
+
 }

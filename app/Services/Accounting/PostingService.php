@@ -11,7 +11,9 @@ use App\Models\AccountingPeriod;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Models\AccountMapping;
 use App\Models\Party;
+use App\Models\StoreAccountPack;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Models\Warehouse;
@@ -55,6 +57,7 @@ class PostingService
             $baseCurrency = $this->currencies->baseCurrency($store);
 
             $attributes['currency_id'] = $attributes['currency_id'] ?? $baseCurrency->id;
+            $activePackVersion = $this->activePackVersion($store);
             $attributes['exchange_rate_snapshot'] = Decimal::normalize(
                 $attributes['exchange_rate_snapshot'] ?? 1,
                 CurrencyService::RATE_SCALE,
@@ -69,7 +72,11 @@ class PostingService
 
             foreach (array_values($lines) as $index => $line) {
                 $requestedDimensions = $line['dimensions'] ?? [];
-                unset($line['dimensions']);
+                $mappingKey = $line['mapping_key_snapshot']
+                    ?? $line['mapping_key']
+                    ?? $this->mappingKeyForAccount((int) $store->id, (int) ($line['account_id'] ?? 0));
+                $linePackVersion = $line['account_pack_version_snapshot'] ?? $activePackVersion;
+                unset($line['dimensions'], $line['mapping_key']);
 
                 $hasOriginalAmounts = array_key_exists('original_debit', $line)
                     || array_key_exists('original_credit', $line);
@@ -90,6 +97,8 @@ class PostingService
                     ...$line,
                     'original_debit' => $originalDebit,
                     'original_credit' => $originalCredit,
+                    'mapping_key_snapshot' => $mappingKey,
+                    'account_pack_version_snapshot' => $linePackVersion,
                     'sort_order' => $line['sort_order'] ?? $index + 1,
                 ]);
 
@@ -159,6 +168,34 @@ class PostingService
 
             return $entry->finalizePosting($approver, $posContext);
         }, attempts: 3);
+    }
+
+    private function mappingKeyForAccount(int $storeId, int $accountId): ?string
+    {
+        if ($accountId <= 0) {
+            return null;
+        }
+
+        $key = AccountMapping::query()
+            ->where('store_id', $storeId)
+            ->where('account_id', $accountId)
+            ->where('is_active', true)
+            ->orderBy('mapping_key')
+            ->value('mapping_key');
+
+        return is_string($key) ? $key : null;
+    }
+
+    private function activePackVersion(Store $store): ?string
+    {
+        $storePack = StoreAccountPack::query()
+            ->with('pack')
+            ->where('store_id', $store->id)
+            ->where('is_active', true)
+            ->latest('applied_at')
+            ->first();
+
+        return $storePack?->pack?->version;
     }
 
     /**
@@ -278,6 +315,8 @@ class PostingService
                     'credit' => $line->debit,
                     'original_debit' => $line->original_credit ?? $line->credit,
                     'original_credit' => $line->original_debit ?? $line->debit,
+                    'mapping_key_snapshot' => $line->mapping_key_snapshot,
+                    'account_pack_version_snapshot' => $line->account_pack_version_snapshot,
                     'description' => $line->description,
                     'dimensions' => $line->dimensions->map(fn ($dimension): array => [
                         'dimension_type_id' => $dimension->dimension_type_id,

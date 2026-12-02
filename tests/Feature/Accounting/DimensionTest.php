@@ -556,3 +556,34 @@ it('rejects a default dimension value with the wrong type', function () {
         ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
     ]))->toThrow(DomainException::class);
 });
+
+
+it('snapshots the mapping key and account pack version on journal lines', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'SNAPSHOT-PARTY',
+        'name' => 'مشتری snapshot',
+        'is_active' => true,
+    ]);
+    $receivable = Account::query()->where('store_id', $store->id)->where('code', '1103')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-MAPPING-SNAPSHOT',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند snapshot نگاشت',
+    ], [
+        ['account_id' => $receivable->id, 'party_id' => $party->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    $line = $entry->lines()->where('account_id', $receivable->id)->firstOrFail();
+
+    expect($line->mapping_key_snapshot)->toBe('accounts_receivable')
+        ->and($line->account_pack_version_snapshot)->toBe('2.0.0');
+});
