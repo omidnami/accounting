@@ -6,6 +6,7 @@ use App\Models\Party;
 use App\Models\PartyRole;
 use App\Models\PartyRoleAssignment;
 use App\Models\Store;
+use App\Models\User;
 use Database\Seeders\AccountSeeder;
 
 function partyRoleContext(): array
@@ -155,4 +156,38 @@ it('keeps only one active assignment per party and role', function () {
         ->where('party_role_id', $roleId)
         ->where('is_active', true)
         ->count())->toBe(1);
+});
+
+
+it('accepts a custom role through the party form request', function () {
+    ['store' => $store] = partyRoleContext();
+    $role = PartyRole::query()->create([
+        'store_id' => null,
+        'code' => 'employee',
+        'name' => 'کارمند',
+        'is_system' => false,
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    foreach (['individual', 'organization'] as $entityType) {
+        $role->entityTypes()->create(['entity_type' => $entityType]);
+    }
+    $manager = User::factory()->create();
+    $manager->forceFill(['role' => 'manager'])->save();
+
+    $this->actingAs($manager)
+        ->post(route('parties.store'), [
+            'code' => 'CUSTOM-ROLE-PARTY',
+            'entity_type' => 'organization',
+            'name' => 'شرکت کارمند',
+            'is_active' => true,
+            'version' => 0,
+            'roles' => ['employee'],
+        ])
+        ->assertRedirect(route('parties.index'))
+        ->assertSessionHasNoErrors();
+
+    $party = Party::query()->where('code', 'CUSTOM-ROLE-PARTY')->firstOrFail();
+
+    expect($party->hasRole('employee'))->toBeTrue();
 });

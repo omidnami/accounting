@@ -28,6 +28,13 @@ class Supplier extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(function (self $model): void {
+            $model->party?->syncRole('supplier', (bool) $model->is_active);
+        });
+    }
+
     /**
      * @return BelongsTo<Party, $this>
      */

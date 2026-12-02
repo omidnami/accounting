@@ -51,7 +51,19 @@ class PartyRequest extends FormRequest
             'is_active' => ['required', 'boolean'],
             'version' => $party === null ? ['nullable', 'integer', 'min:0'] : ['required', 'integer', 'min:0'],
             'roles' => ['required', 'array', 'min:1'],
-            'roles.*' => ['required', 'string', 'distinct', Rule::in(['customer', 'supplier'])],
+            'roles.*' => [
+                'required',
+                'string',
+                'distinct',
+                'max:50',
+                Rule::exists('party_roles', 'code')->where(function ($query) use ($storeId): void {
+                    $query->where('is_active', true)
+                        ->where(function ($query) use ($storeId): void {
+                            $query->whereNull('store_id')
+                                ->orWhere('store_id', $storeId);
+                        });
+                }),
+            ],
             'customer.credit_limit' => $hasCustomer ? [
                 'nullable',
                 'numeric',
@@ -107,8 +119,8 @@ class PartyRequest extends FormRequest
     {
         return [
             'code.regex' => 'کد طرف‌حساب فقط می‌تواند شامل حروف، اعداد، خط تیره و زیرخط باشد.',
-            'roles.required' => 'حداقل یک نقش مشتری یا تأمین‌کننده را انتخاب کنید.',
-            'roles.min' => 'حداقل یک نقش مشتری یا تأمین‌کننده را انتخاب کنید.',
+            'roles.required' => 'حداقل یک نقش برای طرف‌حساب انتخاب کنید.',
+            'roles.min' => 'حداقل یک نقش برای طرف‌حساب انتخاب کنید.',
             'roles.*.in' => 'نقش انتخاب‌شده معتبر نیست.',
             'customer.credit_limit.decimal' => 'سقف اعتبار حداکثر می‌تواند دو رقم اعشار داشته باشد.',
             'customer.credit_limit.min' => 'سقف اعتبار نمی‌تواند منفی باشد.',

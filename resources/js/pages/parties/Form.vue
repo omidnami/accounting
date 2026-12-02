@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import {
     ArrowRight,
     Building2,
@@ -24,7 +25,8 @@ import {
     update as updateParty,
 } from '@/routes/parties';
 
-type Role = 'customer' | 'supplier';
+type Role = string;
+type RoleOption = { code: string; name: string; entity_types: string[] };
 
 type PartyDetail = {
     id: number;
@@ -50,19 +52,23 @@ type PartyDetail = {
         purchasing_notes: string | null;
         is_active: boolean;
     } | null;
+    role_codes?: string[];
 };
 
 const props = defineProps<{
     party: PartyDetail | null;
+    roleOptions: RoleOption[];
 }>();
 
-const initialRoles: Role[] = [];
+const initialRoles: Role[] = props.party?.role_codes?.length
+    ? [...props.party.role_codes]
+    : [];
 
-if (props.party?.customer?.is_active) {
+if (props.party?.customer?.is_active && !initialRoles.includes('customer')) {
     initialRoles.push('customer');
 }
 
-if (props.party?.supplier?.is_active) {
+if (props.party?.supplier?.is_active && !initialRoles.includes('supplier')) {
     initialRoles.push('supplier');
 }
 
@@ -93,6 +99,15 @@ const form = useForm({
         purchasing_notes: props.party?.supplier?.purchasing_notes ?? '',
     },
 });
+
+const customRoleOptions = computed(() =>
+    props.roleOptions.filter(
+        (role) =>
+            !['customer', 'supplier'].includes(role.code) &&
+            (role.entity_types.length === 0 ||
+                role.entity_types.includes(form.entity_type)),
+    ),
+);
 
 const hasRole = (role: Role) => form.roles.includes(role);
 
@@ -421,6 +436,47 @@ defineOptions({
                             </div>
                         </button>
                     </div>
+
+                    <div
+                        v-if="customRoleOptions.length"
+                        class="mt-5 rounded-2xl border border-border/70 bg-muted/15 p-4"
+                    >
+                        <p class="text-xs font-bold">سایر نقش‌ها</p>
+                        <p class="mt-1 text-[10px] text-muted-foreground">
+                            نقش‌های سفارشی قابل استفاده برای این نوع شخص.
+                        </p>
+                        <div class="mt-3 flex flex-wrap gap-3">
+                            <button
+                                v-for="role in customRoleOptions"
+                                :key="role.code"
+                                type="button"
+                                class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition"
+                                :class="
+                                    hasRole(role.code)
+                                        ? 'border-primary bg-primary/10 text-primary'
+                                        : 'border-border bg-background hover:bg-muted/30'
+                                "
+                                :aria-pressed="hasRole(role.code)"
+                                @click="toggleRole(role.code)"
+                            >
+                                <span
+                                    class="flex size-4 items-center justify-center rounded border"
+                                    :class="
+                                        hasRole(role.code)
+                                            ? 'border-primary bg-primary text-primary-foreground'
+                                            : 'border-muted-foreground/30'
+                                    "
+                                >
+                                    <Check
+                                        v-if="hasRole(role.code)"
+                                        class="size-3"
+                                    />
+                                </span>
+                                {{ role.name }}
+                            </button>
+                        </div>
+                    </div>
+
                     <InputError class="mt-2" :message="form.errors.roles" />
                     <InputError :message="fieldError('roles.0')" />
 

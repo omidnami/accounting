@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\PartyRequest;
 use App\Models\Customer;
 use App\Models\Party;
+use App\Models\PartyRole;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Support\Digits;
@@ -38,6 +39,7 @@ class PartyController extends Controller
             ->with([
                 'customer:id,party_id,is_active',
                 'supplier:id,party_id,is_active',
+                'roleAssignments.role:id,code,name',
             ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
@@ -65,14 +67,20 @@ class PartyController extends Controller
                 'phone' => $party->phone,
                 'email' => $party->email,
                 'is_active' => $party->is_active,
-                'roles' => array_values(array_filter([
-                    $party->customer !== null ? 'customer' : null,
-                    $party->supplier !== null ? 'supplier' : null,
-                ])),
-                'inactive_roles' => array_values(array_filter([
-                    $party->customer !== null && ! $party->customer->is_active ? 'customer' : null,
-                    $party->supplier !== null && ! $party->supplier->is_active ? 'supplier' : null,
-                ])),
+                'roles' => $party->roleAssignments
+                    ->where('is_active', true)
+                    ->pluck('role.code')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all(),
+                'inactive_roles' => $party->roleAssignments
+                    ->where('is_active', false)
+                    ->pluck('role.code')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all(),
             ]);
 
         return Inertia::render('parties/Index', [
@@ -87,11 +95,15 @@ class PartyController extends Controller
                 'active' => (clone $baseQuery)->where('is_active', true)->count(),
                 'customers' => (clone $baseQuery)
                     ->where('is_active', true)
-                    ->whereHas('customer', fn (Builder $query) => $query->where('is_active', true))
+                    ->whereHas('roleAssignments', fn (Builder $query) => $query
+                        ->where('is_active', true)
+                        ->whereHas('role', fn (Builder $query) => $query->where('code', 'customer')))
                     ->count(),
                 'suppliers' => (clone $baseQuery)
                     ->where('is_active', true)
-                    ->whereHas('supplier', fn (Builder $query) => $query->where('is_active', true))
+                    ->whereHas('roleAssignments', fn (Builder $query) => $query
+                        ->where('is_active', true)
+                        ->whereHas('role', fn (Builder $query) => $query->where('code', 'supplier')))
                     ->count(),
             ],
         ]);
@@ -103,6 +115,7 @@ class PartyController extends Controller
 
         return Inertia::render('parties/Form', [
             'party' => null,
+            'roleOptions' => $this->roleOptions(),
         ]);
     }
 
@@ -154,7 +167,7 @@ class PartyController extends Controller
         abort_unless($request->user()?->canManageParties(), 403);
         abort_unless($party->store_id === $this->mainStore()->id, 404);
 
-        $party->load(['customer', 'supplier']);
+        $party->load(['customer', 'supplier', 'roleAssignments.role']);
 
         return Inertia::render('parties/Form', [
             'party' => [
@@ -181,7 +194,15 @@ class PartyController extends Controller
                     'purchasing_notes' => $party->supplier->purchasing_notes,
                     'is_active' => $party->supplier->is_active,
                 ],
+                'role_codes' => $party->roleAssignments
+                    ->where('is_active', true)
+                    ->pluck('role.code')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all(),
             ],
+            'roleOptions' => $this->roleOptions(),
         ]);
     }
 
@@ -282,9 +303,45 @@ class PartyController extends Controller
 
         $assignedBy = auth()->id();
 
-        foreach (['customer', 'supplier'] as $role) {
-            $party->syncRole($role, in_array($role, $roles, true), $assignedBy);
+        foreach ($roles as $roleCode) {
+            $party->syncRole((string) $roleCode, true, $assignedBy);
         }
+
+        $activeRoleCodes = $party->roleAssignments()
+            ->where('is_active', true)
+            ->with('role:id,code')
+            ->get()
+            ->pluck('role.code')
+            ->filter()
+            ->unique();
+
+        foreach ($activeRoleCodes->diff($roles) as $roleCode) {
+            $party->syncRole((string) $roleCode, false, $assignedBy);
+        }
+    }
+
+    /**
+     * @return array<int, array{code: string, name: string, entity_types: array<int, string>}>
+     */
+    private function roleOptions(): array
+    {
+        $storeId = $this->mainStore()->id;
+
+        return PartyRole::query()
+            ->where('is_active', true)
+            ->where(function ($query) use ($storeId): void {
+                $query->whereNull('store_id')
+                    ->orWhere('store_id', $storeId);
+            })
+            ->orderBy('code')
+            ->with('entityTypes')
+            ->get(['id', 'code', 'name'])
+            ->map(fn (PartyRole $role): array => [
+                'code' => $role->code,
+                'name' => $role->name,
+                'entity_types' => $role->entityTypes->pluck('entity_type')->values()->all(),
+            ])
+            ->all();
     }
 
     private function mainStore(): Store

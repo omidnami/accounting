@@ -32,6 +32,13 @@ class Customer extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(function (self $model): void {
+            $model->party?->syncRole('customer', (bool) $model->is_active);
+        });
+    }
+
     /**
      * @return BelongsTo<Party, $this>
      */
