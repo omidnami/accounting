@@ -96,7 +96,7 @@ class ManualJournalService
             ->where('is_current', true)
             ->where('status', FiscalYearStatus::Open)
             ->first();
-        $inventoryCode = $this->settings->defaultAccountCode('inventory');
+        $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
         $accounts = Account::query()
             ->where('store_id', $store->id)
             ->where('level', AccountLevel::Subsidiary)
@@ -525,7 +525,7 @@ class ManualJournalService
             throw new DomainException('همه حساب‌های سند باید معین، فعال و متعلق به فروشگاه باشند.');
         }
 
-        $inventoryCode = $this->settings->defaultAccountCode('inventory');
+        $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
         $debitTotal = '0.00';
         $creditTotal = '0.00';
 

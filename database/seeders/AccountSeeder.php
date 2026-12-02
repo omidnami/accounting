@@ -440,6 +440,8 @@ class AccountSeeder extends Seeder
                 'is_active' => true,
             ],
         );
+
+        $this->call(AccountPackSeeder::class);
     }
 
     private function ensureThreeLevelStructure(Store $store): void
@@ -526,6 +528,7 @@ class AccountSeeder extends Seeder
                     ->update(['parent_id' => $classIds[$classCode]]);
             }
         });
+
     }
 
 }
