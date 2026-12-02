@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Services\Accounting;
+
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
+use App\Models\JournalEntryLine;
+use App\Models\JournalEntryLineDimension;
+use App\Models\Party;
+use App\Models\Store;
+use App\Models\TreasuryAccount;
+use App\Models\Warehouse;
+use DomainException;
+
+class DimensionService
+{
+    public function type(string $code): DimensionType
+    {
+        $type = DimensionType::query()
+            ->where('code', $code)
+            ->where('is_active', true)
+            ->orderByRaw('store_id IS NULL DESC')
+            ->first();
+
+        if (! $type) {
+            throw new DomainException("نوع تفصیلی «{$code}» تعریف نشده است.");
+        }
+
+        return $type;
+    }
+
+    public function partyValue(Store $store, Party $party): DimensionValue
+    {
+        $type = $this->type('party');
+
+        return DimensionValue::query()->firstOrCreate(
+            [
+                'dimension_type_id' => $type->id,
+                'party_id' => $party->id,
+            ],
+            [
+                'store_id' => $store->id,
+                'branch_id' => null,
+                'branch_scope_id' => 0,
+                'source_kind' => 'party',
+                'code' => $party->code,
+                'name' => $party->name,
+                'is_active' => $party->is_active,
+                'version' => 1,
+            ],
+        );
+    }
+
+    public function warehouseValue(Store $store, Warehouse $warehouse): DimensionValue
+    {
+        $type = $this->type('warehouse');
+
+        return DimensionValue::query()->firstOrCreate(
+            [
+                'dimension_type_id' => $type->id,
+                'warehouse_id' => $warehouse->id,
+            ],
+            [
+                'store_id' => $store->id,
+                'branch_id' => $warehouse->branch_id,
+                'branch_scope_id' => $warehouse->branch_id ?? 0,
+                'source_kind' => 'warehouse',
+                'code' => $warehouse->code,
+                'name' => $warehouse->name,
+                'is_active' => $warehouse->is_active,
+                'version' => 1,
+            ],
+        );
+    }
+
+    public function treasuryValue(Store $store, TreasuryAccount $account): DimensionValue
+    {
+        $type = $this->type('treasury_account');
+
+        return DimensionValue::query()->firstOrCreate(
+            [
+                'dimension_type_id' => $type->id,
+                'treasury_account_id' => $account->id,
+            ],
+            [
+                'store_id' => $store->id,
+                'branch_id' => $account->branch_id,
+                'branch_scope_id' => $account->branch_id ?? 0,
+                'source_kind' => 'treasury_account',
+                'code' => $account->code,
+                'name' => $account->name,
+                'is_active' => $account->is_active,
+                'version' => 1,
+            ],
+        );
+    }
+
+    public function syncLine(JournalEntryLine $line): void
+    {
+        if ($line->party_id === null) {
+            return;
+        }
+
+        $party = Party::query()->find($line->party_id);
+
+        if (! $party) {
+            return;
+        }
+
+        $store = Store::query()->find($line->journalEntry?->store_id);
+
+        if (! $store) {
+            return;
+        }
+
+        $type = DimensionType::query()
+            ->where('code', 'party')
+            ->where('is_active', true)
+            ->first();
+
+        if (! $type) {
+            return;
+        }
+
+        $this->attach($line, $type, $this->partyValue($store, $party));
+    }
+
+    public function attach(JournalEntryLine $line, DimensionType $type, DimensionValue $value): JournalEntryLineDimension
+    {
+        return JournalEntryLineDimension::query()->updateOrCreate(
+            [
+                'journal_entry_line_id' => $line->id,
+                'dimension_type_id' => $type->id,
+            ],
+            [
+                'dimension_value_id' => $value->id,
+                'dimension_type_code_snapshot' => $type->code,
+                'value_code_snapshot' => $value->code,
+                'value_name_snapshot' => $value->name,
+                'value_version_snapshot' => $value->version,
+                'snapshot_source' => 'live',
+            ],
+        );
+    }
+}

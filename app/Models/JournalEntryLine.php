@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property numeric-string $debit
@@ -43,6 +44,14 @@ class JournalEntryLine extends Model
             'original_debit' => 'decimal:4',
             'original_credit' => 'decimal:4',
         ];
+    }
+
+    /**
+     * @return HasMany<JournalEntryLineDimension, $this>
+     */
+    public function dimensions(): HasMany
+    {
+        return $this->hasMany(JournalEntryLineDimension::class);
     }
 
     /**

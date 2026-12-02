@@ -442,6 +442,7 @@ class AccountSeeder extends Seeder
         );
 
         $this->call(AccountPackSeeder::class);
+        $this->call(DimensionSeeder::class);
     }
 
     private function ensureThreeLevelStructure(Store $store): void

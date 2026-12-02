@@ -27,6 +27,7 @@ class PostingService
         private readonly DocumentNumberService $documentNumbers,
         private readonly PartySnapshotService $partySnapshots,
         private readonly CurrencyService $currencies,
+        private readonly DimensionService $dimensions,
     ) {}
 
     /**
@@ -67,12 +68,14 @@ class PostingService
                     $line['credit'] = Decimal::multiply($originalCredit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
                 }
 
-                $entry->lines()->create([
+                $createdLine = $entry->lines()->create([
                     ...$line,
                     'original_debit' => $originalDebit,
                     'original_credit' => $originalCredit,
                     'sort_order' => $line['sort_order'] ?? $index + 1,
                 ]);
+
+                $this->dimensions->syncLine($createdLine);
             }
 
             $entry->assertBalanced();
@@ -122,6 +125,10 @@ class PostingService
 
             if (! $fiscalYear || $fiscalYear->status !== FiscalYearStatus::Open) {
                 throw new DomainException('ثبت سند در سال مالی غیرفعال مجاز نیست.');
+            }
+
+            foreach ($entry->lines()->get() as $line) {
+                $this->dimensions->syncLine($line);
             }
 
             $this->capturePartySnapshots($entry);
