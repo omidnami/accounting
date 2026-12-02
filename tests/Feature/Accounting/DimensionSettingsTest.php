@@ -124,3 +124,42 @@ it('stores cost and profit center requirements for an account', function () {
         ->where('required', true)
         ->exists())->toBeTrue();
 });
+
+
+it('creates a new requirement version and does not duplicate unchanged values', function () {
+    ['store' => $store, 'manager' => $manager] = dimensionSettingsContext();
+    $account = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    AccountDimensionRequirement::query()->create([
+        'account_id' => $account->id,
+        'store_id' => $store->id,
+        'dimension_type_id' => $costType->id,
+        'required' => false,
+        'version' => 2,
+        'effective_from' => '2026-01-01',
+    ]);
+
+    $payload = ['requirements' => [$account->id => ['cost_center' => true, 'profit_center' => false]]];
+
+    $this->actingAs($manager)
+        ->patch(route('dimension-settings.requirements'), $payload)
+        ->assertRedirect(route('dimension-settings.edit'));
+
+    $latest = AccountDimensionRequirement::query()
+        ->where('account_id', $account->id)
+        ->where('dimension_type_id', $costType->id)
+        ->orderByDesc('version')
+        ->firstOrFail();
+
+    expect($latest->version)->toBe(3)
+        ->and($latest->required)->toBeTrue();
+
+    $this->actingAs($manager)
+        ->patch(route('dimension-settings.requirements'), $payload)
+        ->assertRedirect(route('dimension-settings.edit'));
+
+    expect(AccountDimensionRequirement::query()
+        ->where('account_id', $account->id)
+        ->where('dimension_type_id', $costType->id)
+        ->count())->toBe(2);
+});

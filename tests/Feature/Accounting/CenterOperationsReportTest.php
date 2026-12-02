@@ -42,6 +42,7 @@ it('summarizes sales and purchases by their center', function () {
         ['OPS-S-1', 'sales', '2026-04-01', '100.00', $profit->id, null],
         ['OPS-S-2', 'sales', '2026-04-02', '200.00', $profit->id, null],
         ['OPS-S-3', 'sales', '2026-04-03', '50.00', null, null],
+        ['OPS-SR-1', 'sales_return', '2026-04-05', '50.00', $profit->id, null],
         ['OPS-P-1', 'purchase', '2026-04-04', '300.00', null, $cost->id],
     ] as [$number, $type, $date, $total, $profitId, $costId]) {
         DB::table('invoices')->insert([
@@ -73,9 +74,9 @@ it('summarizes sales and purchases by their center', function () {
     expect($report['sales']['rows'])->toHaveCount(1)
         ->and($report['sales']['rows'][0]['code'])->toBe('OPS-PROFIT')
         ->and($report['sales']['rows'][0]['invoice_count'])->toBe(2)
-        ->and($report['sales']['rows'][0]['total'])->toBe('300.00')
+        ->and($report['sales']['rows'][0]['total'])->toBe('250.00')
         ->and($report['sales']['unassigned']['invoice_count'])->toBe(1)
-        ->and($report['sales']['totals']['total'])->toBe('350.00')
+        ->and($report['sales']['totals']['total'])->toBe('300.00')
         ->and($report['purchases']['rows'][0]['code'])->toBe('OPS-COST')
         ->and($report['purchases']['totals']['total'])->toBe('300.00');
 });

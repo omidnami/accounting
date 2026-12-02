@@ -673,6 +673,7 @@ class SalesReturnService
             }
 
             $return->captureCurrencySnapshot();
+            $return->captureCenterSnapshots();
 
             $this->posting->post(
                 [

@@ -388,6 +388,7 @@ class SalesService
             }
 
             $locked->captureCurrencySnapshot();
+            $locked->captureCenterSnapshots();
 
             $this->posting->post(
                 [

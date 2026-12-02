@@ -51,6 +51,10 @@ class Invoice extends Model
         'currency_id',
         'cost_center_dimension_value_id',
         'profit_center_dimension_value_id',
+        'cost_center_code_snapshot',
+        'cost_center_name_snapshot',
+        'profit_center_code_snapshot',
+        'profit_center_name_snapshot',
         'exchange_rate_snapshot',
         'original_total',
         'base_total',
@@ -80,6 +84,19 @@ class Invoice extends Model
             'additional_cost_total' => 'decimal:2',
             'total' => 'decimal:2',
         ];
+    }
+
+    public function captureCenterSnapshots(): void
+    {
+        $costCenter = $this->costCenter()->first();
+        $profitCenter = $this->profitCenter()->first();
+
+        $this->forceFill([
+            'cost_center_code_snapshot' => $costCenter?->code,
+            'cost_center_name_snapshot' => $costCenter?->name,
+            'profit_center_code_snapshot' => $profitCenter?->code,
+            'profit_center_name_snapshot' => $profitCenter?->name,
+        ])->save();
     }
 
     public function captureCurrencySnapshot(): void

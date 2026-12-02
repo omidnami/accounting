@@ -31,6 +31,14 @@ class DimensionSettingsService
             ->get()
             ->keyBy('code');
 
+        $requirementMap = AccountDimensionRequirement::query()
+            ->where('store_id', $store->id)
+            ->whereIn('dimension_type_id', $requirementTypes->pluck('id'))
+            ->orderByDesc('version')
+            ->get()
+            ->groupBy(fn (AccountDimensionRequirement $requirement): string => $requirement->account_id.'-'.$requirement->dimension_type_id)
+            ->map(fn ($group) => $group->first());
+
         $requirementAccounts = Account::query()
             ->where('store_id', $store->id)
             ->whereIn('type', [AccountType::Revenue, AccountType::Expense])
@@ -38,17 +46,13 @@ class DimensionSettingsService
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name', 'type'])
-            ->map(function (Account $account) use ($store, $requirementTypes): array {
-                $requirements = [];
+            ->map(function (Account $account) use ($store, $requirementTypes, $requirementMap): array {
+                $accountRequirements = [];
 
                 foreach (['cost_center', 'profit_center'] as $code) {
                     $type = $requirementTypes->get($code);
-                    $requirements[$code] = $type !== null
-                        && AccountDimensionRequirement::query()
-                            ->where('account_id', $account->id)
-                            ->where('dimension_type_id', $type->id)
-                            ->where('required', true)
-                            ->exists();
+                    $accountRequirements[$code] = $type !== null
+                        && (bool) ($requirementMap->get($account->id.'-'.$type->id)?->required ?? false);
                 }
 
                 return [
@@ -56,7 +60,7 @@ class DimensionSettingsService
                     'code' => $account->code,
                     'name' => $account->name,
                     'type' => $account->type->value,
-                    'requirements' => $requirements,
+                    'requirements' => $accountRequirements,
                 ];
             })
             ->values()
@@ -244,18 +248,25 @@ class DimensionSettingsService
 
                 $required = (bool) ($values[$code] ?? false);
 
-                AccountDimensionRequirement::query()->updateOrCreate(
-                    [
-                        'account_id' => $account->id,
-                        'dimension_type_id' => $type->id,
-                        'version' => 1,
-                    ],
-                    [
-                        'store_id' => $store->id,
-                        'required' => $required,
-                        'created_by' => $user->id,
-                    ],
-                );
+                $latest = AccountDimensionRequirement::query()
+                    ->where('account_id', $account->id)
+                    ->where('dimension_type_id', $type->id)
+                    ->orderByDesc('version')
+                    ->first();
+
+                if ($latest !== null && (bool) $latest->required === $required) {
+                    continue;
+                }
+
+                AccountDimensionRequirement::query()->create([
+                    'account_id' => $account->id,
+                    'store_id' => $store->id,
+                    'dimension_type_id' => $type->id,
+                    'required' => $required,
+                    'version' => ($latest?->version ?? 0) + 1,
+                    'effective_from' => now()->toDateString(),
+                    'created_by' => $user->id,
+                ]);
             }
         }
     }

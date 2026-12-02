@@ -704,6 +704,7 @@ class PurchaseReturnService
             }
 
             $return->captureCurrencySnapshot();
+            $return->captureCenterSnapshots();
 
             $this->posting->post(
                 [

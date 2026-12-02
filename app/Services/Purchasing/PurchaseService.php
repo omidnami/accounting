@@ -454,6 +454,7 @@ class PurchaseService
             ];
 
             $lockedInvoice->captureCurrencySnapshot();
+            $lockedInvoice->captureCenterSnapshots();
 
             $this->posting->post(
                 [

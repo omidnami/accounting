@@ -48,10 +48,23 @@ class CenterOperationsReportService
         string $type,
         string $centerColumn,
     ): array {
+        $returnType = $type === 'sales' ? 'sales_return' : 'purchase_return';
+        $prefix = $type === 'sales' ? 'profit_center' : 'cost_center';
+        $codeSnapshot = "invoices.{$prefix}_code_snapshot";
+        $nameSnapshot = "invoices.{$prefix}_name_snapshot";
+
         $base = DB::table('invoices')
             ->where('invoices.store_id', $store->id)
-            ->where('invoices.type', $type)
-            ->whereIn('invoices.status', ['confirmed', 'partially_paid', 'paid'])
+            ->whereIn('invoices.type', [$type, $returnType])
+            ->where(function ($query) use ($type, $returnType): void {
+                $query->where(function ($query) use ($type): void {
+                    $query->where('invoices.type', $type)
+                        ->whereIn('invoices.status', ['confirmed', 'partially_paid', 'paid']);
+                })->orWhere(function ($query) use ($returnType): void {
+                    $query->where('invoices.type', $returnType)
+                        ->where('invoices.status', 'confirmed');
+                });
+            })
             ->whereDate('invoices.invoice_date', '>=', $from)
             ->whereDate('invoices.invoice_date', '<=', $to)
             ->when($branchId !== null, fn ($query) => $query->where('invoices.branch_id', $branchId));
@@ -61,12 +74,19 @@ class CenterOperationsReportService
             ->whereNotNull('invoices.'.$centerColumn)
             ->select([
                 'centers.id as dimension_value_id',
-                'centers.code',
-                'centers.name',
+                DB::raw("COALESCE({$codeSnapshot}, centers.code) as code"),
+                DB::raw("COALESCE({$nameSnapshot}, centers.name) as name"),
             ])
-            ->selectRaw('COUNT(invoices.id) as invoice_count, COALESCE(SUM(invoices.total), 0) as total')
-            ->groupBy('centers.id', 'centers.code', 'centers.name')
-            ->orderBy('centers.code')
+            ->selectRaw(
+                'SUM(CASE WHEN invoices.type = ? THEN 1 ELSE 0 END) as invoice_count',
+                [$type],
+            )
+            ->selectRaw(
+                'SUM(CASE WHEN invoices.type = ? THEN (invoices.total - invoices.tax_total) ELSE -(invoices.total - invoices.tax_total) END) as total',
+                [$type],
+            )
+            ->groupByRaw("centers.id, COALESCE({$codeSnapshot}, centers.code), COALESCE({$nameSnapshot}, centers.name)")
+            ->orderByRaw("COALESCE({$codeSnapshot}, centers.code)")
             ->get()
             ->map(fn ($row): array => [
                 'dimension_value_id' => (int) $row->dimension_value_id,
@@ -84,7 +104,14 @@ class CenterOperationsReportService
 
         $unassigned = (clone $base)
             ->whereNull('invoices.'.$centerColumn)
-            ->selectRaw('COUNT(invoices.id) as invoice_count, COALESCE(SUM(invoices.total), 0) as total')
+            ->selectRaw(
+                'SUM(CASE WHEN invoices.type = ? THEN 1 ELSE 0 END) as invoice_count',
+                [$type],
+            )
+            ->selectRaw(
+                'SUM(CASE WHEN invoices.type = ? THEN (invoices.total - invoices.tax_total) ELSE -(invoices.total - invoices.tax_total) END) as total',
+                [$type],
+            )
             ->first();
 
         $unassignedRow = null;
