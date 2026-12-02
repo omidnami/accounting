@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/vue3';
 import {
     BarChart3,
     BookOpen,
+    Boxes,
     BriefcaseBusiness,
     Coins,
     LayoutGrid,
@@ -26,6 +27,7 @@ import { index as parties } from '@/routes/parties';
 import { index as payments } from '@/routes/payments';
 import { index as productCategories } from '@/routes/product-categories';
 import { index as products } from '@/routes/products';
+import { edit as accountPack } from '@/routes/account-pack';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 import { index as purchases } from '@/routes/purchases';
@@ -203,6 +205,11 @@ export function useMainNavigation(
                 title: 'مدیریت سیستم',
                 icon: UserCog,
                 children: [
+                    {
+                        title: 'بستهٔ حساب‌ها',
+                        href: accountPack(),
+                        icon: Boxes,
+                    },
                     {
                         title: 'تنظیمات ارز',
                         href: currencySettings(),

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\AccountPackSettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
@@ -25,6 +26,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('user-password.update');
+
+    Route::get('settings/account-pack', [AccountPackSettingsController::class, 'edit'])
+        ->name('account-pack.edit');
+    Route::patch('settings/account-pack', [AccountPackSettingsController::class, 'update'])
+        ->name('account-pack.update');
 
     Route::get('settings/currency', [CurrencySettingsController::class, 'edit'])
         ->name('currency-settings.edit');
