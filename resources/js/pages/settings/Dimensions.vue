@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3';
-import { FolderKanban, Plus } from '@lucide/vue';
+import { FolderKanban, Plus, Save } from '@lucide/vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import DimensionValueRow from '@/components/settings/DimensionValueRow.vue';
 import { Button } from '@/components/ui/button';
 import {
     edit as dimensionSettings,
+    requirements as updateDimensionRequirements,
     store as storeDimension,
 } from '@/routes/dimension-settings';
 
@@ -23,6 +24,13 @@ const props = defineProps<{
             usage_count: number;
         }>;
     }>;
+    requirementAccounts: Array<{
+        id: number;
+        code: string;
+        name: string;
+        type: string;
+        requirements: { cost_center: boolean; profit_center: boolean };
+    }>;
 }>();
 
 const form = useForm({
@@ -35,6 +43,21 @@ const submit = () => {
     form.post(storeDimension().url, {
         preserveScroll: true,
         onSuccess: () => form.reset('code', 'name'),
+    });
+};
+
+const requirementForm = useForm({
+    requirements: Object.fromEntries(
+        props.requirementAccounts.map((account) => [
+            account.id,
+            { ...account.requirements },
+        ]),
+    ) as Record<string, { cost_center: boolean; profit_center: boolean }>,
+});
+
+const submitRequirements = () => {
+    requirementForm.patch(updateDimensionRequirements().url, {
+        preserveScroll: true,
     });
 };
 
@@ -162,6 +185,81 @@ defineOptions({
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 هنوز مقداری برای این نوع ثبت نشده است.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section
+            v-if="requirementAccounts.length"
+            class="overflow-hidden rounded-2xl border bg-card shadow-sm"
+        >
+            <div
+                class="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4"
+            >
+                <div>
+                    <h2 class="text-sm font-bold">الزام تفصیلی حساب‌ها</h2>
+                    <p class="mt-1 text-[10px] text-muted-foreground">
+                        برای حساب‌های درآمد و هزینه، مرکز هزینه یا مرکز سود را
+                        اجباری کنید.
+                    </p>
+                </div>
+                <Button
+                    type="button"
+                    :disabled="requirementForm.processing"
+                    @click="submitRequirements"
+                >
+                    <Save class="size-4" />
+                    ذخیره الزامات
+                </Button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead class="bg-muted/40 text-muted-foreground">
+                        <tr>
+                            <th class="px-4 py-3 text-right font-semibold">
+                                حساب
+                            </th>
+                            <th class="px-4 py-3 text-center font-semibold">
+                                مرکز هزینه
+                            </th>
+                            <th class="px-4 py-3 text-center font-semibold">
+                                مرکز سود
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr
+                            v-for="account in requirementAccounts"
+                            :key="account.id"
+                        >
+                            <td class="px-4 py-3">
+                                <span class="font-mono text-[10px]">{{
+                                    account.code
+                                }}</span>
+                                — {{ account.name }}
+                            </td>
+                            <td class="px-4 py-3 text-center">
+                                <input
+                                    v-model="
+                                        requirementForm.requirements[account.id]
+                                            .cost_center
+                                    "
+                                    type="checkbox"
+                                    class="size-4 rounded border"
+                                />
+                            </td>
+                            <td class="px-4 py-3 text-center">
+                                <input
+                                    v-model="
+                                        requirementForm.requirements[account.id]
+                                            .profit_center
+                                    "
+                                    type="checkbox"
+                                    class="size-4 rounded border"
+                                />
                             </td>
                         </tr>
                     </tbody>

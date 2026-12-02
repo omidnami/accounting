@@ -87,6 +87,8 @@ type SaleInvoice = {
     notes: string | null;
     currency_id: number | null;
     exchange_rate: string;
+    cost_center_id: number | null;
+    profit_center_id: number | null;
     customer: CustomerOption;
     items: SaleInvoiceItem[];
 };
@@ -111,6 +113,8 @@ const props = defineProps<{
     }>;
     currencies: Array<{ id: number; code: string; name: string }>;
     base_currency_id: number;
+    costCenters: Array<{ id: number; code: string; name: string }>;
+    profitCenters: Array<{ id: number; code: string; name: string }>;
 }>();
 
 const isEditing = computed(() => props.invoice !== null);
@@ -138,6 +142,8 @@ const form = useForm({
         props.invoice?.currency_id?.toString() ??
         props.base_currency_id.toString(),
     exchange_rate: props.invoice?.exchange_rate ?? '1',
+    cost_center_id: props.invoice?.cost_center_id?.toString() ?? '',
+    profit_center_id: props.invoice?.profit_center_id?.toString() ?? '',
     items: props.invoice?.items.map(lineFromInvoice) ?? [],
 });
 watch(
@@ -708,6 +714,46 @@ defineOptions({
                                 placeholder="1000000"
                             />
                             <InputError :message="form.errors.exchange_rate" />
+                        </div>
+
+                        <div class="grid gap-2">
+                            <Label for="cost_center_id">مرکز هزینه</Label>
+                            <select
+                                id="cost_center_id"
+                                v-model="form.cost_center_id"
+                                class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                            >
+                                <option value="">بدون مرکز هزینه</option>
+                                <option
+                                    v-for="center in costCenters"
+                                    :key="center.id"
+                                    :value="center.id.toString()"
+                                >
+                                    {{ center.code }} — {{ center.name }}
+                                </option>
+                            </select>
+                            <InputError :message="form.errors.cost_center_id" />
+                        </div>
+
+                        <div class="grid gap-2">
+                            <Label for="profit_center_id">مرکز سود</Label>
+                            <select
+                                id="profit_center_id"
+                                v-model="form.profit_center_id"
+                                class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                            >
+                                <option value="">بدون مرکز سود</option>
+                                <option
+                                    v-for="center in profitCenters"
+                                    :key="center.id"
+                                    :value="center.id.toString()"
+                                >
+                                    {{ center.code }} — {{ center.name }}
+                                </option>
+                            </select>
+                            <InputError
+                                :message="form.errors.profit_center_id"
+                            />
                         </div>
                     </div>
                 </section>

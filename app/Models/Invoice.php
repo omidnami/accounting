@@ -49,6 +49,8 @@ class Invoice extends Model
         'supplier_id',
         'parent_invoice_id',
         'currency_id',
+        'cost_center_dimension_value_id',
+        'profit_center_dimension_value_id',
         'exchange_rate_snapshot',
         'original_total',
         'base_total',
@@ -142,6 +144,22 @@ class Invoice extends Model
     public function currency(): BelongsTo
     {
         return $this->belongsTo(Currency::class);
+    }
+
+    /**
+     * @return BelongsTo<DimensionValue, $this>
+     */
+    public function costCenter(): BelongsTo
+    {
+        return $this->belongsTo(DimensionValue::class, 'cost_center_dimension_value_id');
+    }
+
+    /**
+     * @return BelongsTo<DimensionValue, $this>
+     */
+    public function profitCenter(): BelongsTo
+    {
+        return $this->belongsTo(DimensionValue::class, 'profit_center_dimension_value_id');
     }
 
     /**

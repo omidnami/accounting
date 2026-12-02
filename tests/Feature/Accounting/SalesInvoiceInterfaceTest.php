@@ -7,6 +7,8 @@ use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
 use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\DocumentPartyRole;
 use App\Models\InventoryBalance;
 use App\Models\Invoice;
@@ -609,4 +611,62 @@ it('posts a foreign currency invoice with currency and original amounts', functi
         ->and($entry->lines()->where('debit', '440.00')->firstOrFail()->original_debit)->toBe('0.0004')
         ->and($documentRole->role->code)->toBe('customer')
         ->and($documentRole->party_snapshot['code'])->toBe($context['customer']->party->code);
+});
+
+
+it('applies invoice cost and profit centers to journal lines', function () {
+    $context = salesUiContext(UserRole::Manager);
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $profitType = DimensionType::query()->where('code', 'profit_center')->firstOrFail();
+    $costCenter = DimensionValue::query()->create([
+        'dimension_type_id' => $costType->id,
+        'store_id' => $context['store']->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'INV-CC',
+        'name' => 'مرکز هزینه فاکتور',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $profitCenter = DimensionValue::query()->create([
+        'dimension_type_id' => $profitType->id,
+        'store_id' => $context['store']->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'INV-PC',
+        'name' => 'مرکز سود فاکتور',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.store'), salesInvoicePayload($context, [
+            'cost_center_id' => $costCenter->id,
+            'profit_center_id' => $profitCenter->id,
+        ]))
+        ->assertRedirect();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.confirm', $invoice), [
+            'warehouse_id' => $context['warehouse']->id,
+        ])
+        ->assertRedirect();
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('status', 'posted')
+        ->firstOrFail();
+    $salesLine = $entry->lines()
+        ->where('account_id', $context['store']->id === null ? 0 : $invoice->items()->first()->product_id)
+        ->first();
+
+    $salesAccountId = app(\App\Services\Accounting\SettingService::class)
+        ->defaultAccountId('sales', $context['store']->id);
+    $salesLine = $entry->lines()->where('account_id', $salesAccountId)->firstOrFail();
+
+    expect($salesLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue()
+        ->and($salesLine->dimensions()->where('dimension_type_id', $profitType->id)->exists())->toBeTrue();
 });

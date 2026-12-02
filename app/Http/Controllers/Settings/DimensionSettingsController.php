@@ -92,6 +92,32 @@ class DimensionSettingsController extends Controller
         return to_route('dimension-settings.edit');
     }
 
+    public function updateRequirements(
+        Request $request,
+        DimensionSettingsService $settings,
+    ): RedirectResponse {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+
+        $validated = $request->validate([
+            'requirements' => ['required', 'array'],
+            'requirements.*.cost_center' => ['boolean'],
+            'requirements.*.profit_center' => ['boolean'],
+        ]);
+
+        $settings->updateRequirements(
+            $this->mainStore(),
+            $validated['requirements'],
+            $request->user(),
+        );
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'الزامات تفصیلی ذخیره شد.',
+        ]);
+
+        return to_route('dimension-settings.edit');
+    }
+
     public function destroy(
         Request $request,
         DimensionValue $dimensionValue,

@@ -9,6 +9,8 @@ use App\Http\Requests\SalesInvoiceRequest;
 use App\Http\Requests\UpdateSalesInvoiceRequest;
 use App\Models\Branch;
 use App\Models\Currency;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
 use App\Models\Invoice;
@@ -151,6 +153,8 @@ class SalesInvoiceController extends Controller
                     'notes' => $data['notes'] ?? null,
                     'currency_id' => $data['currency_id'] ?? null,
                     'exchange_rate_snapshot' => $data['exchange_rate'] ?? 1,
+                    'cost_center_dimension_value_id' => $data['cost_center_id'] ?? null,
+                    'profit_center_dimension_value_id' => $data['profit_center_id'] ?? null,
                     'created_by' => $request->user()->id,
                 ],
                 $data['items'],
@@ -191,6 +195,8 @@ class SalesInvoiceController extends Controller
                     'notes' => $data['notes'] ?? null,
                     'currency_id' => $data['currency_id'] ?? null,
                     'exchange_rate_snapshot' => $data['exchange_rate'] ?? 1,
+                    'cost_center_dimension_value_id' => $data['cost_center_id'] ?? null,
+                    'profit_center_dimension_value_id' => $data['profit_center_id'] ?? null,
                     'created_by' => $invoice->created_by,
                 ],
                 $data['items'],
@@ -274,6 +280,8 @@ class SalesInvoiceController extends Controller
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
                 'currency_code' => $invoice->currency?->code,
+                'cost_center_id' => $invoice->cost_center_dimension_value_id,
+                'profit_center_id' => $invoice->profit_center_dimension_value_id,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
                 'original_total' => $invoice->original_total,
                 'base_total' => $invoice->base_total ?? $invoice->total,
@@ -395,6 +403,8 @@ class SalesInvoiceController extends Controller
             : collect();
         $party = $invoice === null ? null : $invoice->partyIdentity();
         $baseCurrency = app(CurrencyService::class)->baseCurrency($store);
+        $costCenters = $this->dimensionOptions($store, 'cost_center');
+        $profitCenters = $this->dimensionOptions($store, 'profit_center');
 
         return Inertia::render('sales/Create', [
             'invoice' => $invoice === null ? null : [
@@ -405,6 +415,8 @@ class SalesInvoiceController extends Controller
                 'notes' => $invoice->notes,
                 'currency_id' => $invoice->currency_id,
                 'currency_code' => $invoice->currency?->code,
+                'cost_center_id' => $invoice->cost_center_dimension_value_id,
+                'profit_center_id' => $invoice->profit_center_dimension_value_id,
                 'exchange_rate' => $invoice->exchange_rate_snapshot,
                 'original_total' => $invoice->original_total,
                 'base_total' => $invoice->base_total ?? $invoice->total,
@@ -447,6 +459,8 @@ class SalesInvoiceController extends Controller
                 ->values()
                 ->all(),
             'base_currency_id' => $baseCurrency->id,
+            'costCenters' => $costCenters,
+            'profitCenters' => $profitCenters,
             'defaults' => [
                 'invoice_date' => $invoiceDate,
                 'due_date' => $invoice?->due_date?->toDateString() ?? '',
@@ -476,6 +490,39 @@ class SalesInvoiceController extends Controller
             && $invoice->branch_id === $this->defaultBranch($this->mainStore())->id,
             404,
         );
+    }
+
+    /**
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    private function dimensionOptions(Store $store, string $code): array
+    {
+        $type = DimensionType::query()
+            ->where('code', $code)
+            ->where('is_active', true)
+            ->where(function ($query) use ($store): void {
+                $query->whereNull('store_id')
+                    ->orWhere('store_id', $store->id);
+            })
+            ->orderByRaw('store_id IS NULL ASC')
+            ->first();
+
+        if (! $type) {
+            return [];
+        }
+
+        return DimensionValue::query()
+            ->where('dimension_type_id', $type->id)
+            ->where('store_id', $store->id)
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get(['id', 'code', 'name'])
+            ->map(fn (DimensionValue $value): array => [
+                'id' => $value->id,
+                'code' => $value->code,
+                'name' => $value->name,
+            ])
+            ->all();
     }
 
     private function mainStore(): Store

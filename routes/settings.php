@@ -32,6 +32,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('dimension-settings.edit');
     Route::post('settings/dimensions', [DimensionSettingsController::class, 'store'])
         ->name('dimension-settings.store');
+    Route::patch('settings/dimensions/requirements', [DimensionSettingsController::class, 'updateRequirements'])
+        ->name('dimension-settings.requirements');
     Route::patch('settings/dimensions/{dimensionValue}', [DimensionSettingsController::class, 'update'])
         ->name('dimension-settings.update');
     Route::delete('settings/dimensions/{dimensionValue}', [DimensionSettingsController::class, 'destroy'])

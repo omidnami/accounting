@@ -7,6 +7,7 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Models\AccountingPeriod;
+use App\Models\DimensionValue;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Party;
@@ -411,6 +412,7 @@ class PurchaseService
                 $lockedInvoice->additional_cost_total,
                 Decimal::MONEY_SCALE,
             );
+            $centerDimensions = $this->invoiceDimensionPayload($lockedInvoice);
             $lines = [];
 
             if (Decimal::isPositive($inventoryTotal)) {
@@ -428,6 +430,7 @@ class PurchaseService
                     'debit' => $serviceTotal,
                     'credit' => '0.00',
                     'description' => 'هزینه خدمات و کالای غیرانباری',
+                    'dimensions' => $centerDimensions,
                 ];
             }
 
@@ -813,4 +816,30 @@ class PurchaseService
 
         return $allocations;
     }
+
+    /**
+     * @return array<int, array{dimension_type_id: int, dimension_value_id: int}>
+     */
+    private function invoiceDimensionPayload(Invoice $invoice): array
+    {
+        $ids = array_values(array_filter([
+            $invoice->cost_center_dimension_value_id,
+            $invoice->profit_center_dimension_value_id,
+        ]));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return DimensionValue::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'dimension_type_id'])
+            ->map(fn (DimensionValue $value): array => [
+                'dimension_type_id' => $value->dimension_type_id,
+                'dimension_value_id' => $value->id,
+            ])
+            ->values()
+            ->all();
+    }
+
 }

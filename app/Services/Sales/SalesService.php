@@ -8,6 +8,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Models\AccountingPeriod;
 use App\Models\Customer;
+use App\Models\DimensionValue;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Party;
@@ -342,6 +343,7 @@ class SalesService
 
             $taxTotal = Decimal::normalize($locked->tax_total, Decimal::MONEY_SCALE);
             $salesRevenue = Decimal::subtract($locked->total, $taxTotal, Decimal::MONEY_SCALE);
+            $centerDimensions = $this->invoiceDimensionPayload($locked);
             $lines = [
                 [
                     'account_id' => $this->settings->defaultAccountId('accounts_receivable', $locked->store_id),
@@ -355,6 +357,7 @@ class SalesService
                     'debit' => '0.00',
                     'credit' => $salesRevenue,
                     'description' => 'درآمد فروش',
+                    'dimensions' => $centerDimensions,
                 ],
             ];
 
@@ -364,6 +367,7 @@ class SalesService
                     'debit' => $cogs,
                     'credit' => '0.00',
                     'description' => 'بهای تمام‌شده فروش',
+                    'dimensions' => $centerDimensions,
                 ];
                 $lines[] = [
                     'account_id' => $this->settings->defaultAccountId('inventory', $locked->store_id),
@@ -660,4 +664,30 @@ class SalesService
 
         return $invoice->load('items');
     }
+
+    /**
+     * @return array<int, array{dimension_type_id: int, dimension_value_id: int}>
+     */
+    private function invoiceDimensionPayload(Invoice $invoice): array
+    {
+        $ids = array_values(array_filter([
+            $invoice->cost_center_dimension_value_id,
+            $invoice->profit_center_dimension_value_id,
+        ]));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return DimensionValue::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'dimension_type_id'])
+            ->map(fn (DimensionValue $value): array => [
+                'dimension_type_id' => $value->dimension_type_id,
+                'dimension_value_id' => $value->id,
+            ])
+            ->values()
+            ->all();
+    }
+
 }

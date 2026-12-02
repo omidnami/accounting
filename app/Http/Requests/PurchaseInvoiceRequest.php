@@ -54,6 +54,16 @@ class PurchaseInvoiceRequest extends FormRequest
             ],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'cost_center_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('dimension_values', 'id')->where('store_id', $storeId),
+            ],
+            'profit_center_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('dimension_values', 'id')->where('store_id', $storeId),
+            ],
             'currency_id' => [
                 'nullable',
                 'integer',

@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Models\Account;
+use App\Models\AccountDimensionRequirement;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\Store;
@@ -100,4 +102,25 @@ it('forbids non-managers from dimension settings', function () {
     $this->actingAs($accountant)
         ->get(route('dimension-settings.edit'))
         ->assertForbidden();
+});
+
+
+it('stores cost and profit center requirements for an account', function () {
+    ['store' => $store, 'manager' => $manager] = dimensionSettingsContext();
+    $account = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+
+    $this->actingAs($manager)
+        ->patch(route('dimension-settings.requirements'), [
+            'requirements' => [
+                $account->id => ['cost_center' => true, 'profit_center' => false],
+            ],
+        ])
+        ->assertRedirect(route('dimension-settings.edit'));
+
+    expect(AccountDimensionRequirement::query()
+        ->where('account_id', $account->id)
+        ->where('dimension_type_id', $costType->id)
+        ->where('required', true)
+        ->exists())->toBeTrue();
 });

@@ -2,6 +2,10 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\AccountLevel;
+use App\Enums\AccountType;
+use App\Models\Account;
+use App\Models\AccountDimensionRequirement;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\Store;
@@ -21,7 +25,45 @@ class DimensionSettingsService
      */
     public function overview(Store $store): array
     {
+        $requirementTypes = DimensionType::query()
+            ->whereIn('code', ['cost_center', 'profit_center'])
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('code');
+
+        $requirementAccounts = Account::query()
+            ->where('store_id', $store->id)
+            ->whereIn('type', [AccountType::Revenue, AccountType::Expense])
+            ->where('level', AccountLevel::Subsidiary)
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'type'])
+            ->map(function (Account $account) use ($store, $requirementTypes): array {
+                $requirements = [];
+
+                foreach (['cost_center', 'profit_center'] as $code) {
+                    $type = $requirementTypes->get($code);
+                    $requirements[$code] = $type !== null
+                        && AccountDimensionRequirement::query()
+                            ->where('account_id', $account->id)
+                            ->where('dimension_type_id', $type->id)
+                            ->where('required', true)
+                            ->exists();
+                }
+
+                return [
+                    'id' => $account->id,
+                    'code' => $account->code,
+                    'name' => $account->name,
+                    'type' => $account->type->value,
+                    'requirements' => $requirements,
+                ];
+            })
+            ->values()
+            ->all();
+
         return [
+            'requirementAccounts' => $requirementAccounts,
             'types' => DimensionType::query()
                 ->whereIn('code', ['project', 'cost_center', 'profit_center'])
                 ->where('is_active', true)
@@ -170,6 +212,52 @@ class DimensionSettingsService
         ], [], "حذف مقدار تفصیلی {$value->code}");
 
         $value->delete();
+    }
+
+    /**
+     * @param  array<int, array{cost_center?: bool, profit_center?: bool}>  $requirements
+     */
+    public function updateRequirements(Store $store, array $requirements, User $user): void
+    {
+        $types = DimensionType::query()
+            ->whereIn('code', ['cost_center', 'profit_center'])
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('code');
+
+        foreach ($requirements as $accountId => $values) {
+            $account = Account::query()
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->find((int) $accountId);
+
+            if (! $account || ! in_array($account->type, [AccountType::Revenue, AccountType::Expense], true)) {
+                continue;
+            }
+
+            foreach (['cost_center', 'profit_center'] as $code) {
+                $type = $types->get($code);
+
+                if (! $type) {
+                    continue;
+                }
+
+                $required = (bool) ($values[$code] ?? false);
+
+                AccountDimensionRequirement::query()->updateOrCreate(
+                    [
+                        'account_id' => $account->id,
+                        'dimension_type_id' => $type->id,
+                        'version' => 1,
+                    ],
+                    [
+                        'store_id' => $store->id,
+                        'required' => $required,
+                        'created_by' => $user->id,
+                    ],
+                );
+            }
+        }
     }
 
     private function customType(int $typeId): DimensionType
