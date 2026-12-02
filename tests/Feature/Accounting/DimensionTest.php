@@ -11,6 +11,7 @@ use App\Models\TreasuryAccount;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use Illuminate\Support\Facades\DB;
 use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
@@ -593,7 +594,7 @@ it('snapshots the mapping key and account pack version on journal lines', functi
 it('summarizes posted lines by cost center and unassigned lines', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
-    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $rent = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
     $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
     $centerA = DimensionValue::query()->create([
         'dimension_type_id' => $costType->id,
@@ -618,7 +619,11 @@ it('summarizes posted lines by cost center and unassigned lines', function () {
     $user = User::factory()->create();
     $user->forceFill(['role' => 'manager'])->save();
 
-    foreach ([[1, $centerA, '100'], [2, $centerB, '200']] as [$index, $center, $amount]) {
+    foreach ([[1, $centerA, '100'], [2, $centerB, '200'], [3, null, '50']] as [$index, $center, $amount]) {
+        $dimensions = $center === null ? [] : [
+            ['dimension_type_id' => $costType->id, 'dimension_value_id' => $center->id],
+        ];
+
         app(PostingService::class)->post([
             'store_id' => $store->id,
             'branch_id' => $branch->id,
@@ -629,14 +634,12 @@ it('summarizes posted lines by cost center and unassigned lines', function () {
             'description' => 'سند مرکز هزینه',
         ], [
             [
-                'account_id' => $cash->id,
+                'account_id' => $rent->id,
                 'debit' => $amount,
                 'credit' => '0.00',
-                'dimensions' => [
-                    ['dimension_type_id' => $costType->id, 'dimension_value_id' => $center->id],
-                ],
+                'dimensions' => $dimensions,
             ],
-            ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => $amount],
+            ['account_id' => $cash->id, 'debit' => '0.00', 'credit' => $amount],
         ], $user);
     }
 
@@ -651,8 +654,115 @@ it('summarizes posted lines by cost center and unassigned lines', function () {
     expect($report['rows'])->toHaveCount(2)
         ->and($report['rows'][0]['code'])->toBe('CC-A')
         ->and($report['rows'][0]['debit'])->toBe('100.00')
-        ->and($report['rows'][1]['credit'])->toBe('0.00')
-        ->and($report['unassigned']['credit'])->toBe('300.00')
-        ->and($report['totals']['debit'])->toBe('300.00')
-        ->and($report['totals']['credit'])->toBe('300.00');
+        ->and($report['rows'][1]['debit'])->toBe('200.00')
+        ->and($report['unassigned']['debit'])->toBe('50.00')
+        ->and($report['totals']['debit'])->toBe('350.00')
+        ->and($report['totals']['credit'])->toBe('0.00');
+});
+
+
+it('keeps the historical dimension snapshot after renaming the value', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $rent = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
+    $type = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $center = DimensionValue::query()->create([
+        'dimension_type_id' => $type->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'OLD-CODE',
+        'name' => 'نام قدیمی',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+
+    app(PostingService::class)->post([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-SNAPSHOT-DIM',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند snapshot مرکز هزینه',
+    ], [
+        [
+            'account_id' => $rent->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $type->id, 'dimension_value_id' => $center->id],
+            ],
+        ],
+        ['account_id' => $cash->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ], $user);
+
+    $center->forceFill(['code' => 'NEW-CODE', 'name' => 'نام جدید'])->save();
+
+    $report = app(DimensionSummaryReportService::class)->report(
+        $store,
+        $period->starts_on->toDateString(),
+        $period->ends_on->toDateString(),
+        $branch->id,
+        'cost_center',
+    );
+
+    expect($report['rows'][0]['code'])->toBe('OLD-CODE')
+        ->and($report['rows'][0]['name'])->toBe('نام قدیمی');
+});
+
+
+it('excludes closing entries from dimension summaries', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $rent = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
+    $type = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $center = DimensionValue::query()->create([
+        'dimension_type_id' => $type->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'CLOSING-CC',
+        'name' => 'مرکز بستن',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+
+    $entry = app(PostingService::class)->post([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-CLOSING-CC',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند بستن',
+    ], [
+        [
+            'account_id' => $rent->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $type->id, 'dimension_value_id' => $center->id],
+            ],
+        ],
+        ['account_id' => $cash->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ], $user);
+
+    DB::table('journal_entries')->where('id', $entry->id)->update(['entry_kind' => 'closing']);
+
+    $report = app(DimensionSummaryReportService::class)->report(
+        $store,
+        $period->starts_on->toDateString(),
+        $period->ends_on->toDateString(),
+        $branch->id,
+        'cost_center',
+    );
+
+    expect($report['rows'])->toHaveCount(0)
+        ->and($report['unassigned'])->toBeNull()
+        ->and($report['totals']['debit'])->toBe('0.00');
 });

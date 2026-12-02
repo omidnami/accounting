@@ -433,19 +433,34 @@ defineOptions({
                     }}
                 </span>
                 <div class="flex gap-2 print:hidden">
-                    <Button as-child variant="outline" class="rounded-xl">
+                    <Button
+                        v-if="activeTab !== 'cost' && activeTab !== 'profit'"
+                        as-child
+                        variant="outline"
+                        class="rounded-xl"
+                    >
                         <a :href="exportHref('csv')">
                             <Download class="size-4" />
                             CSV (Excel)
                         </a>
                     </Button>
-                    <Button as-child variant="outline" class="rounded-xl">
+                    <Button
+                        v-if="activeTab !== 'cost' && activeTab !== 'profit'"
+                        as-child
+                        variant="outline"
+                        class="rounded-xl"
+                    >
                         <a :href="exportHref('xlsx')">
                             <Download class="size-4" />
                             XLSX
                         </a>
                     </Button>
-                    <Button as-child variant="outline" class="rounded-xl">
+                    <Button
+                        v-if="activeTab !== 'cost' && activeTab !== 'profit'"
+                        as-child
+                        variant="outline"
+                        class="rounded-xl"
+                    >
                         <a :href="exportHref('pdf')">
                             <Download class="size-4" />
                             PDF سرور

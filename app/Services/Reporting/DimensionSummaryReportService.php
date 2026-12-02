@@ -30,27 +30,40 @@ class DimensionSummaryReportService
             ];
         }
 
+        $accountTypes = $typeCode === 'cost_center'
+            ? ['expense']
+            : ['revenue', 'expense'];
+
         $base = DB::table('journal_entry_line_dimensions as dimensions')
             ->join('journal_entry_lines as lines', 'lines.id', '=', 'dimensions.journal_entry_line_id')
             ->join('journal_entries as entries', 'entries.id', '=', 'lines.journal_entry_id')
+            ->join('accounts', 'accounts.id', '=', 'lines.account_id')
             ->join('dimension_values as values', 'values.id', '=', 'dimensions.dimension_value_id')
             ->where('dimensions.dimension_type_id', $type->id)
             ->where('values.store_id', $store->id)
             ->where('entries.store_id', $store->id)
             ->where('entries.status', 'posted')
+            ->where('entries.entry_kind', '!=', 'closing')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')
+                    ->from('journal_entries as original_entries')
+                    ->whereColumn('original_entries.id', 'entries.reversal_of_id')
+                    ->where('original_entries.entry_kind', 'closing');
+            })
+            ->whereIn('accounts.type', $accountTypes)
             ->whereDate('entries.entry_date', '>=', $from)
             ->whereDate('entries.entry_date', '<=', $to)
             ->when($branchId !== null, fn ($query) => $query->where('entries.branch_id', $branchId));
 
         $rows = (clone $base)
             ->select([
-                'values.id as dimension_value_id',
-                'values.code',
-                'values.name',
+                'dimensions.dimension_value_id',
+                'dimensions.value_code_snapshot as code',
+                'dimensions.value_name_snapshot as name',
             ])
             ->selectRaw('SUM(lines.debit) as debit_total, SUM(lines.credit) as credit_total')
-            ->groupBy('values.id', 'values.code', 'values.name')
-            ->orderBy('values.code')
+            ->groupBy('dimensions.dimension_value_id', 'dimensions.value_code_snapshot', 'dimensions.value_name_snapshot')
+            ->orderBy('dimensions.value_code_snapshot')
             ->get()
             ->map(fn ($row): array => $this->row($row))
             ->all();
@@ -66,8 +79,17 @@ class DimensionSummaryReportService
 
         $unassigned = DB::table('journal_entry_lines as lines')
             ->join('journal_entries as entries', 'entries.id', '=', 'lines.journal_entry_id')
+            ->join('accounts', 'accounts.id', '=', 'lines.account_id')
             ->where('entries.store_id', $store->id)
             ->where('entries.status', 'posted')
+            ->where('entries.entry_kind', '!=', 'closing')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')
+                    ->from('journal_entries as original_entries')
+                    ->whereColumn('original_entries.id', 'entries.reversal_of_id')
+                    ->where('original_entries.entry_kind', 'closing');
+            })
+            ->whereIn('accounts.type', $accountTypes)
             ->whereDate('entries.entry_date', '>=', $from)
             ->whereDate('entries.entry_date', '<=', $to)
             ->when($branchId !== null, fn ($query) => $query->where('entries.branch_id', $branchId))
