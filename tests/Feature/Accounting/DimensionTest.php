@@ -307,3 +307,61 @@ it('filters an account ledger by dimension value', function () {
     expect($ledger['debit_total'])->toBe('100.00')
         ->and($ledger['rows'])->toHaveCount(1);
 });
+
+
+it('requires a configured dimension on posting', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $project = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'REQUIRED-PROJECT',
+        'name' => 'پروژهٔ اجباری',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    AccountDimensionRequirement::query()->create([
+        'account_id' => $sales->id,
+        'store_id' => $store->id,
+        'dimension_type_id' => $projectType->id,
+        'required' => true,
+        'version' => 1,
+    ]);
+    $attributes = [
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-REQ-1',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند الزام تفصیلی',
+    ];
+    $without = [
+        ['account_id' => $cash->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ];
+
+    expect(fn () => app(PostingService::class)->createDraft($attributes, $without))
+        ->toThrow(DomainException::class);
+
+    $with = [
+        ['account_id' => $cash->id, 'debit' => '100.00', 'credit' => '0.00'],
+        [
+            'account_id' => $sales->id,
+            'debit' => '0.00',
+            'credit' => '100.00',
+            'dimensions' => [
+                ['dimension_type_id' => $projectType->id, 'dimension_value_id' => $project->id],
+            ],
+        ],
+    ];
+
+    $entry = app(PostingService::class)->createDraft($attributes, $with);
+
+    expect($entry->lines()->where('account_id', $sales->id)->firstOrFail()
+        ->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
+});

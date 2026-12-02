@@ -84,6 +84,7 @@ class PostingService
                 $this->dimensions->attachRequested($createdLine, is_array($requestedDimensions) ? $requestedDimensions : [], $store);
                 $this->attachContextDimensions($createdLine, $attributes, $store);
                 $this->dimensions->syncLine($createdLine);
+                $this->dimensions->enforceLine($createdLine, $store, $entry->entry_date->toDateString());
             }
 
             $entry->assertBalanced();
@@ -135,8 +136,11 @@ class PostingService
                 throw new DomainException('ثبت سند در سال مالی غیرفعال مجاز نیست.');
             }
 
+            $store = Store::query()->findOrFail($entry->store_id);
+
             foreach ($entry->lines()->get() as $line) {
                 $this->dimensions->syncLine($line);
+                $this->dimensions->enforceLine($line, $store, $entry->entry_date->toDateString());
             }
 
             $this->capturePartySnapshots($entry);

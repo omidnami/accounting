@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Models\AccountDimensionRequirement;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\JournalEntryLine;
@@ -165,6 +166,55 @@ class DimensionService
         }
 
         $this->attach($line, $type, $this->partyValue($store, $party));
+    }
+
+    public function enforceLine(JournalEntryLine $line, Store $store, string $entryDate): void
+    {
+        $requirements = AccountDimensionRequirement::query()
+            ->with('type')
+            ->where('account_id', $line->account_id)
+            ->where('store_id', $store->id)
+            ->where('required', true)
+            ->where(function ($query) use ($entryDate): void {
+                $query->whereNull('effective_from')
+                    ->orWhere('effective_from', '<=', $entryDate);
+            })
+            ->where(function ($query) use ($entryDate): void {
+                $query->whereNull('effective_to')
+                    ->orWhere('effective_to', '>=', $entryDate);
+            })
+            ->orderByDesc('version')
+            ->get()
+            ->unique('dimension_type_id');
+
+        foreach ($requirements as $requirement) {
+            $exists = JournalEntryLineDimension::query()
+                ->where('journal_entry_line_id', $line->id)
+                ->where('dimension_type_id', $requirement->dimension_type_id)
+                ->exists();
+
+            if ($exists) {
+                continue;
+            }
+
+            if ($requirement->default_dimension_value_id !== null) {
+                $default = DimensionValue::query()
+                    ->whereKey($requirement->default_dimension_value_id)
+                    ->where('store_id', $store->id)
+                    ->where('is_active', true)
+                    ->first();
+
+                if ($default) {
+                    $this->attach($line, $requirement->type, $default);
+
+                    continue;
+                }
+            }
+
+            throw new DomainException(
+                "برای حساب {$line->account->code}، تفصیلی «{$requirement->type->name}» الزامی است.",
+            );
+        }
     }
 
     public function attach(JournalEntryLine $line, DimensionType $type, DimensionValue $value): JournalEntryLineDimension
