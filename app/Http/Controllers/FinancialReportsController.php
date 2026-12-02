@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Enums\AccountLevel;
 use App\Models\Account;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\Store;
 use App\Services\Branches\BranchContextService;
@@ -45,6 +47,8 @@ class FinancialReportsController extends Controller
             'ledger_page' => ['nullable', 'integer', 'min:1'],
             'gl_page' => ['nullable', 'integer', 'min:1'],
             'account_id' => ['nullable', 'integer', 'exists:accounts,id'],
+            'dimension_type_id' => ['nullable', 'integer', 'exists:dimension_types,id'],
+            'dimension_value_id' => ['nullable', 'integer', 'exists:dimension_values,id'],
         ]);
         $from = $validated['from'] ?? $fiscalYear->starts_on->toDateString();
         $to = $validated['to'] ?? $fiscalYear->ends_on->toDateString();
@@ -58,6 +62,49 @@ class FinancialReportsController extends Controller
         $from = $range->from;
         $to = $range->to;
         $branchId = $branches->active($request->user(), $store)->id;
+        $dimensionTypeId = isset($validated['dimension_type_id']) ? (int) $validated['dimension_type_id'] : null;
+        $dimensionValueId = isset($validated['dimension_value_id']) ? (int) $validated['dimension_value_id'] : null;
+
+        if ($dimensionTypeId !== null && $dimensionValueId !== null) {
+            $dimensionValue = DimensionValue::query()
+                ->whereKey($dimensionValueId)
+                ->where('dimension_type_id', $dimensionTypeId)
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $dimensionValue) {
+                abort(422, 'مقدار تفصیلی انتخاب‌شده معتبر نیست.');
+            }
+        } else {
+            $dimensionTypeId = null;
+            $dimensionValueId = null;
+        }
+
+        $dimensionTypes = DimensionType::query()
+            ->whereIn('code', ['project', 'cost_center', 'profit_center'])
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get()
+            ->map(fn (DimensionType $type): array => [
+                'id' => $type->id,
+                'code' => $type->code,
+                'name' => $type->name,
+                'values' => DimensionValue::query()
+                    ->where('dimension_type_id', $type->id)
+                    ->where('store_id', $store->id)
+                    ->where('is_active', true)
+                    ->orderBy('code')
+                    ->get(['id', 'code', 'name'])
+                    ->map(fn (DimensionValue $value): array => [
+                        'id' => $value->id,
+                        'code' => $value->code,
+                        'name' => $value->name,
+                    ])
+                    ->all(),
+            ])
+            ->values()
+            ->all();
         $accounts = Account::query()
             ->where('store_id', $store->id)
             ->where('level', AccountLevel::Subsidiary)
@@ -78,15 +125,20 @@ class FinancialReportsController extends Controller
                 'from' => $from,
                 'to' => $to,
                 'account_id' => $account?->id,
+                'dimension_type_id' => $dimensionTypeId,
+                'dimension_value_id' => $dimensionValueId,
             ],
             'accounts' => $accounts,
-            'trialBalance' => $trialBalance->report($store->id, $from, $to, $branchId),
+            'dimensionTypes' => $dimensionTypes,
+            'trialBalance' => $trialBalance->report($store->id, $from, $to, $branchId, $dimensionTypeId, $dimensionValueId),
             'incomeStatement' => $statements->incomeStatement($store->id, $from, $to, $branchId),
             'balanceSheet' => $statements->balanceSheet($store->id, $to, $branchId),
             'accountLedger' => $account
                 ? $ledgers->pageReport(
                     $account, $store->id, $from, $to, $branchId,
                     (int) ($validated['ledger_page'] ?? 1),
+                    $dimensionTypeId,
+                    $dimensionValueId,
                 )
                 : null,
             'generalLedger' => $generalLedger->pageReport(

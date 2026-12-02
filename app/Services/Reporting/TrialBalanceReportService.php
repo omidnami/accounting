@@ -18,14 +18,16 @@ class TrialBalanceReportService
         string $from,
         string $to,
         ?int $branchId = null,
+        ?int $dimensionTypeId = null,
+        ?int $dimensionValueId = null,
     ): array {
         $range = ReportDateRange::between($from, $to);
         $accounts = Account::query()
             ->where('store_id', $storeId)
             ->orderBy('code')
             ->get();
-        $opening = $this->totals($storeId, null, CarbonImmutable::parse($range->from)->subDay()->toDateString(), $branchId);
-        $movements = $this->totals($storeId, $range->from, $range->to, $branchId);
+        $opening = $this->totals($storeId, null, CarbonImmutable::parse($range->from)->subDay()->toDateString(), $branchId, $dimensionTypeId, $dimensionValueId);
+        $movements = $this->totals($storeId, $range->from, $range->to, $branchId, $dimensionTypeId, $dimensionValueId);
         $nodes = $accounts->mapWithKeys(fn (Account $account): array => [
             $account->id => [
                 'account' => $account,
@@ -97,7 +99,14 @@ class TrialBalanceReportService
     }
 
     /** @return Collection<int, JournalEntryLine> */
-    private function totals(int $storeId, ?string $from, string $to, ?int $branchId): Collection
+    private function totals(
+        int $storeId,
+        ?string $from,
+        string $to,
+        ?int $branchId,
+        ?int $dimensionTypeId = null,
+        ?int $dimensionValueId = null,
+    ): Collection
     {
         return JournalEntryLine::query()
             ->select('account_id')
@@ -109,6 +118,12 @@ class TrialBalanceReportService
                     ->when($from !== null, fn ($query) => $query->where('entry_date', '>=', $from))
                     ->where('entry_date', '<=', $to);
             })
+            ->when(
+                $dimensionTypeId !== null && $dimensionValueId !== null,
+                fn ($query) => $query->whereHas('dimensions', fn ($dimensionQuery) => $dimensionQuery
+                    ->where('dimension_type_id', $dimensionTypeId)
+                    ->where('dimension_value_id', $dimensionValueId)),
+            )
             ->groupBy('account_id')
             ->get()
             ->keyBy('account_id');

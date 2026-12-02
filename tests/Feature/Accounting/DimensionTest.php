@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
+use App\Services\Reporting\AccountLedgerReportService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 
@@ -239,4 +240,70 @@ it('attaches the treasury dimension to treasury lines', function () {
     $line = $entry->lines()->where('account_id', $cash->id)->firstOrFail();
 
     expect($line->dimensions()->where('value_code_snapshot', $treasury->code)->exists())->toBeTrue();
+});
+
+
+it('filters an account ledger by dimension value', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $projectA = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'FILTER-A',
+        'name' => 'پروژه الف',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $projectB = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'FILTER-B',
+        'name' => 'پروژه ب',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+
+    foreach ([[1, $projectA, '100'], [2, $projectB, '200']] as [$index, $project, $amount]) {
+        app(PostingService::class)->post([
+            'store_id' => $store->id,
+            'branch_id' => $branch->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'accounting_period_id' => $period->id,
+            'entry_number' => 'JE-FILTER-'.$index,
+            'entry_date' => $period->starts_on->toDateString(),
+            'description' => 'سند فیلتر',
+        ], [
+            [
+                'account_id' => $cash->id,
+                'debit' => $amount,
+                'credit' => '0.00',
+                'dimensions' => [
+                    ['dimension_type_id' => $projectType->id, 'dimension_value_id' => $project->id],
+                ],
+            ],
+            ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => $amount],
+        ], $user);
+    }
+
+    $ledger = app(AccountLedgerReportService::class)->report(
+        $cash,
+        $store->id,
+        $period->starts_on->toDateString(),
+        $period->ends_on->toDateString(),
+        $branch->id,
+        $projectType->id,
+        $projectA->id,
+    );
+
+    expect($ledger['debit_total'])->toBe('100.00')
+        ->and($ledger['rows'])->toHaveCount(1);
 });

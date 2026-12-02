@@ -12,7 +12,7 @@ import {
     Scale,
     WalletCards,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import { index as reports } from '@/routes/reports';
@@ -43,7 +43,15 @@ type Props = {
         from: string;
         to: string;
         account_id: number | null;
+        dimension_type_id: number | null;
+        dimension_value_id: number | null;
     };
+    dimensionTypes: Array<{
+        id: number;
+        code: string;
+        name: string;
+        values: Array<{ id: number; code: string; name: string }>;
+    }>;
     accounts: Array<{
         id: number;
         code: string;
@@ -180,6 +188,12 @@ const activeTab = ref<(typeof tabs)[number]['key']>('trial');
 const from = ref(props.filters.from);
 const to = ref(props.filters.to);
 const accountId = ref<string>(props.filters.account_id?.toString() ?? '');
+const dimensionTypeId = ref<string>(
+    props.filters.dimension_type_id?.toString() ?? '',
+);
+const dimensionValueId = ref<string>(
+    props.filters.dimension_value_id?.toString() ?? '',
+);
 const money = new Intl.NumberFormat('fa-IR', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
@@ -204,6 +218,16 @@ const format = (value: string | null) =>
 const activeReportLabel = computed(
     () => tabs.find((tab) => tab.key === activeTab.value)?.label ?? '',
 );
+const dimensionValues = computed(
+    () =>
+        props.dimensionTypes.find(
+            (type) => type.id.toString() === dimensionTypeId.value,
+        )?.values ?? [],
+);
+watch(dimensionTypeId, () => {
+    dimensionValueId.value = '';
+});
+
 const selectedAccountName = computed(() => {
     const account = props.accounts.find(
         (item) => item.id === props.filters.account_id,
@@ -233,6 +257,8 @@ const exportHref = (format: 'csv' | 'xlsx' | 'pdf' = 'csv') =>
             from: props.filters.from,
             to: props.filters.to,
             account_id: props.filters.account_id ?? undefined,
+            dimension_type_id: props.filters.dimension_type_id ?? undefined,
+            dimension_value_id: props.filters.dimension_value_id ?? undefined,
         },
     }).url;
 const printReport = () => window.print();
@@ -244,6 +270,8 @@ const applyFilters = () => {
             from: from.value,
             to: to.value,
             account_id: accountId.value || undefined,
+            dimension_type_id: dimensionTypeId.value || undefined,
+            dimension_value_id: dimensionValueId.value || undefined,
         },
         {
             preserveState: true,
@@ -259,6 +287,8 @@ const changeJournalPage = (page: number) => {
             from: props.filters.from,
             to: props.filters.to,
             account_id: props.filters.account_id ?? undefined,
+            dimension_type_id: props.filters.dimension_type_id ?? undefined,
+            dimension_value_id: props.filters.dimension_value_id ?? undefined,
             page,
             ledger_page: props.accountLedger?.rows.current_page,
             gl_page: props.generalLedger.rows.current_page,
@@ -278,6 +308,8 @@ const changeLedgerPage = (page: number) => {
             from: props.filters.from,
             to: props.filters.to,
             account_id: props.filters.account_id ?? undefined,
+            dimension_type_id: props.filters.dimension_type_id ?? undefined,
+            dimension_value_id: props.filters.dimension_value_id ?? undefined,
             page: props.journal.current_page,
             ledger_page: page,
             gl_page: props.generalLedger.rows.current_page,
@@ -297,6 +329,8 @@ const changeGeneralLedgerPage = (page: number) => {
             from: props.filters.from,
             to: props.filters.to,
             account_id: props.filters.account_id ?? undefined,
+            dimension_type_id: props.filters.dimension_type_id ?? undefined,
+            dimension_value_id: props.filters.dimension_value_id ?? undefined,
             page: props.journal.current_page,
             ledger_page: props.accountLedger?.rows.current_page,
             gl_page: page,
@@ -401,7 +435,7 @@ defineOptions({
         </section>
 
         <form
-            class="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1fr_auto] print:hidden"
+            class="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1fr_1fr_1fr_auto] print:hidden"
             @submit.prevent="applyFilters"
         >
             <label class="space-y-1.5">
@@ -425,6 +459,43 @@ defineOptions({
                     >
                         {{ account.code }} — {{ account.name }}
                         {{ account.is_active ? '' : '(غیرفعال)' }}
+                    </option>
+                </select>
+            </label>
+            <label class="space-y-1.5">
+                <span class="text-xs font-semibold text-muted-foreground"
+                    >نوع تفصیلی</span
+                >
+                <select
+                    v-model="dimensionTypeId"
+                    class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                    <option value="">بدون فیلتر تفصیلی</option>
+                    <option
+                        v-for="type in dimensionTypes"
+                        :key="type.id"
+                        :value="type.id.toString()"
+                    >
+                        {{ type.name }}
+                    </option>
+                </select>
+            </label>
+            <label class="space-y-1.5">
+                <span class="text-xs font-semibold text-muted-foreground"
+                    >مقدار تفصیلی</span
+                >
+                <select
+                    v-model="dimensionValueId"
+                    :disabled="!dimensionTypeId"
+                    class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm disabled:opacity-45"
+                >
+                    <option value="">همهٔ مقادیر</option>
+                    <option
+                        v-for="value in dimensionValues"
+                        :key="value.id"
+                        :value="value.id.toString()"
+                    >
+                        {{ value.code }} — {{ value.name }}
                     </option>
                 </select>
             </label>

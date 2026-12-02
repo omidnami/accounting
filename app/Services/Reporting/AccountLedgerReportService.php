@@ -29,9 +29,11 @@ class AccountLedgerReportService
         string $from,
         string $to,
         ?int $branchId = null,
+        ?int $dimensionTypeId = null,
+        ?int $dimensionValueId = null,
     ): array {
         $range = ReportDateRange::between($from, $to);
-        $base = $this->baseQuery($account, $storeId, $branchId);
+        $base = $this->baseQuery($account, $storeId, $branchId, $dimensionTypeId, $dimensionValueId);
         $summary = $this->summary($base, $range);
         $lines = $this->periodQuery($base, $range)->get();
 
@@ -50,9 +52,11 @@ class AccountLedgerReportService
         string $to,
         ?int $branchId = null,
         int $page = 1,
+        ?int $dimensionTypeId = null,
+        ?int $dimensionValueId = null,
     ): array {
         $range = ReportDateRange::between($from, $to);
-        $base = $this->baseQuery($account, $storeId, $branchId);
+        $base = $this->baseQuery($account, $storeId, $branchId, $dimensionTypeId, $dimensionValueId);
         $summary = $this->summary($base, $range);
         $query = $this->periodQuery($base, $range);
         $lines = (clone $query)->paginate(15, ['*'], 'ledger_page', max(1, $page))
@@ -78,7 +82,13 @@ class AccountLedgerReportService
     }
 
     /** @return Builder<JournalEntryLine> */
-    private function baseQuery(Account $account, int $storeId, ?int $branchId): Builder
+    private function baseQuery(
+        Account $account,
+        int $storeId,
+        ?int $branchId,
+        ?int $dimensionTypeId = null,
+        ?int $dimensionValueId = null,
+    ): Builder
     {
         if ((int) $account->store_id !== $storeId) {
             throw new DomainException('حساب گزارش متعلق به فروشگاه درخواستی نیست.');
@@ -92,7 +102,13 @@ class AccountLedgerReportService
             ->whereIn('journal_entry_lines.account_id', $accountIds)
             ->where('journal_entries.status', 'posted')
             ->where('journal_entries.store_id', $storeId)
-            ->when($branchId !== null, fn ($query) => $query->where('journal_entries.branch_id', $branchId));
+            ->when($branchId !== null, fn ($query) => $query->where('journal_entries.branch_id', $branchId))
+            ->when(
+                $dimensionTypeId !== null && $dimensionValueId !== null,
+                fn ($query) => $query->whereHas('dimensions', fn ($dimensionQuery) => $dimensionQuery
+                    ->where('dimension_type_id', $dimensionTypeId)
+                    ->where('dimension_value_id', $dimensionValueId)),
+            );
     }
 
     /**
