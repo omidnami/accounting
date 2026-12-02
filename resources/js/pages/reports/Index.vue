@@ -18,6 +18,21 @@ import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import { index as reports } from '@/routes/reports';
 import { financial as exportFinancial } from '@/routes/reports/export';
 
+type DimensionSummaryRow = {
+    dimension_value_id: number | null;
+    code: string | null;
+    name: string;
+    debit: string;
+    credit: string;
+    net: string;
+};
+type DimensionSummary = {
+    type: { code: string; name: string };
+    rows: DimensionSummaryRow[];
+    unassigned: DimensionSummaryRow | null;
+    totals: { debit: string; credit: string; net: string };
+};
+
 type ReportRow = {
     code: string;
     name: string;
@@ -137,6 +152,10 @@ type Props = {
             next_page_url: string | null;
         };
     };
+    dimensionSummaries: {
+        cost_center: DimensionSummary;
+        profit_center: DimensionSummary;
+    };
     cashFlow: {
         opening_balance: string;
         inflow_total: string;
@@ -177,6 +196,8 @@ type Props = {
 const props = defineProps<Props>();
 const tabs = [
     { key: 'trial', label: 'تراز آزمایشی', icon: Scale },
+    { key: 'cost', label: 'مرکز هزینه', icon: BarChart3 },
+    { key: 'profit', label: 'مرکز سود', icon: BarChart3 },
     { key: 'income', label: 'سود و زیان', icon: BarChart3 },
     { key: 'balance', label: 'ترازنامه', icon: Landmark },
     { key: 'journal', label: 'دفتر روزنامه', icon: BookOpen },
@@ -185,6 +206,11 @@ const tabs = [
     { key: 'cashflow', label: 'جریان نقد و بانک', icon: WalletCards },
 ] as const;
 const activeTab = ref<(typeof tabs)[number]['key']>('trial');
+const activeDimensionSummary = computed<DimensionSummary>(() =>
+    activeTab.value === 'profit'
+        ? props.dimensionSummaries.profit_center
+        : props.dimensionSummaries.cost_center,
+);
 const supportsDimensionFilter = computed(
     () => activeTab.value === 'trial' || activeTab.value === 'ledger',
 );
@@ -652,6 +678,107 @@ defineOptions({
                                 </td>
                                 <td class="px-4 py-3 tabular-nums">
                                     {{ format(row.closing_credit) }}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </template>
+
+        <template v-else-if="activeTab === 'cost' || activeTab === 'profit'">
+            <section class="grid gap-4 sm:grid-cols-3">
+                <article class="rounded-2xl border bg-card p-5 shadow-sm">
+                    <p class="text-xs text-muted-foreground">جمع بدهکار</p>
+                    <p class="mt-2 text-xl font-black">
+                        {{ format(activeDimensionSummary.totals.debit) }}
+                    </p>
+                </article>
+                <article class="rounded-2xl border bg-card p-5 shadow-sm">
+                    <p class="text-xs text-muted-foreground">جمع بستانکار</p>
+                    <p class="mt-2 text-xl font-black">
+                        {{ format(activeDimensionSummary.totals.credit) }}
+                    </p>
+                </article>
+                <article class="rounded-2xl border bg-card p-5 shadow-sm">
+                    <p class="text-xs text-muted-foreground">مانده خالص</p>
+                    <p class="mt-2 text-xl font-black">
+                        {{ format(activeDimensionSummary.totals.net) }}
+                    </p>
+                </article>
+            </section>
+
+            <section
+                class="overflow-hidden rounded-2xl border bg-card shadow-sm"
+            >
+                <div class="border-b px-5 py-4">
+                    <h2 class="text-sm font-bold">
+                        {{ activeDimensionSummary.type.name }}
+                    </h2>
+                    <p class="mt-1 text-[10px] text-muted-foreground">
+                        گردش بدهکار و بستانکار ردیف‌های ثبت‌شده با این تفصیلی.
+                    </p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs">
+                        <thead class="bg-muted/40 text-muted-foreground">
+                            <tr>
+                                <th class="px-4 py-3 text-right font-semibold">
+                                    کد
+                                </th>
+                                <th class="px-4 py-3 text-right font-semibold">
+                                    نام
+                                </th>
+                                <th class="px-4 py-3 text-left font-semibold">
+                                    بدهکار
+                                </th>
+                                <th class="px-4 py-3 text-left font-semibold">
+                                    بستانکار
+                                </th>
+                                <th class="px-4 py-3 text-left font-semibold">
+                                    مانده
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            <tr
+                                v-for="row in [
+                                    ...activeDimensionSummary.rows,
+                                    ...(activeDimensionSummary.unassigned
+                                        ? [activeDimensionSummary.unassigned]
+                                        : []),
+                                ]"
+                                :key="row.code ?? 'unassigned'"
+                            >
+                                <td class="px-4 py-3 font-mono text-[10px]">
+                                    {{ row.code ?? '—' }}
+                                </td>
+                                <td class="px-4 py-3 font-semibold">
+                                    {{ row.name }}
+                                </td>
+                                <td class="px-4 py-3 text-left tabular-nums">
+                                    {{ format(row.debit) }}
+                                </td>
+                                <td class="px-4 py-3 text-left tabular-nums">
+                                    {{ format(row.credit) }}
+                                </td>
+                                <td
+                                    class="px-4 py-3 text-left font-bold tabular-nums"
+                                >
+                                    {{ format(row.net) }}
+                                </td>
+                            </tr>
+                            <tr
+                                v-if="
+                                    activeDimensionSummary.rows.length === 0 &&
+                                    !activeDimensionSummary.unassigned
+                                "
+                            >
+                                <td
+                                    colspan="5"
+                                    class="px-4 py-8 text-center text-muted-foreground"
+                                >
+                                    گردشی برای این تفصیلی ثبت نشده است.
                                 </td>
                             </tr>
                         </tbody>

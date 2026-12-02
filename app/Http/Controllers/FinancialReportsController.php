@@ -11,6 +11,7 @@ use App\Models\Store;
 use App\Services\Branches\BranchContextService;
 use App\Services\Reporting\AccountLedgerReportService;
 use App\Services\Reporting\CashFlowReportService;
+use App\Services\Reporting\DimensionSummaryReportService;
 use App\Services\Reporting\FinancialStatementReportService;
 use App\Services\Reporting\GeneralLedgerReportService;
 use App\Services\Reporting\JournalReportService;
@@ -31,6 +32,7 @@ class FinancialReportsController extends Controller
         AccountLedgerReportService $ledgers,
         GeneralLedgerReportService $generalLedger,
         CashFlowReportService $cashFlow,
+        DimensionSummaryReportService $dimensionSummaries,
         BranchContextService $branches,
     ): Response {
         abort_unless($request->user()?->canViewFinancialReports(), 403);
@@ -149,6 +151,10 @@ class FinancialReportsController extends Controller
                 (int) ($validated['gl_page'] ?? 1),
             ),
             'cashFlow' => $cashFlow->report($store->id, $from, $to, $branchId),
+            'dimensionSummaries' => [
+                'cost_center' => $dimensionSummaries->report($store, $from, $to, $branchId, 'cost_center'),
+                'profit_center' => $dimensionSummaries->report($store, $from, $to, $branchId, 'profit_center'),
+            ],
             'journal' => $journals->paginate(
                 $store->id,
                 $from,

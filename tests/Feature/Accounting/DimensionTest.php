@@ -15,6 +15,7 @@ use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
 use App\Services\Reporting\AccountLedgerReportService;
+use App\Services\Reporting\DimensionSummaryReportService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 
@@ -586,4 +587,72 @@ it('snapshots the mapping key and account pack version on journal lines', functi
 
     expect($line->mapping_key_snapshot)->toBe('accounts_receivable')
         ->and($line->account_pack_version_snapshot)->toBe('2.0.0');
+});
+
+
+it('summarizes posted lines by cost center and unassigned lines', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $centerA = DimensionValue::query()->create([
+        'dimension_type_id' => $costType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'CC-A',
+        'name' => 'مرکز الف',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $centerB = DimensionValue::query()->create([
+        'dimension_type_id' => $costType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'CC-B',
+        'name' => 'مرکز ب',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+
+    foreach ([[1, $centerA, '100'], [2, $centerB, '200']] as [$index, $center, $amount]) {
+        app(PostingService::class)->post([
+            'store_id' => $store->id,
+            'branch_id' => $branch->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'accounting_period_id' => $period->id,
+            'entry_number' => 'JE-CC-'.$index,
+            'entry_date' => $period->starts_on->toDateString(),
+            'description' => 'سند مرکز هزینه',
+        ], [
+            [
+                'account_id' => $cash->id,
+                'debit' => $amount,
+                'credit' => '0.00',
+                'dimensions' => [
+                    ['dimension_type_id' => $costType->id, 'dimension_value_id' => $center->id],
+                ],
+            ],
+            ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => $amount],
+        ], $user);
+    }
+
+    $report = app(DimensionSummaryReportService::class)->report(
+        $store,
+        $period->starts_on->toDateString(),
+        $period->ends_on->toDateString(),
+        $branch->id,
+        'cost_center',
+    );
+
+    expect($report['rows'])->toHaveCount(2)
+        ->and($report['rows'][0]['code'])->toBe('CC-A')
+        ->and($report['rows'][0]['debit'])->toBe('100.00')
+        ->and($report['rows'][1]['credit'])->toBe('0.00')
+        ->and($report['unassigned']['credit'])->toBe('300.00')
+        ->and($report['totals']['debit'])->toBe('300.00')
+        ->and($report['totals']['credit'])->toBe('300.00');
 });
