@@ -243,6 +243,7 @@ defineOptions({
                             </td>
                             <td class="px-4 py-3 text-center">
                                 <input
+                                    v-if="account.type === 'expense'"
                                     v-model="
                                         requirementForm.requirements[account.id]
                                             .cost_center
@@ -250,6 +251,11 @@ defineOptions({
                                     type="checkbox"
                                     class="size-4 rounded border"
                                 />
+                                <span
+                                    v-else
+                                    class="text-[10px] text-muted-foreground"
+                                    >—</span
+                                >
                             </td>
                             <td class="px-4 py-3 text-center">
                                 <input

@@ -52,6 +52,7 @@ class DimensionSettingsService
                 foreach (['cost_center', 'profit_center'] as $code) {
                     $type = $requirementTypes->get($code);
                     $accountRequirements[$code] = $type !== null
+                        && ($code !== 'cost_center' || $account->type === AccountType::Expense)
                         && (bool) ($requirementMap->get($account->id.'-'.$type->id)?->required ?? false);
                 }
 
@@ -242,7 +243,7 @@ class DimensionSettingsService
             foreach (['cost_center', 'profit_center'] as $code) {
                 $type = $types->get($code);
 
-                if (! $type) {
+                if (! $type || ($code === 'cost_center' && $account->type !== AccountType::Expense)) {
                     continue;
                 }
 
