@@ -392,6 +392,7 @@ class SalesService
                     'description' => "ثبت فروش {$locked->invoice_number}",
                     'source_type' => $locked->getMorphClass(),
                     'source_id' => $locked->id,
+                    'warehouse_id' => $warehouseId,
                     'created_by' => $approver->id,
                 ],
                 $lines,

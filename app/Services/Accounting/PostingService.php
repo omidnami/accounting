@@ -13,6 +13,8 @@ use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Models\Party;
 use App\Models\Store;
+use App\Models\TreasuryAccount;
+use App\Models\Warehouse;
 use App\Models\User;
 use App\Support\Decimal;
 use App\Services\Accounting\Contracts\PostingAuthorizationContext;
@@ -28,6 +30,7 @@ class PostingService
         private readonly PartySnapshotService $partySnapshots,
         private readonly CurrencyService $currencies,
         private readonly DimensionService $dimensions,
+        private readonly SettingService $settings,
     ) {}
 
     /**
@@ -79,6 +82,7 @@ class PostingService
                 ]);
 
                 $this->dimensions->attachRequested($createdLine, is_array($requestedDimensions) ? $requestedDimensions : [], $store);
+                $this->attachContextDimensions($createdLine, $attributes, $store);
                 $this->dimensions->syncLine($createdLine);
             }
 
@@ -139,6 +143,55 @@ class PostingService
 
             return $entry->finalizePosting($approver, $posContext);
         }, attempts: 3);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function attachContextDimensions(JournalEntryLine $line, array $attributes, Store $store): void
+    {
+        try {
+            $warehouseId = (int) ($attributes['warehouse_id'] ?? 0);
+
+            if ($warehouseId > 0) {
+                $warehouse = Warehouse::query()
+                    ->whereKey($warehouseId)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                if ($warehouse) {
+                    $inventoryId = $this->settings->defaultAccountId('inventory', $store->id);
+                    $cogsId = $this->settings->defaultAccountId('cogs', $store->id);
+
+                    if (in_array((int) $line->account_id, [$inventoryId, $cogsId], true)) {
+                        $this->dimensions->attach(
+                            $line,
+                            $this->dimensions->type('warehouse'),
+                            $this->dimensions->warehouseValue($store, $warehouse),
+                        );
+                    }
+                }
+            }
+
+            $treasuryAccountId = (int) ($attributes['treasury_account_id'] ?? 0);
+
+            if ($treasuryAccountId > 0) {
+                $treasury = TreasuryAccount::query()
+                    ->whereKey($treasuryAccountId)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                if ($treasury && (int) $treasury->gl_account_id === (int) $line->account_id) {
+                    $this->dimensions->attach(
+                        $line,
+                        $this->dimensions->type('treasury_account'),
+                        $this->dimensions->treasuryValue($store, $treasury),
+                    );
+                }
+            }
+        } catch (DomainException) {
+            // Dimension types are optional during partial installs/tests.
+        }
     }
 
     private function capturePartySnapshots(JournalEntry $entry): void

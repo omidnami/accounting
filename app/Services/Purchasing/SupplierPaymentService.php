@@ -294,6 +294,7 @@ class SupplierPaymentService
                         'description' => "پرداخت به تأمین‌کننده {$payment->payment_number}",
                         'source_type' => $payment->getMorphClass(),
                         'source_id' => $payment->id,
+                        'treasury_account_id' => $treasuryAccount?->id,
                         'created_by' => $approver->id,
                     ],
                     [

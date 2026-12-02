@@ -294,6 +294,7 @@ class CustomerReceiptService
                         'description' => "دریافت از مشتری {$receipt->receipt_number}",
                         'source_type' => $receipt->getMorphClass(),
                         'source_id' => $receipt->id,
+                        'treasury_account_id' => $treasuryAccount?->id,
                         'created_by' => $approver->id,
                     ],
                     [

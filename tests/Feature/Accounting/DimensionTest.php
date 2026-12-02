@@ -5,6 +5,7 @@ use App\Models\AccountDimensionRequirement;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\Party;
+use App\Models\TreasuryAccount;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Accounting\DimensionService;
@@ -187,4 +188,55 @@ it('stores dimensions submitted through a manual journal', function () {
     $line = $entry->lines()->where('account_id', $cash->id)->firstOrFail();
 
     expect($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
+});
+
+
+it('attaches the warehouse dimension to inventory lines', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $warehouse = $branch->warehouses()->where('is_default', true)->firstOrFail();
+    $inventory = Account::query()->where('store_id', $store->id)->where('code', '1104')->firstOrFail();
+    $capital = Account::query()->where('store_id', $store->id)->where('code', '3101')->firstOrFail();
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-DIM-WH',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند انبار',
+        'warehouse_id' => $warehouse->id,
+    ], [
+        ['account_id' => $inventory->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $capital->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    $line = $entry->lines()->where('account_id', $inventory->id)->firstOrFail();
+
+    expect($line->dimensions()->where('value_code_snapshot', $warehouse->code)->exists())->toBeTrue();
+});
+
+it('attaches the treasury dimension to treasury lines', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $treasury = TreasuryAccount::query()->where('store_id', $store->id)->where('type', 'cash')->firstOrFail();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $capital = Account::query()->where('store_id', $store->id)->where('code', '3101')->firstOrFail();
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-DIM-TR',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند خزانه',
+        'treasury_account_id' => $treasury->id,
+    ], [
+        ['account_id' => $cash->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $capital->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    $line = $entry->lines()->where('account_id', $cash->id)->firstOrFail();
+
+    expect($line->dimensions()->where('value_code_snapshot', $treasury->code)->exists())->toBeTrue();
 });

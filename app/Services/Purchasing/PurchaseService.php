@@ -458,6 +458,7 @@ class PurchaseService
                     'description' => "ثبت خرید {$lockedInvoice->invoice_number}",
                     'source_type' => $lockedInvoice->getMorphClass(),
                     'source_id' => $lockedInvoice->id,
+                    'warehouse_id' => $warehouseId,
                     'created_by' => $approver->id,
                 ],
                 $lines,
