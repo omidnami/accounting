@@ -412,7 +412,8 @@ class PurchaseService
                 $lockedInvoice->additional_cost_total,
                 Decimal::MONEY_SCALE,
             );
-            $centerDimensions = $this->invoiceDimensionPayload($lockedInvoice);
+            $costCenterDimensions = $this->invoiceCenterPayload($lockedInvoice, 'cost_center');
+            $profitCenterDimensions = $this->invoiceCenterPayload($lockedInvoice, 'profit_center');
             $lines = [];
 
             if (Decimal::isPositive($inventoryTotal)) {
@@ -421,6 +422,7 @@ class PurchaseService
                     'debit' => $inventoryTotal,
                     'credit' => '0.00',
                     'description' => 'افزایش موجودی کالا و هزینه‌های خرید',
+                    'dimensions' => $costCenterDimensions,
                 ];
             }
 
@@ -430,7 +432,7 @@ class PurchaseService
                     'debit' => $serviceTotal,
                     'credit' => '0.00',
                     'description' => 'هزینه خدمات و کالای غیرانباری',
-                    'dimensions' => $centerDimensions,
+                    'dimensions' => [...$costCenterDimensions, ...$profitCenterDimensions],
                 ];
             }
 
@@ -820,26 +822,25 @@ class PurchaseService
     /**
      * @return array<int, array{dimension_type_id: int, dimension_value_id: int}>
      */
-    private function invoiceDimensionPayload(Invoice $invoice): array
+    private function invoiceCenterPayload(Invoice $invoice, string $typeCode): array
     {
-        $ids = array_values(array_filter([
-            $invoice->cost_center_dimension_value_id,
-            $invoice->profit_center_dimension_value_id,
-        ]));
+        $valueId = $typeCode === 'cost_center'
+            ? $invoice->cost_center_dimension_value_id
+            : $invoice->profit_center_dimension_value_id;
 
-        if ($ids === []) {
+        if ($valueId === null) {
             return [];
         }
 
-        return DimensionValue::query()
-            ->whereIn('id', $ids)
-            ->get(['id', 'dimension_type_id'])
-            ->map(fn (DimensionValue $value): array => [
-                'dimension_type_id' => $value->dimension_type_id,
-                'dimension_value_id' => $value->id,
-            ])
-            ->values()
-            ->all();
+        $value = DimensionValue::query()
+            ->whereKey($valueId)
+            ->whereHas('type', fn ($query) => $query->where('code', $typeCode))
+            ->first(['id', 'dimension_type_id']);
+
+        return $value === null ? [] : [[
+            'dimension_type_id' => $value->dimension_type_id,
+            'dimension_value_id' => $value->id,
+        ]];
     }
 
 }

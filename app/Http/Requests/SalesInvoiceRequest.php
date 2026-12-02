@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests;
 
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\Party;
 use App\Models\Store;
 use App\Support\Digits;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class SalesInvoiceRequest extends FormRequest
 {
@@ -83,6 +86,52 @@ class SalesInvoiceRequest extends FormRequest
             'items.*.discount_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
             'items.*.tax_rate' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,2'],
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $storeId = Store::query()->where('code', 'MAIN')->value('id');
+
+            foreach ([
+                'cost_center_id' => 'cost_center',
+                'profit_center_id' => 'profit_center',
+            ] as $field => $typeCode) {
+                $valueId = $this->input($field);
+
+                if ($valueId === null || $valueId === '') {
+                    continue;
+                }
+
+                $type = DimensionType::query()
+                    ->where('code', $typeCode)
+                    ->where('is_active', true)
+                    ->where(function ($query) use ($storeId): void {
+                        $query->whereNull('store_id')
+                            ->orWhere('store_id', $storeId);
+                    })
+                    ->orderByRaw('store_id IS NULL ASC')
+                    ->first();
+
+                $valid = $type !== null && DimensionValue::query()
+                    ->whereKey((int) $valueId)
+                    ->where('dimension_type_id', $type->id)
+                    ->where('store_id', $storeId)
+                    ->where('is_active', true)
+                    ->exists();
+
+                if (! $valid) {
+                    $validator->errors()->add($field, 'مقدار تفصیلی انتخاب‌شده از نوع صحیح نیست.');
+                }
+            }
+        }];
     }
 
     protected function prepareForValidation(): void

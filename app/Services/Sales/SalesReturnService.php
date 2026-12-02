@@ -9,6 +9,7 @@ use App\Enums\InvoiceType;
 use App\Enums\ProductSerialStatus;
 use App\Models\AccountingPeriod;
 use App\Models\InventoryMovement;
+use App\Models\DimensionValue;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Product;
@@ -135,6 +136,8 @@ class SalesReturnService
                     'supplier_id' => null,
                     'parent_invoice_id' => $original->id,
                     'party_snapshot' => $this->partySnapshots->capture($original->customer->party),
+                    'cost_center_dimension_value_id' => $original->cost_center_dimension_value_id,
+                    'profit_center_dimension_value_id' => $original->profit_center_dimension_value_id,
                     'subtotal' => '0.00',
                     'discount_total' => '0.00',
                     'tax_total' => '0.00',
@@ -624,12 +627,15 @@ class SalesReturnService
                 'total' => $total,
             ])->save();
             $taxable = Decimal::subtract($total, $taxTotal, 2);
+            $costCenterDimensions = $this->invoiceCenterPayload($return, 'cost_center');
+            $profitCenterDimensions = $this->invoiceCenterPayload($return, 'profit_center');
             $lines = [
                 [
                     'account_id' => $this->settings->defaultAccountId('sales_returns', $return->store_id),
                     'debit' => $taxable,
                     'credit' => '0.00',
                     'description' => 'برگشت درآمد فروش',
+                    'dimensions' => $profitCenterDimensions,
                 ],
                 [
                     'account_id' => $this->settings->defaultAccountId('accounts_receivable', $return->store_id),
@@ -646,12 +652,14 @@ class SalesReturnService
                     'debit' => $costTotal,
                     'credit' => '0.00',
                     'description' => 'افزایش موجودی از برگشت فروش',
+                    'dimensions' => $costCenterDimensions,
                 ];
                 $lines[] = [
                     'account_id' => $this->settings->defaultAccountId('cogs', $return->store_id),
                     'debit' => '0.00',
                     'credit' => $costTotal,
                     'description' => 'برگشت بهای تمام‌شده',
+                    'dimensions' => $costCenterDimensions,
                 ];
             }
 
@@ -929,4 +937,29 @@ class SalesReturnService
             throw new DomainException('این برگشت قبلاً با انبار دیگری تأیید شده است.');
         }
     }
+
+    /**
+     * @return array<int, array{dimension_type_id: int, dimension_value_id: int}>
+     */
+    private function invoiceCenterPayload(Invoice $invoice, string $typeCode): array
+    {
+        $valueId = $typeCode === 'cost_center'
+            ? $invoice->cost_center_dimension_value_id
+            : $invoice->profit_center_dimension_value_id;
+
+        if ($valueId === null) {
+            return [];
+        }
+
+        $value = DimensionValue::query()
+            ->whereKey($valueId)
+            ->whereHas('type', fn ($query) => $query->where('code', $typeCode))
+            ->first(['id', 'dimension_type_id']);
+
+        return $value === null ? [] : [[
+            'dimension_type_id' => $value->dimension_type_id,
+            'dimension_value_id' => $value->id,
+        ]];
+    }
+
 }

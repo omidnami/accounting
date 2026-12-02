@@ -6,6 +6,8 @@ use App\Enums\InvoiceType;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
 use App\Models\Currency;
+use App\Models\DimensionType;
+use App\Models\DimensionValue;
 use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
@@ -517,4 +519,45 @@ it('stores a foreign currency purchase draft with its rate', function () {
     expect($invoice->currency_id)->toBe($usd->id)
         ->and($invoice->exchange_rate_snapshot)->toBe('1000000.00000000')
         ->and($invoice->total)->toBe('440.00');
+});
+
+
+it('applies a cost center to stock purchase journal lines', function () {
+    $context = purchaseUiContext(UserRole::Manager);
+    $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $costCenter = DimensionValue::query()->create([
+        'dimension_type_id' => $costType->id,
+        'store_id' => $context['store']->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'PUR-CC',
+        'name' => 'مرکز هزینه خرید',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->post(route('purchases.store'), purchaseUiPayload($context, [
+            'cost_center_id' => $costCenter->id,
+        ]))
+        ->assertRedirect();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    $this->actingAs($context['user'])
+        ->post(route('purchases.confirm', $invoice), [
+            'warehouse_id' => $context['warehouse']->id,
+        ])
+        ->assertRedirect();
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('status', 'posted')
+        ->firstOrFail();
+    $inventoryAccountId = app(\App\Services\Accounting\SettingService::class)
+        ->defaultAccountId('inventory', $context['store']->id);
+    $inventoryLine = $entry->lines()->where('account_id', $inventoryAccountId)->firstOrFail();
+
+    expect($inventoryLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue();
 });

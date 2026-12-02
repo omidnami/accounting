@@ -9,6 +9,7 @@ use App\Enums\InvoiceType;
 use App\Enums\ProductSerialStatus;
 use App\Models\AccountingPeriod;
 use App\Models\InventoryMovement;
+use App\Models\DimensionValue;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Product;
@@ -143,6 +144,8 @@ class PurchaseReturnService
                     'supplier_id' => $original->supplier_id,
                     'parent_invoice_id' => $original->id,
                     'party_snapshot' => $this->partySnapshots->capture($original->supplier->party),
+                    'cost_center_dimension_value_id' => $original->cost_center_dimension_value_id,
+                    'profit_center_dimension_value_id' => $original->profit_center_dimension_value_id,
                     'subtotal' => '0.00',
                     'discount_total' => '0.00',
                     'tax_total' => '0.00',
@@ -636,6 +639,8 @@ class PurchaseReturnService
                 $taxTotal,
                 Decimal::MONEY_SCALE,
             );
+            $costCenterDimensions = $this->invoiceCenterPayload($return, 'cost_center');
+            $profitCenterDimensions = $this->invoiceCenterPayload($return, 'profit_center');
             $lines = [
                 [
                     'account_id' => $this->settings->defaultAccountId('accounts_payable', $return->store_id),
@@ -652,6 +657,7 @@ class PurchaseReturnService
                     'debit' => '0.00',
                     'credit' => $inventoryCost,
                     'description' => 'کاهش موجودی انبار',
+                    'dimensions' => $costCenterDimensions,
                 ];
             }
 
@@ -661,6 +667,7 @@ class PurchaseReturnService
                     'debit' => '0.00',
                     'credit' => $serviceCost,
                     'description' => 'برگشت هزینه خدمات و کالای غیرانباری',
+                    'dimensions' => [...$costCenterDimensions, ...$profitCenterDimensions],
                 ];
             }
 
@@ -685,12 +692,14 @@ class PurchaseReturnService
                         'debit' => '0.00',
                         'credit' => $difference,
                         'description' => 'اختلاف قیمت برگشت خرید',
+                        'dimensions' => $costCenterDimensions,
                     ]
                     : [
                         'account_id' => $differenceAccount,
                         'debit' => ltrim($difference, '-'),
                         'credit' => '0.00',
                         'description' => 'اختلاف قیمت برگشت خرید',
+                        'dimensions' => $costCenterDimensions,
                     ];
             }
 
@@ -932,4 +941,29 @@ class PurchaseReturnService
             throw new DomainException('این برگشت قبلاً با انبار دیگری تأیید شده است.');
         }
     }
+
+    /**
+     * @return array<int, array{dimension_type_id: int, dimension_value_id: int}>
+     */
+    private function invoiceCenterPayload(Invoice $invoice, string $typeCode): array
+    {
+        $valueId = $typeCode === 'cost_center'
+            ? $invoice->cost_center_dimension_value_id
+            : $invoice->profit_center_dimension_value_id;
+
+        if ($valueId === null) {
+            return [];
+        }
+
+        $value = DimensionValue::query()
+            ->whereKey($valueId)
+            ->whereHas('type', fn ($query) => $query->where('code', $typeCode))
+            ->first(['id', 'dimension_type_id']);
+
+        return $value === null ? [] : [[
+            'dimension_type_id' => $value->dimension_type_id,
+            'dimension_value_id' => $value->id,
+        ]];
+    }
+
 }

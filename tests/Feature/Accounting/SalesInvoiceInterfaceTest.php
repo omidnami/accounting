@@ -659,14 +659,38 @@ it('applies invoice cost and profit centers to journal lines', function () {
         ->where('source_id', $invoice->id)
         ->where('status', 'posted')
         ->firstOrFail();
+    $settings = app(\App\Services\Accounting\SettingService::class);
     $salesLine = $entry->lines()
-        ->where('account_id', $context['store']->id === null ? 0 : $invoice->items()->first()->product_id)
-        ->first();
+        ->where('account_id', $settings->defaultAccountId('sales', $context['store']->id))
+        ->firstOrFail();
+    $cogsLine = $entry->lines()
+        ->where('account_id', $settings->defaultAccountId('cogs', $context['store']->id))
+        ->firstOrFail();
 
-    $salesAccountId = app(\App\Services\Accounting\SettingService::class)
-        ->defaultAccountId('sales', $context['store']->id);
-    $salesLine = $entry->lines()->where('account_id', $salesAccountId)->firstOrFail();
+    expect($salesLine->dimensions()->where('dimension_type_id', $profitType->id)->exists())->toBeTrue()
+        ->and($cogsLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue();
+});
 
-    expect($salesLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue()
-        ->and($salesLine->dimensions()->where('dimension_type_id', $profitType->id)->exists())->toBeTrue();
+
+it('rejects an invoice center with the wrong dimension type', function () {
+    $context = salesUiContext(UserRole::Manager);
+    $profitType = DimensionType::query()->where('code', 'profit_center')->firstOrFail();
+    $profit = DimensionValue::query()->create([
+        'dimension_type_id' => $profitType->id,
+        'store_id' => $context['store']->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'WRONG-PROFIT',
+        'name' => 'مرکز سود اشتباه',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->from(route('sales.create'))
+        ->post(route('sales.store'), salesInvoicePayload($context, [
+            'cost_center_id' => $profit->id,
+        ]))
+        ->assertRedirect(route('sales.create'))
+        ->assertSessionHasErrors('cost_center_id');
 });
