@@ -81,11 +81,24 @@ class Party extends Model
         return $this->hasMany(DocumentPartyRole::class);
     }
 
-    public function hasRole(string $code): bool
+    public function hasRole(string $code, ?string $date = null): bool
     {
+        $date ??= now()->toDateString();
+
         return $this->roleAssignments()
             ->where('is_active', true)
-            ->whereHas('role', fn ($query) => $query->where('code', $code))
+            ->whereDate('valid_from', '<=', $date)
+            ->where(function ($query) use ($date): void {
+                $query->whereNull('valid_to')
+                    ->orWhereDate('valid_to', '>=', $date);
+            })
+            ->whereHas('role', function ($query) use ($code): void {
+                $query->where('code', $code)
+                    ->where(function ($query): void {
+                        $query->whereNull('store_id')
+                            ->orWhere('store_id', $this->store_id);
+                    });
+            })
             ->exists();
     }
 
@@ -94,25 +107,62 @@ class Party extends Model
         $role = PartyRole::query()
             ->where('code', $code)
             ->where('is_active', true)
-            ->orderByRaw('store_id IS NULL DESC')
+            ->where(function ($query): void {
+                $query->whereNull('store_id')
+                    ->orWhere('store_id', $this->store_id);
+            })
+            ->orderByRaw('store_id IS NULL ASC')
             ->first();
 
         if (! $role) {
-            $role = PartyRole::query()->firstOrCreate(
-                ['store_id' => null, 'code' => $code],
-                [
-                    'name' => $code,
-                    'is_system' => false,
-                    'is_active' => true,
-                    'version' => 1,
-                ],
-            );
+            $exists = PartyRole::query()
+                ->where('code', $code)
+                ->where(function ($query): void {
+                    $query->whereNull('store_id')
+                        ->orWhere('store_id', $this->store_id);
+                })
+                ->exists();
+
+            if ($exists) {
+                throw new \DomainException("نقش «{$code}» فعال نیست.");
+            }
+
+            $role = PartyRole::query()->create([
+                'store_id' => null,
+                'code' => $code,
+                'name' => $code,
+                'is_system' => false,
+                'is_active' => true,
+                'version' => 1,
+            ]);
+
+            foreach (['individual', 'organization'] as $entityType) {
+                $role->entityTypes()->create(['entity_type' => $entityType]);
+            }
+        }
+
+        $allowedEntityTypes = $role->entityTypes()->pluck('entity_type');
+
+        if ($allowedEntityTypes->isNotEmpty()
+            && ! $allowedEntityTypes->contains($this->entity_type->value)) {
+            throw new \DomainException("نقش «{$role->code}» برای نوع شخص این طرف‌حساب مجاز نیست.");
         }
 
         $assignment = $this->roleAssignments()
             ->where('party_role_id', $role->id)
             ->orderByDesc('valid_from')
             ->first();
+
+        if ($isActive) {
+            $this->roleAssignments()
+                ->where('party_role_id', $role->id)
+                ->where('is_active', true)
+                ->when($assignment !== null, fn ($query) => $query->whereKeyNot($assignment->id))
+                ->update([
+                    'is_active' => false,
+                    'valid_to' => now()->toDateString(),
+                ]);
+        }
 
         if ($assignment === null) {
             return $this->roleAssignments()->create([

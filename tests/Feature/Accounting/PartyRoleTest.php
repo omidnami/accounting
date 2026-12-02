@@ -1,8 +1,10 @@
 <?php
 
+use App\Enums\PartyEntityType;
 use App\Models\DocumentPartyRole;
 use App\Models\Party;
 use App\Models\PartyRole;
+use App\Models\PartyRoleAssignment;
 use App\Models\Store;
 use Database\Seeders\AccountSeeder;
 
@@ -80,4 +82,77 @@ it('stores a document party role snapshot', function () {
 
     expect($documentRole->party_role_snapshot['code'])->toBe('customer')
         ->and($documentRole->party_snapshot['code'])->toBe('ROLE-PARTY-1');
+});
+
+
+it('ignores a role that belongs to another store', function () {
+    ['store' => $store, 'party' => $party] = partyRoleContext();
+    $otherStore = Store::query()->create([
+        'code' => 'ROLE-OTHER',
+        'name' => 'فروشگاه دیگر',
+    ]);
+    $otherRole = PartyRole::query()->create([
+        'store_id' => $otherStore->id,
+        'code' => 'customer',
+        'name' => 'مشتری فروشگاه دیگر',
+        'is_system' => false,
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    $assignment = $party->syncRole('customer', true);
+
+    expect($assignment->party_role_id)->not->toBe($otherRole->id)
+        ->and($assignment->role->store_id)->toBeNull();
+});
+
+it('rejects a role that does not allow the party entity type', function () {
+    ['party' => $party] = partyRoleContext();
+    $role = PartyRole::query()->create([
+        'store_id' => null,
+        'code' => 'organization_only',
+        'name' => 'فقط حقوقی',
+        'is_system' => false,
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $role->entityTypes()->create(['entity_type' => 'individual']);
+
+    expect(fn () => $party->syncRole('organization_only', true))
+        ->toThrow(DomainException::class);
+});
+
+it('does not treat an expired assignment as active', function () {
+    ['party' => $party] = partyRoleContext();
+    $assignment = $party->syncRole('customer', true);
+    $assignment->forceFill([
+        'valid_from' => now()->subDays(5)->toDateString(),
+        'valid_to' => now()->subDay()->toDateString(),
+        'is_active' => true,
+    ])->save();
+
+    expect($party->fresh()->hasRole('customer'))->toBeFalse();
+});
+
+it('keeps only one active assignment per party and role', function () {
+    ['party' => $party] = partyRoleContext();
+    $first = $party->syncRole('customer', true);
+    $roleId = $first->party_role_id;
+
+    PartyRoleAssignment::query()->create([
+        'party_id' => $party->id,
+        'party_role_id' => $roleId,
+        'store_id' => $party->store_id,
+        'is_active' => true,
+        'valid_from' => now()->subDay()->toDateString(),
+        'version' => 1,
+    ]);
+
+    $party->syncRole('customer', true);
+
+    expect(PartyRoleAssignment::query()
+        ->where('party_id', $party->id)
+        ->where('party_role_id', $roleId)
+        ->where('is_active', true)
+        ->count())->toBe(1);
 });
