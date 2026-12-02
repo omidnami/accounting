@@ -15,6 +15,7 @@ use App\Models\Branch;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\FiscalYear;
+use App\Models\InventoryOpening;
 use App\Models\JournalEntry;
 use App\Models\Party;
 use App\Models\Store;
@@ -706,6 +707,18 @@ class ManualJournalService
 
         if ($otherOpening) {
             throw new DomainException('برای این شعبه و سال مالی قبلاً سند مانده افتتاحیه ایجاد شده است.');
+        }
+
+        $inventoryOpeningExists = JournalEntry::query()
+            ->where('store_id', $store->id)
+            ->where('branch_id', $branch->id)
+            ->where('fiscal_year_id', $fiscalYear->id)
+            ->where('entry_kind', JournalEntryKind::Opening)
+            ->where('source_type', InventoryOpening::class)
+            ->exists();
+
+        if ($inventoryOpeningExists) {
+            throw new DomainException('برای این شعبه ابتدا موجودی افتتاحیه ثبت شده است؛ سند افتتاحیه دستی مجاز نیست.');
         }
 
         $postedActivity = JournalEntry::query()

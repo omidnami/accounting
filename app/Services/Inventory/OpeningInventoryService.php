@@ -11,6 +11,7 @@ use App\Models\FiscalYear;
 use App\Models\InventoryMovement;
 use App\Models\InventoryOpening;
 use App\Models\InventoryOpeningItem;
+use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use App\Models\Product;
 use App\Models\ProductBatch;
@@ -95,6 +96,18 @@ class OpeningInventoryService
                     (int) $fiscalYear->id,
                     $openingDate,
                 );
+
+                $manualOpeningExists = JournalEntry::query()
+                    ->where('store_id', $branch->store_id)
+                    ->where('branch_id', $branch->id)
+                    ->where('fiscal_year_id', $fiscalYear->id)
+                    ->where('entry_kind', 'opening')
+                    ->whereNull('source_type')
+                    ->exists();
+
+                if ($manualOpeningExists) {
+                    throw new DomainException('برای این شعبه سند افتتاحیه دستی ثبت شده است؛ موجودی افتتاحیه مجاز نیست.');
+                }
                 $products = $this->validateItems($items);
                 $opening = InventoryOpening::query()->create([
                     'store_id' => $branch->store_id,

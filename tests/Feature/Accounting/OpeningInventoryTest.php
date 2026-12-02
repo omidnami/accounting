@@ -11,6 +11,7 @@ use App\Services\Inventory\OpeningInventoryService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Database\Seeders\StoreSeeder;
+use Illuminate\Support\Facades\DB;
 
 function openingInventoryContext(): array
 {
@@ -141,4 +142,38 @@ it('rolls back the entire opening when one item is invalid', function () {
     expect(InventoryOpening::query()->count())->toBe(0)
         ->and(InventoryMovement::query()->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+
+it('blocks inventory opening when a manual opening exists', function () {
+    $context = openingInventoryContext();
+    $period = $context['year']->periods()->firstOrFail();
+
+    DB::table('journal_entries')->insert([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['year']->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'MANUAL-OPENING-1',
+        'entry_date' => $context['year']->starts_on->toDateString(),
+        'description' => 'مانده افتتاحیه دستی',
+        'status' => 'draft',
+        'entry_kind' => 'opening',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    expect(fn () => app(OpeningInventoryService::class)->open(
+        $context['branch'],
+        $context['warehouse'],
+        $context['year'],
+        $context['year']->starts_on->toDateString(),
+        [[
+            'product_id' => $context['product']->id,
+            'quantity' => '1',
+            'unit_cost' => '100',
+        ]],
+        $context['manager'],
+        'blocked-opening',
+    ))->toThrow(DomainException::class);
 });
