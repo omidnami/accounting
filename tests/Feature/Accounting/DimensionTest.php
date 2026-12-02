@@ -465,3 +465,94 @@ it('copies currency and custom dimensions on reversal', function () {
         ->and($reversal->exchange_rate_snapshot)->toBe('1000000.00000000')
         ->and($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });
+
+
+it('keeps branch_scope_id in sync with branch_id', function () {
+    ['store' => $store, 'branch' => $branch] = dimensionContext();
+    $type = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $value = DimensionValue::query()->create([
+        'dimension_type_id' => $type->id,
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'source_kind' => 'custom',
+        'code' => 'CC-BRANCH',
+        'name' => 'مرکز هزینهٔ شعبه',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    expect($value->branch_scope_id)->toBe($branch->id);
+});
+
+it('rejects a party dimension when the line has no party', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $party = Party::query()->create([
+        'store_id' => $store->id,
+        'code' => 'DIM-NO-PARTY',
+        'name' => 'طرف بدون اتصال',
+        'is_active' => true,
+    ]);
+    $partyType = DimensionType::query()->where('code', 'party')->firstOrFail();
+    $partyValue = app(DimensionService::class)->partyValue($store, $party);
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+
+    expect(fn () => app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-NO-PARTY-DIM',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند بدون طرف‌حساب',
+    ], [
+        [
+            'account_id' => $cash->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $partyType->id, 'dimension_value_id' => $partyValue->id],
+            ],
+        ],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]))->toThrow(DomainException::class);
+});
+
+it('rejects a default dimension value with the wrong type', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $costCenterType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
+    $wrongDefault = DimensionValue::query()->create([
+        'dimension_type_id' => $costCenterType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'WRONG-DEFAULT',
+        'name' => 'پیش‌فرض اشتباه',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    AccountDimensionRequirement::query()->create([
+        'account_id' => $sales->id,
+        'store_id' => $store->id,
+        'dimension_type_id' => $projectType->id,
+        'required' => true,
+        'default_dimension_value_id' => $wrongDefault->id,
+        'version' => 1,
+    ]);
+
+    expect(fn () => app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-WRONG-DEFAULT',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند پیش‌فرض اشتباه',
+    ], [
+        ['account_id' => $cash->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]))->toThrow(DomainException::class);
+});

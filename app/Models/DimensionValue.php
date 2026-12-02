@@ -26,6 +26,13 @@ class DimensionValue extends Model
         'version',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(function (DimensionValue $value): void {
+            $value->branch_scope_id = $value->branch_id ?? 0;
+        });
+    }
+
     protected function casts(): array
     {
         return [

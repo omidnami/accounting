@@ -213,6 +213,7 @@ class DimensionService
             if ($requirement->default_dimension_value_id !== null) {
                 $default = DimensionValue::query()
                     ->whereKey($requirement->default_dimension_value_id)
+                    ->where('dimension_type_id', $requirement->dimension_type_id)
                     ->where('store_id', $store->id)
                     ->where('is_active', true)
                     ->first();

@@ -328,6 +328,7 @@ class StockCountService
                         'description' => "تعدیل موجودی شمارش {$locked->count_number}",
                         'source_type' => $locked->getMorphClass(),
                         'source_id' => $locked->id,
+                        'warehouse_id' => $warehouse->id,
                         'created_by' => $approver->id,
                     ],
                     $lines,

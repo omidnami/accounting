@@ -186,6 +186,7 @@ class OpeningInventoryService
                         'description' => 'سند افتتاحیه موجودی',
                         'source_type' => $opening->getMorphClass(),
                         'source_id' => $opening->id,
+                        'warehouse_id' => $warehouse->id,
                         'created_by' => $actor->id,
                     ],
                     [
