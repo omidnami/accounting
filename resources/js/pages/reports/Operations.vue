@@ -49,6 +49,18 @@ type AgingReport = {
     buckets: Record<string, string>;
     total: string;
 };
+type CenterRow = {
+    dimension_value_id: number | null;
+    code: string | null;
+    name: string;
+    invoice_count: number;
+    total: string;
+};
+type CenterReport = {
+    rows: CenterRow[];
+    unassigned: CenterRow | null;
+    totals: { invoice_count: number; total: string };
+};
 type SalesReport = {
     summary: {
         revenue: string;
@@ -105,6 +117,10 @@ const props = defineProps<{
     receivablesAging: AgingReport;
     payablesAging: AgingReport;
     sales: SalesReport;
+    centerOperations: {
+        sales: CenterReport;
+        purchases: CenterReport;
+    };
 }>();
 
 const tabs = [
@@ -113,6 +129,18 @@ const tabs = [
     { key: 'sales', label: 'فروش و سود کالا', icon: BarChart3 },
 ] as const;
 const activeTab = ref<(typeof tabs)[number]['key']>('statement');
+const centerSections = computed<Array<{ title: string; report: CenterReport }>>(
+    () => [
+        {
+            title: 'فروش به تفکیک مرکز سود',
+            report: props.centerOperations.sales,
+        },
+        {
+            title: 'خرید به تفکیک مرکز هزینه',
+            report: props.centerOperations.purchases,
+        },
+    ],
+);
 const agingSide = ref<'receivable' | 'payable'>('receivable');
 const from = ref(props.filters.from);
 const to = ref(props.filters.to);
@@ -670,6 +698,71 @@ defineOptions({
         </template>
 
         <template v-else>
+            <div class="grid gap-4 xl:grid-cols-2">
+                <section
+                    v-for="section in centerSections"
+                    :key="section.title"
+                    class="overflow-hidden rounded-2xl border bg-card shadow-sm"
+                >
+                    <div
+                        class="flex items-center justify-between border-b px-4 py-3"
+                    >
+                        <h3 class="text-xs font-bold">{{ section.title }}</h3>
+                        <span class="text-[10px] text-muted-foreground">
+                            {{ section.report.totals.invoice_count }} فاکتور ·
+                            {{
+                                money.format(
+                                    Number(section.report.totals.total),
+                                )
+                            }}
+                        </span>
+                    </div>
+                    <table class="w-full text-[11px]">
+                        <thead class="bg-muted/40 text-muted-foreground">
+                            <tr>
+                                <th class="px-3 py-2 text-right">مرکز</th>
+                                <th class="px-3 py-2 text-center">تعداد</th>
+                                <th class="px-3 py-2 text-left">مبلغ</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            <tr
+                                v-for="row in [
+                                    ...section.report.rows,
+                                    ...(section.report.unassigned
+                                        ? [section.report.unassigned]
+                                        : []),
+                                ]"
+                                :key="row.code ?? 'unassigned'"
+                            >
+                                <td class="px-3 py-2">
+                                    {{ row.name }}
+                                </td>
+                                <td class="px-3 py-2 text-center">
+                                    {{ row.invoice_count }}
+                                </td>
+                                <td class="px-3 py-2 text-left tabular-nums">
+                                    {{ money.format(Number(row.total)) }}
+                                </td>
+                            </tr>
+                            <tr
+                                v-if="
+                                    section.report.rows.length === 0 &&
+                                    !section.report.unassigned
+                                "
+                            >
+                                <td
+                                    colspan="3"
+                                    class="px-3 py-6 text-center text-muted-foreground"
+                                >
+                                    داده‌ای ثبت نشده است.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </section>
+            </div>
+
             <div
                 v-if="!sales.summary.cogs_complete"
                 class="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-700 dark:text-amber-300"

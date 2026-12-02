@@ -19,7 +19,15 @@ class DimensionSummaryReportService
         ?int $branchId,
         string $typeCode,
     ): array {
-        $type = DimensionType::query()->where('code', $typeCode)->where('is_active', true)->first();
+        $type = DimensionType::query()
+            ->where('code', $typeCode)
+            ->where('is_active', true)
+            ->where(function ($query) use ($store): void {
+                $query->whereNull('store_id')
+                    ->orWhere('store_id', $store->id);
+            })
+            ->orderByRaw('store_id IS NULL ASC')
+            ->first();
 
         if (! $type) {
             return [

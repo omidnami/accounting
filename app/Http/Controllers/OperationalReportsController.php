@@ -7,6 +7,7 @@ use App\Models\Party;
 use App\Models\Store;
 use App\Services\Branches\BranchContextService;
 use App\Services\Reporting\AgingReportService;
+use App\Services\Reporting\CenterOperationsReportService;
 use App\Services\Reporting\PartyStatementReportService;
 use App\Services\Reporting\SalesOperationsReportService;
 use App\Support\ReportDateRange;
@@ -22,6 +23,7 @@ class OperationalReportsController extends Controller
         PartyStatementReportService $statements,
         AgingReportService $aging,
         SalesOperationsReportService $sales,
+        CenterOperationsReportService $centers,
         BranchContextService $branches,
     ): Response {
         abort_unless($request->user()?->canViewFinancialReports(), 403);
@@ -100,6 +102,7 @@ class OperationalReportsController extends Controller
                 $branchId,
                 (int) ($validated['aging_page'] ?? 1),
             ),
+            'centerOperations' => $centers->report($store, $from, $to, $branchId),
             'sales' => $sales->pageReport(
                 $store->id,
                 $from,
