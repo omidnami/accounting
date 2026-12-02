@@ -34,6 +34,7 @@ class PartyController extends Controller
         $role = $validated['role'] ?? null;
         $status = $validated['status'] ?? null;
         $baseQuery = Party::query()->where('store_id', $store->id);
+        $today = now()->toDateString();
 
         $parties = (clone $baseQuery)
             ->with([
@@ -68,7 +69,10 @@ class PartyController extends Controller
                 'email' => $party->email,
                 'is_active' => $party->is_active,
                 'roles' => $party->roleAssignments
-                    ->where('is_active', true)
+                    ->filter(fn ($assignment): bool => $assignment->is_active
+                        && $assignment->valid_from->toDateString() <= $today
+                        && ($assignment->valid_to === null
+                            || $assignment->valid_to->toDateString() >= $today))
                     ->pluck('role.code')
                     ->filter()
                     ->unique()
@@ -97,12 +101,20 @@ class PartyController extends Controller
                     ->where('is_active', true)
                     ->whereHas('roleAssignments', fn (Builder $query) => $query
                         ->where('is_active', true)
+                        ->whereDate('valid_from', '<=', $today)
+                        ->where(fn (Builder $query) => $query
+                            ->whereNull('valid_to')
+                            ->orWhereDate('valid_to', '>=', $today))
                         ->whereHas('role', fn (Builder $query) => $query->where('code', 'customer')))
                     ->count(),
                 'suppliers' => (clone $baseQuery)
                     ->where('is_active', true)
                     ->whereHas('roleAssignments', fn (Builder $query) => $query
                         ->where('is_active', true)
+                        ->whereDate('valid_from', '<=', $today)
+                        ->where(fn (Builder $query) => $query
+                            ->whereNull('valid_to')
+                            ->orWhereDate('valid_to', '>=', $today))
                         ->whereHas('role', fn (Builder $query) => $query->where('code', 'supplier')))
                     ->count(),
             ],
@@ -195,7 +207,10 @@ class PartyController extends Controller
                     'is_active' => $party->supplier->is_active,
                 ],
                 'role_codes' => $party->roleAssignments
-                    ->where('is_active', true)
+                    ->filter(fn ($assignment): bool => $assignment->is_active
+                        && $assignment->valid_from->toDateString() <= now()->toDateString()
+                        && ($assignment->valid_to === null
+                            || $assignment->valid_to->toDateString() >= now()->toDateString()))
                     ->pluck('role.code')
                     ->filter()
                     ->unique()
