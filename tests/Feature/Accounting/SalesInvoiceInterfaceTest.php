@@ -566,3 +566,39 @@ it('requires an exchange rate for a foreign currency sales draft', function () {
         ->assertRedirect(route('sales.create'))
         ->assertSessionHasErrors('exchange_rate');
 });
+
+
+it('posts a foreign currency invoice with currency and original amounts', function () {
+    $context = salesUiContext(UserRole::Manager);
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.store'), salesInvoicePayload($context, [
+            'currency_id' => $usd->id,
+            'exchange_rate' => '1000000',
+        ]))
+        ->assertRedirect();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    $this->actingAs($context['user'])
+        ->post(route('sales.confirm', $invoice), [
+            'warehouse_id' => $context['warehouse']->id,
+        ])
+        ->assertRedirect();
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('status', 'posted')
+        ->firstOrFail();
+
+    expect($entry->currency_id)->toBe($usd->id)
+        ->and($entry->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($entry->lines()->where('debit', '440.00')->firstOrFail()->original_debit)->toBe('0.0004');
+});

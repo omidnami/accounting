@@ -152,3 +152,33 @@ it('forbids non-managers from applying the account pack', function () {
         ->post(route('account-pack.apply'))
         ->assertForbidden();
 });
+
+
+it('rejects a mapping target with the wrong account nature', function () {
+    ['store' => $store, 'manager' => $manager] = accountPackSettingsContext();
+    $class = Account::query()->where('store_id', $store->id)->where('code', '5100')->firstOrFail();
+    $expense = Account::query()->create([
+        'store_id' => $store->id,
+        'parent_id' => $class->id,
+        'code' => '5199',
+        'name' => 'هزینه آزمایشی',
+        'type' => AccountType::Expense,
+        'level' => AccountLevel::Subsidiary,
+        'normal_balance' => NormalBalance::Debit,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($manager)
+        ->from(route('account-pack.edit'))
+        ->patch(route('account-pack.update'), [
+            'mappings' => ['cash' => $expense->id],
+        ])
+        ->assertRedirect(route('account-pack.edit'))
+        ->assertSessionHasErrors('mappings');
+
+    expect(AccountMapping::query()
+        ->where('store_id', $store->id)
+        ->where('mapping_key', 'cash')
+        ->firstOrFail()
+        ->account->code)->toBe('1101');
+});

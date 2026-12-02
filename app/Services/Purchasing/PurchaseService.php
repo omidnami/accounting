@@ -459,6 +459,8 @@ class PurchaseService
                     'source_type' => $lockedInvoice->getMorphClass(),
                     'source_id' => $lockedInvoice->id,
                     'warehouse_id' => $warehouseId,
+                    'currency_id' => $lockedInvoice->currency_id,
+                    'exchange_rate_snapshot' => $lockedInvoice->exchange_rate_snapshot ?? 1,
                     'created_by' => $approver->id,
                 ],
                 $lines,

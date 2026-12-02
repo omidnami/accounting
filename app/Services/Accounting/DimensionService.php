@@ -134,6 +134,19 @@ class DimensionService
                 throw new DomainException('مقدار تفصیلی انتخاب‌شده معتبر یا متعلق به این فروشگاه نیست.');
             }
 
+            $line->loadMissing('journalEntry');
+            $branchId = $line->journalEntry?->branch_id;
+
+            if ($value->branch_id !== null
+                && $branchId !== null
+                && (int) $value->branch_id !== (int) $branchId) {
+                throw new DomainException('مقدار تفصیلی متعلق به شعبهٔ سند نیست.');
+            }
+
+            if ($type->source_kind === 'party' && $line->party_id === null) {
+                throw new DomainException('برای تفصیلی طرف‌حساب، طرف‌حساب ردیف الزامی است.');
+            }
+
             $this->attach($line, $type, $value);
         }
     }

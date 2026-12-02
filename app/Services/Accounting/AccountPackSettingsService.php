@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\AccountMapping;
 use App\Models\AccountPack;
@@ -55,6 +56,50 @@ class AccountPackSettingsService
         'payroll_expense' => 'هزینه حقوق و دستمزد',
         'utilities_expense' => 'هزینه آب، برق و گاز',
         'bank_fees_expense' => 'هزینه‌های بانکی و مالی',
+    ];
+
+    /**
+     * @var array<string, AccountType>
+     */
+    private array $expectedTypes = [
+        'cash' => AccountType::Asset,
+        'bank' => AccountType::Asset,
+        'card' => AccountType::Asset,
+        'accounts_receivable' => AccountType::Asset,
+        'checks_receivable' => AccountType::Asset,
+        'inventory' => AccountType::Asset,
+        'goods_in_transit' => AccountType::Asset,
+        'supplier_advances' => AccountType::Asset,
+        'prepaid_expenses' => AccountType::Asset,
+        'fixed_assets' => AccountType::Asset,
+        'vat_receivable' => AccountType::Asset,
+        'accounts_payable' => AccountType::Liability,
+        'checks_payable' => AccountType::Liability,
+        'vat_payable' => AccountType::Liability,
+        'customer_advances' => AccountType::Liability,
+        'accrued_expenses' => AccountType::Liability,
+        'capital' => AccountType::Equity,
+        'drawings' => AccountType::Equity,
+        'retained_earnings' => AccountType::Equity,
+        'opening_balance_equity' => AccountType::Equity,
+        'sales' => AccountType::Revenue,
+        'sales_returns' => AccountType::Revenue,
+        'sales_discounts' => AccountType::Revenue,
+        'inventory_adjustment_gain' => AccountType::Revenue,
+        'other_income' => AccountType::Revenue,
+        'interest_income' => AccountType::Revenue,
+        'realized_fx_gain' => AccountType::Revenue,
+        'cogs' => AccountType::Expense,
+        'services_expense' => AccountType::Expense,
+        'purchase_return_difference' => AccountType::Expense,
+        'inventory_adjustment_loss' => AccountType::Expense,
+        'realized_fx_loss' => AccountType::Expense,
+        'currency_rounding_difference' => AccountType::Expense,
+        'misc_expense' => AccountType::Expense,
+        'rent_expense' => AccountType::Expense,
+        'payroll_expense' => AccountType::Expense,
+        'utilities_expense' => AccountType::Expense,
+        'bank_fees_expense' => AccountType::Expense,
     ];
 
     public function __construct(
@@ -141,6 +186,14 @@ class AccountPackSettingsService
 
         if (! $account->isSubsidiary()) {
             throw new DomainException('مقصد mapping باید یک حساب معین باشد.');
+        }
+
+        $expectedType = $this->expectedTypes[$mappingKey] ?? null;
+
+        if ($expectedType !== null && $account->type !== $expectedType) {
+            throw new DomainException(
+                "حساب انتخاب‌شده برای «{$mappingKey}» باید از ماهیت {$expectedType->value} باشد.",
+            );
         }
 
         $old = [

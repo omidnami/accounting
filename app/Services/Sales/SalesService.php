@@ -393,6 +393,8 @@ class SalesService
                     'source_type' => $locked->getMorphClass(),
                     'source_id' => $locked->id,
                     'warehouse_id' => $warehouseId,
+                    'currency_id' => $locked->currency_id,
+                    'exchange_rate_snapshot' => $locked->exchange_rate_snapshot ?? 1,
                     'created_by' => $approver->id,
                 ],
                 $lines,

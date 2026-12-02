@@ -314,3 +314,34 @@ it('captures the original total for a foreign currency invoice', function () {
         ->and($invoice->original_total)->toBe('1.0000')
         ->and($invoice->base_total)->toBe('1000000.00');
 });
+
+
+it('keeps foreign currency and original amounts on a base-amount journal entry', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period, 'account' => $account] = currencySnapshotContext();
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-FX-1',
+        'entry_date' => '2026-04-01',
+        'description' => 'سند ارزی با مبلغ پایه',
+        'currency_id' => $usd->id,
+        'exchange_rate_snapshot' => '1000000',
+    ], [
+        ['account_id' => $account->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $account->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    expect($entry->currency_id)->toBe($usd->id)
+        ->and($entry->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($entry->lines->first()->debit)->toBe('100.00')
+        ->and($entry->lines->first()->original_debit)->toBe('0.0001');
+});

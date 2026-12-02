@@ -60,18 +60,30 @@ class PostingService
                 CurrencyService::RATE_SCALE,
             );
 
+            if (Decimal::compare($attributes['exchange_rate_snapshot'], '1', CurrencyService::RATE_SCALE) !== 0
+                && ! Decimal::isPositive($attributes['exchange_rate_snapshot'])) {
+                throw new DomainException('نرخ تسعیر سند باید بزرگ‌تر از صفر باشد.');
+            }
+
             $entry = JournalEntry::query()->create($attributes);
 
             foreach (array_values($lines) as $index => $line) {
                 $requestedDimensions = $line['dimensions'] ?? [];
                 unset($line['dimensions']);
 
+                $hasOriginalAmounts = array_key_exists('original_debit', $line)
+                    || array_key_exists('original_credit', $line);
                 $originalDebit = Decimal::normalize($line['original_debit'] ?? $line['debit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
                 $originalCredit = Decimal::normalize($line['original_credit'] ?? $line['credit'] ?? 0, CurrencyService::ORIGINAL_SCALE);
 
                 if (Decimal::compare($attributes['exchange_rate_snapshot'], '1', CurrencyService::RATE_SCALE) !== 0) {
-                    $line['debit'] = Decimal::multiply($originalDebit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
-                    $line['credit'] = Decimal::multiply($originalCredit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
+                    if ($hasOriginalAmounts) {
+                        $line['debit'] = Decimal::multiply($originalDebit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
+                        $line['credit'] = Decimal::multiply($originalCredit, $attributes['exchange_rate_snapshot'], Decimal::MONEY_SCALE);
+                    } else {
+                        $originalDebit = Decimal::divide($line['debit'] ?? 0, $attributes['exchange_rate_snapshot'], CurrencyService::ORIGINAL_SCALE);
+                        $originalCredit = Decimal::divide($line['credit'] ?? 0, $attributes['exchange_rate_snapshot'], CurrencyService::ORIGINAL_SCALE);
+                    }
                 }
 
                 $createdLine = $entry->lines()->create([
@@ -255,6 +267,7 @@ class PostingService
             }
 
             $lines = $lockedOriginal->lines()
+                ->with('dimensions')
                 ->orderBy('sort_order')
                 ->get()
                 ->map(fn (JournalEntryLine $line): array => [
@@ -263,7 +276,13 @@ class PostingService
                     'party_snapshot' => $line->party_snapshot,
                     'debit' => $line->credit,
                     'credit' => $line->debit,
+                    'original_debit' => $line->original_credit ?? $line->credit,
+                    'original_credit' => $line->original_debit ?? $line->debit,
                     'description' => $line->description,
+                    'dimensions' => $line->dimensions->map(fn ($dimension): array => [
+                        'dimension_type_id' => $dimension->dimension_type_id,
+                        'dimension_value_id' => $dimension->dimension_value_id,
+                    ])->values()->all(),
                 ])
                 ->all();
 
@@ -279,6 +298,9 @@ class PostingService
                 'accounting_period_id' => $lockedOriginal->accounting_period_id,
                 'entry_kind' => JournalEntryKind::Reversal,
                 'entry_date' => $lockedOriginal->entry_date->toDateString(),
+                'description' => $attributes['description'] ?? "ابطال سند {$lockedOriginal->entry_number}",
+                'currency_id' => $lockedOriginal->currency_id,
+                'exchange_rate_snapshot' => $lockedOriginal->exchange_rate_snapshot,
                 'reversal_of_id' => $lockedOriginal->id,
                 'source_type' => $lockedOriginal->source_type,
                 'source_id' => $lockedOriginal->source_id,

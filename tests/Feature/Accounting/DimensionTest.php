@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Currency;
+use App\Models\Branch;
 use App\Models\AccountDimensionRequirement;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
@@ -8,6 +10,7 @@ use App\Models\Party;
 use App\Models\TreasuryAccount;
 use App\Models\Store;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
@@ -364,4 +367,101 @@ it('requires a configured dimension on posting', function () {
 
     expect($entry->lines()->where('account_id', $sales->id)->firstOrFail()
         ->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
+});
+
+
+it('rejects a dimension value from another branch', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $otherBranch = Branch::query()->create([
+        'store_id' => $store->id,
+        'code' => 'DIM-BR-2',
+        'name' => 'شعبه دوم',
+        'is_active' => true,
+    ]);
+    $otherWarehouse = Warehouse::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $otherBranch->id,
+        'code' => 'DIM-WH-2',
+        'name' => 'انبار شعبه دوم',
+        'is_active' => true,
+    ]);
+    $warehouseType = DimensionType::query()->where('code', 'warehouse')->firstOrFail();
+    $warehouseValue = app(DimensionService::class)->warehouseValue($store, $otherWarehouse);
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+
+    expect(fn () => app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-BRANCH-DIM',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند شعبهٔ نامناسب',
+    ], [
+        [
+            'account_id' => $cash->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $warehouseType->id, 'dimension_value_id' => $warehouseValue->id],
+            ],
+        ],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]))->toThrow(DomainException::class);
+});
+
+
+it('copies currency and custom dimensions on reversal', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+    $project = DimensionValue::query()->create([
+        'dimension_type_id' => $projectType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'REVERSAL-PROJECT',
+        'name' => 'پروژهٔ ابطال',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+    $usd = Currency::query()->create([
+        'code' => 'USD',
+        'name' => 'دلار',
+        'precision' => 2,
+        'is_active' => true,
+    ]);
+    $user = User::factory()->create();
+    $user->forceFill(['role' => 'manager'])->save();
+
+    $entry = app(PostingService::class)->post([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-REV-DIM',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند ابطال تفصیلی',
+        'currency_id' => $usd->id,
+        'exchange_rate_snapshot' => '1000000',
+    ], [
+        [
+            'account_id' => $cash->id,
+            'debit' => '100.00',
+            'credit' => '0.00',
+            'dimensions' => [
+                ['dimension_type_id' => $projectType->id, 'dimension_value_id' => $project->id],
+            ],
+        ],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ], $user);
+
+    $reversal = app(PostingService::class)->postReversal($entry, $user);
+    $line = $reversal->lines()->where('account_id', $cash->id)->firstOrFail();
+
+    expect($reversal->currency_id)->toBe($usd->id)
+        ->and($reversal->exchange_rate_snapshot)->toBe('1000000.00000000')
+        ->and($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });

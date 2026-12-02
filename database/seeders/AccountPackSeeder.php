@@ -58,17 +58,19 @@ class AccountPackSeeder extends Seeder
             })->values()->all();
 
             foreach ($items as $item) {
-                $pack->items()->updateOrCreate(
+                $pack->items()->firstOrCreate(
                     ['item_key' => $item['item_key']],
                     $item,
                 );
             }
 
-            $pack->forceFill([
-                'manifest_hash' => hash('sha256', json_encode($items, JSON_UNESCAPED_UNICODE) ?: ''),
-            ])->save();
+            if ($pack->manifest_hash === null) {
+                $pack->forceFill([
+                    'manifest_hash' => hash('sha256', json_encode($items, JSON_UNESCAPED_UNICODE) ?: ''),
+                ])->save();
+            }
 
-            StoreAccountPack::query()->updateOrCreate(
+            StoreAccountPack::query()->firstOrCreate(
                 ['store_id' => $store->id, 'account_pack_id' => $pack->id],
                 [
                     'applied_at' => now(),
@@ -85,7 +87,7 @@ class AccountPackSeeder extends Seeder
                     continue;
                 }
 
-                AccountMapping::query()->updateOrCreate(
+                AccountMapping::query()->firstOrCreate(
                     ['store_id' => $store->id, 'mapping_key' => $mappingKey],
                     [
                         'account_pack_id' => $pack->id,
