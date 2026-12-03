@@ -239,6 +239,7 @@
 | ۲۰۲۶-۱۲-۰۳ | C06 | جلوگیری از دوباره‌شماری Opening | بلاک Opening دستی و موجودی هم‌زمان در یک شعبه/سال؛ ۷۰۷ تست سبز | `bc322d7` |
 | ۲۰۲۶-۱۲-۰۴ | C06 | OpeningBatch واحد | جدول Batch/Line، GL/Party/Treasury/Inventory، یک JE و Idempotency؛ ۷۱۰ تست سبز | `2de7325` |
 | ۲۰۲۶-۱۲-۰۴ | C06 | UI افتتاحیهٔ واحد | صفحهٔ ثبت چندردیفی، انتخاب GL/Party/Treasury/Inventory، جمع بدهکار/بستانکار و تاریخچه؛ ۷۱۲ تست سبز | `0a6c061` |
+| ۲۰۲۶-۱۲-۰۴ | C06 | Reconciliation و ابطال OpeningBatch | تطبیق GL/انبار، ابطال سند و حرکت انبار، بستن Batch؛ ۷۱۳ تست سبز | `aae513b` |
 
 ---
 
