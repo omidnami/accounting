@@ -30,26 +30,32 @@ function singleLocationContext(): array
     return compact('store', 'branch', 'warehouse', 'manager');
 }
 
-it('does not expose branch management or switching endpoints', function () {
+it('exposes branch management and switching to managers', function () {
     $this->get(route('branches.index'))->assertRedirect(route('login'));
 
-    $user = User::factory()->create();
-    $user->forceFill(['role' => UserRole::Manager])->save();
+    $context = singleLocationContext();
 
-    $this->actingAs($user)
+    $this->actingAs($context['manager'])
         ->get(route('branches.index'))
-        ->assertNotFound();
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('branches/Index'));
 
-    $this->actingAs($user)
+    $this->actingAs($context['manager'])
         ->post(route('branches.store'), [
             'code' => 'SECOND',
             'name' => 'شعبه دوم',
+            'activated_on' => $context['branch']->activated_on?->toDateString(),
         ])
-        ->assertNotFound();
+        ->assertRedirect(route('branches.index'))
+        ->assertSessionHasNoErrors();
 
-    $this->actingAs($user)
-        ->patch(route('branches.switch'), ['branch_id' => 1])
-        ->assertNotFound();
+    $second = Branch::query()->where('code', 'SECOND')->firstOrFail();
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.switch'), ['branch_id' => $second->id])
+        ->assertRedirect(route('dashboard'));
+
+    expect(session('active_branch_id'))->toBe($second->id);
 });
 
 it('uses the employee assigned active branch instead of stale session data', function () {

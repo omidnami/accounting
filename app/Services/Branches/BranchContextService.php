@@ -11,6 +11,17 @@ class BranchContextService
 {
     public function active(User $user, Store $store): Branch
     {
+        if ($user->role !== null && $user->canSwitchBranches() && session()->has('active_branch_id')) {
+            $sessionBranch = Branch::query()
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->find((int) session('active_branch_id'));
+
+            if ($sessionBranch !== null) {
+                return $sessionBranch;
+            }
+        }
+
         $query = Branch::query()
             ->where('store_id', $store->id)
             ->where('is_active', true);
@@ -25,12 +36,16 @@ class BranchContextService
             ?? throw new DomainException('شعبهٔ فعالی برای این کاربر وجود ندارد.');
     }
 
-    /**
-     * Multi-branch switching is intentionally unavailable in the current
-     * single-location release. Routes are also rejected by middleware.
-     */
     public function switch(User $user, Branch $branch): void
     {
-        throw new DomainException('مدیریت چند شعبه در نسخهٔ فعلی غیرفعال است.');
+        if ($user->role === null || ! $user->canSwitchBranches()) {
+            throw new DomainException('سوئیچ شعبه برای این کاربر مجاز نیست.');
+        }
+
+        if (! $branch->is_active) {
+            throw new DomainException('شعبهٔ غیرفعال قابل انتخاب نیست.');
+        }
+
+        session(['active_branch_id' => $branch->id]);
     }
 }

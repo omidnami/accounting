@@ -4,6 +4,7 @@ import {
     BookOpen,
     Boxes,
     BriefcaseBusiness,
+    Building2,
     Coins,
     FolderKanban,
     LayoutGrid,
@@ -17,6 +18,7 @@ import {
 import { computed } from 'vue';
 import { dashboard } from '@/routes';
 import { index as auditLogs } from '@/routes/audit-logs';
+import { index as branches } from '@/routes/branches';
 import { index as accounts } from '@/routes/accounts';
 import { index as checks } from '@/routes/checks';
 import { index as fiscalYears } from '@/routes/fiscal-years';
@@ -208,6 +210,11 @@ export function useMainNavigation(
                 title: 'مدیریت سیستم',
                 icon: UserCog,
                 children: [
+                    {
+                        title: 'شعبه‌ها',
+                        href: branches(),
+                        icon: Building2,
+                    },
                     {
                         title: 'بستهٔ حساب‌ها',
                         href: accountPack(),
