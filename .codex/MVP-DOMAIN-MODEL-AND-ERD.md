@@ -983,7 +983,7 @@ warehouse
 | D-03 ✅ | ابعاد اولیه و منبع Value | Party، Cost Center، Profit Center، Project، Treasury Account، Warehouse؛ Valueهای source-backed با Branch مشتق‌شده | P0-03 |
 | D-04 ✅ | پروفایل نقش‌های پویا | Role/Assignment/Document Role با `party_id` صریح؛ JSON غیرمالی + extension tableهای مالی | P0-03 |
 | D-05 ✅ | دامنهٔ Currency | نرخ تاریخی، realized FX، precision و قفل ارز پایه؛ بدون period-end revaluation | P0-03، C01 |
-| D-06 | دامنهٔ Unit Conversion | واحد پایه + conversion ساده در MVP | C07 |
+| D-06 ✅ | دامنهٔ Unit Conversion | واحد پایه + conversion ساده در MVP | C07 |
 | D-07 | Tax Rate تاریخ‌دار | بله، با snapshot روی سند | C09 |
 | D-08 ✅ | Module Catalog و Lifecycle | Catalog/version/dependency deployment-controlled؛ state per-store و schema per-tenant DB | P0-04 |
 | D-09 ✅ | Menu | server-side metadata + permission + placement برای چهار surface | P0-04، C12 |
