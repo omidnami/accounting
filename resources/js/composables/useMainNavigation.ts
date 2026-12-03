@@ -29,6 +29,7 @@ import { index as payments } from '@/routes/payments';
 import { index as productCategories } from '@/routes/product-categories';
 import { index as products } from '@/routes/products';
 import { edit as accountPack } from '@/routes/account-pack';
+import { index as openingBatches } from '@/routes/opening-batches';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as dimensionSettings } from '@/routes/dimension-settings';
 import { edit as printSettings } from '@/routes/print-settings';
@@ -211,6 +212,11 @@ export function useMainNavigation(
                         title: 'بستهٔ حساب‌ها',
                         href: accountPack(),
                         icon: Boxes,
+                    },
+                    {
+                        title: 'افتتاحیهٔ واحد',
+                        href: openingBatches(),
+                        icon: BookOpen,
                     },
                     {
                         title: 'تنظیمات ارز',

@@ -158,6 +158,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->except(['show', 'destroy']);
     Route::get('inventory-openings', [OpeningInventoryController::class, 'index'])
         ->name('inventory-openings.index');
+    Route::get('opening-batches', [\App\Http\Controllers\OpeningBatchController::class, 'index'])
+        ->name('opening-batches.index');
+    Route::post('opening-batches', [\App\Http\Controllers\OpeningBatchController::class, 'store'])
+        ->name('opening-batches.store');
     Route::post('inventory-openings', [OpeningInventoryController::class, 'store'])
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)

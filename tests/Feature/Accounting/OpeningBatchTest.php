@@ -105,3 +105,36 @@ it('is idempotent for the same opening request', function () {
     expect($second->id)->toBe($first->id)
         ->and(OpeningBatch::query()->count())->toBe(1);
 });
+
+
+it('renders the unified opening page', function () {
+    $context = openingBatchContext();
+
+    $this->actingAs($context['manager'])
+        ->get(route('opening-batches.index'))
+        ->assertOk()
+        ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('opening-batches/Index')
+            ->has('accounts')
+            ->has('treasury_accounts')
+            ->has('warehouses'));
+});
+
+it('creates a unified opening batch from the page request', function () {
+    $context = openingBatchContext();
+
+    $this->actingAs($context['manager'])
+        ->post(route('opening-batches.store'), [
+            'submission_token' => (string) \Illuminate\Support\Str::uuid(),
+            'opening_date' => $context['fiscalYear']->starts_on->toDateString(),
+            'notes' => 'افتتاحیه آزمایشی',
+            'lines' => [
+                ['type' => 'treasury', 'treasury_account_id' => $context['cash']->id, 'debit' => '700', 'credit' => '0'],
+                ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '700'],
+            ],
+        ])
+        ->assertRedirect(route('opening-batches.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(OpeningBatch::query()->where('status', 'posted')->count())->toBe(1);
+});
