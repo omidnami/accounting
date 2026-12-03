@@ -55,6 +55,7 @@ const props = defineProps<{
     batches: Array<{
         id: number;
         date: string;
+        scope: string;
         status: string;
         lines_count: number;
         entry_number: string | null;
@@ -466,6 +467,7 @@ defineOptions({
                     <thead class="bg-muted/40 text-muted-foreground">
                         <tr>
                             <th class="px-3 py-2 text-right">تاریخ</th>
+                            <th class="px-3 py-2 text-right">نوع</th>
                             <th class="px-3 py-2 text-right">شماره سند</th>
                             <th class="px-3 py-2 text-center">ردیف</th>
                             <th class="px-3 py-2 text-left">جمع</th>
@@ -477,6 +479,15 @@ defineOptions({
                     <tbody class="divide-y">
                         <tr v-for="batch in batches" :key="batch.id">
                             <td class="px-3 py-2">{{ batch.date }}</td>
+                            <td class="px-3 py-2 text-[10px]">
+                                {{
+                                    batch.scope === 'branch_inception'
+                                        ? 'تأسیس شعبه'
+                                        : batch.scope === 'warehouse_inception'
+                                          ? 'تأسیس انبار'
+                                          : 'سال مالی'
+                                }}
+                            </td>
                             <td class="px-3 py-2 font-mono">
                                 {{ batch.entry_number ?? '—' }}
                             </td>
@@ -507,7 +518,7 @@ defineOptions({
                         </tr>
                         <tr v-if="batches.length === 0">
                             <td
-                                colspan="7"
+                                colspan="8"
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 هنوز افتتاحیه واحدی ثبت نشده است.

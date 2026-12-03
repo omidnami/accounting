@@ -42,6 +42,7 @@ class BranchManagementController extends Controller
                 'users_count' => $branch->users_count,
                 'warehouses_count' => $branch->warehouses_count,
                 'is_current' => $branch->id === $active->id,
+                'activated_on' => $branch->activated_on?->toDateString(),
             ]),
         ]);
     }
@@ -91,6 +92,7 @@ class BranchManagementController extends Controller
                 'address' => $branch->address,
                 'is_default' => $branch->is_default,
                 'is_active' => $branch->is_active,
+                'activated_on' => $branch->activated_on?->toDateString(),
             ],
         ]);
     }
@@ -158,7 +160,7 @@ class BranchManagementController extends Controller
     }
 
     /**
-     * @return array{code: string, name: string, phone: string|null, address: string|null}
+     * @return array{code: string, name: string, phone: string|null, address: string|null, activated_on: string|null}
      */
     private function validatedData(
         Request $request,
@@ -177,6 +179,7 @@ class BranchManagementController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'phone' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string', 'max:1000'],
+            'activated_on' => ['nullable', 'date'],
         ]);
 
         return [
@@ -184,6 +187,7 @@ class BranchManagementController extends Controller
             'name' => (string) $validated['name'],
             'phone' => isset($validated['phone']) ? trim((string) $validated['phone']) : null,
             'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
+            'activated_on' => isset($validated['activated_on']) ? (string) $validated['activated_on'] : null,
         ];
     }
 

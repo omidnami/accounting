@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { Plus, Save, Trash2 } from '@lucide/vue';
 import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { index, store } from '@/routes/inventory-openings';
+import { index as openingBatches } from '@/routes/opening-batches';
 
 type Product = {
     id: number;
@@ -106,6 +107,16 @@ defineOptions({
             <p class="mt-2 text-sm text-muted-foreground">
                 movement و سند متوازن افتتاحیه در یک transaction ثبت می‌شوند.
             </p>
+        </section>
+
+        <section
+            class="rounded-2xl border border-amber-300/60 bg-amber-50 p-4 text-[11px] leading-6 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+        >
+            این صفحه فقط برای موجودی انبار است. برای افتتاحیهٔ یکپارچهٔ GL،
+            طرف‌حساب، خزانه و انبار از
+            <Link :href="openingBatches()" class="font-bold underline">
+                افتتاحیهٔ واحد </Link
+            >استفاده کنید.
         </section>
 
         <section class="grid gap-4 sm:grid-cols-3">

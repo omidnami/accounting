@@ -3,6 +3,7 @@ import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowRight, Building2, Save } from '@lucide/vue';
 import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
+import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,6 +23,7 @@ const props = defineProps<{
         address: string | null;
         is_default: boolean;
         is_active: boolean;
+        activated_on: string | null;
     } | null;
 }>();
 
@@ -30,6 +32,7 @@ const form = useForm({
     name: props.branch?.name ?? '',
     phone: props.branch?.phone ?? '',
     address: props.branch?.address ?? '',
+    activated_on: props.branch?.activated_on ?? '',
 });
 const branchError = computed(
     () => (form.errors as Record<string, string>).branch,
@@ -125,6 +128,15 @@ defineOptions({
                         class="w-full rounded-xl border bg-background px-3 py-2 text-sm"
                     />
                     <InputError :message="form.errors.address" />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="activated_on">تاریخ فعال‌سازی</Label>
+                    <JalaliDatePicker
+                        id="activated_on"
+                        v-model="form.activated_on"
+                        placeholder="تاریخ تأسیس شعبه"
+                    />
+                    <InputError :message="form.errors.activated_on" />
                 </div>
             </div>
 

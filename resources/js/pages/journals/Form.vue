@@ -11,6 +11,7 @@ import {
     Trash2,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { index as openingBatches } from '@/routes/opening-batches';
 import InputError from '@/components/InputError.vue';
 import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import { Button } from '@/components/ui/button';
@@ -345,10 +346,11 @@ defineOptions({
             >
                 <CalendarDays class="mt-0.5 size-5 shrink-0" />
                 <p class="text-xs leading-6">
-                    مانده افتتاحیه فقط در اولین روز سال مالی، یک‌بار برای هر
-                    شعبه و قبل از هر گردش ثبت‌شده قابل ایجاد است. موجودی کالا از
-                    این مسیر ثبت نمی‌شود و در مرحله موجودی‌گیری با حرکت انبار
-                    ثبت خواهد شد.
+                    این مسیر فقط برای اسناد افتتاحیهٔ قدیمی است. برای افتتاحیهٔ
+                    یکپارچهٔ GL، طرف‌حساب، خزانه و انبار از
+                    <Link :href="openingBatches()" class="font-bold underline">
+                        افتتاحیهٔ واحد </Link
+                    >استفاده کنید.
                 </p>
             </div>
 

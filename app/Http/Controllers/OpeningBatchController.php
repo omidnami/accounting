@@ -91,6 +91,7 @@ class OpeningBatchController extends Controller
             'batches' => $batches->map(fn (OpeningBatch $batch): array => [
                 'id' => $batch->id,
                 'date' => $batch->opening_date->toDateString(),
+                'scope' => $batch->opening_scope,
                 'status' => $batch->status,
                 'lines_count' => $batch->lines_count,
                 'entry_number' => $batch->journalEntry?->entry_number,
