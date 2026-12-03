@@ -45,7 +45,7 @@ return new class extends Migration
             $table->string('name', 150);
             $table->foreignId('parent_id')
                 ->nullable()
-                ->constrained('dimension_values')
+                ->constrained('dimension_values', 'id', 'dimension_values_parent_fk')
                 ->nullOnDelete();
             $table->foreignId('party_id')
                 ->nullable()
@@ -65,10 +65,10 @@ return new class extends Migration
             $table->unsignedInteger('version')->default(1);
             $table->timestamps();
 
-            $table->unique(['dimension_type_id', 'store_id', 'branch_scope_id', 'code']);
-            $table->unique(['dimension_type_id', 'party_id']);
-            $table->unique(['dimension_type_id', 'warehouse_id']);
-            $table->unique(['dimension_type_id', 'treasury_account_id']);
+            $table->unique(['dimension_type_id', 'store_id', 'branch_scope_id', 'code'], 'dimension_values_scope_code_unique');
+            $table->unique(['dimension_type_id', 'party_id'], 'dimension_values_type_party_unique');
+            $table->unique(['dimension_type_id', 'warehouse_id'], 'dimension_values_type_warehouse_unique');
+            $table->unique(['dimension_type_id', 'treasury_account_id'], 'dimension_values_type_treasury_unique');
             $table->index(['store_id', 'branch_id', 'is_active']);
         });
 
@@ -86,7 +86,7 @@ return new class extends Migration
             $table->boolean('required')->default(false);
             $table->foreignId('default_dimension_value_id')
                 ->nullable()
-                ->constrained('dimension_values')
+                ->constrained('dimension_values', 'id', 'adr_default_value_fk')
                 ->nullOnDelete();
             $table->unsignedInteger('version')->default(1);
             $table->date('effective_from')->nullable();
@@ -97,14 +97,14 @@ return new class extends Migration
                 ->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['account_id', 'dimension_type_id', 'version']);
-            $table->index(['store_id', 'dimension_type_id', 'required']);
+            $table->unique(['account_id', 'dimension_type_id', 'version'], 'account_dimension_req_account_type_version_unique');
+            $table->index(['store_id', 'dimension_type_id', 'required'], 'account_dimension_req_store_type_index');
         });
 
         Schema::create('journal_entry_line_dimensions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('journal_entry_line_id')
-                ->constrained('journal_entry_lines')
+                ->constrained('journal_entry_lines', 'id', 'jeld_line_fk')
                 ->cascadeOnDelete();
             $table->foreignId('dimension_type_id')
                 ->constrained('dimension_types')
@@ -119,7 +119,7 @@ return new class extends Migration
             $table->string('snapshot_source', 30)->default('live');
             $table->timestamps();
 
-            $table->unique(['journal_entry_line_id', 'dimension_type_id']);
+            $table->unique(['journal_entry_line_id', 'dimension_type_id'], 'journal_line_dimension_line_type_unique');
         });
     }
 

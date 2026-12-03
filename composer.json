@@ -80,9 +80,7 @@
             "@types:check",
             "@php artisan test --exclude-testsuite=Integration"
         ],
-        "test:integration": [
-            "@php artisan test tests/Integration/ConcurrencySafetyTest.php --fail-on-skipped"
-        ],
+        "test:integration": "@php scripts/test-mariadb.php",
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
@@ -100,7 +98,8 @@
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
-        ]
+        ],
+        "test:integration:local": "@php scripts/test-mariadb.php"
     },
     "extra": {
         "laravel": {
