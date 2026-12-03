@@ -9,6 +9,7 @@ use App\Models\AccountPack;
 use App\Models\Store;
 use App\Models\StoreAccountPack;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class AccountPackSeeder extends Seeder
@@ -104,7 +105,7 @@ class AccountPackSeeder extends Seeder
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, Account>  $accounts
+     * @param  Collection<int, Account>  $accounts
      */
     private function seedLegacyPack($accounts): void
     {
@@ -156,5 +157,4 @@ class AccountPackSeeder extends Seeder
             'manifest_hash' => hash('sha256', json_encode($items->all(), JSON_UNESCAPED_UNICODE) ?: ''),
         ])->save();
     }
-
 }

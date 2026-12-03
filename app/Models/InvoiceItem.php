@@ -33,7 +33,11 @@ class InvoiceItem extends Model
         'product_code',
         'product_name',
         'unit',
+        'unit_of_measure_id',
+        'unit_name_snapshot',
+        'conversion_factor_snapshot',
         'quantity',
+        'base_quantity',
         'unit_price',
         'discount_amount',
         'tax_rate',
@@ -51,6 +55,8 @@ class InvoiceItem extends Model
     {
         return [
             'quantity' => 'decimal:3',
+            'base_quantity' => 'decimal:3',
+            'conversion_factor_snapshot' => 'decimal:6',
             'unit_price' => 'decimal:2',
             'discount_amount' => 'decimal:2',
             'tax_rate' => 'decimal:2',
@@ -93,6 +99,12 @@ class InvoiceItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<UnitOfMeasure, $this> */
+    public function unitOfMeasure(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'unit_of_measure_id');
     }
 
     protected static function booted(): void

@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\InventoryBatchBalance;
 use App\Models\Product;
+use App\Services\Inventory\UnitConversionService;
 use App\Support\BusinessClock;
 use App\Support\Decimal;
 use App\Support\Digits;
@@ -15,6 +16,7 @@ class SalesCheckoutLookupService
 {
     public function __construct(
         private readonly BusinessClock $clock,
+        private readonly UnitConversionService $units,
     ) {}
 
     /**
@@ -121,6 +123,7 @@ class SalesCheckoutLookupService
                 'variant_color' => $product->variant_color,
                 'variant_size' => $product->variant_size,
                 'unit' => $product->unit,
+                'units' => $this->units->options($product, 'sales'),
                 'sale_price' => $product->sale_price,
                 'tax_rate' => $product->tax_rate,
                 'item_type' => $product->item_type,

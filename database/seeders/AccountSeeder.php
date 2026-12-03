@@ -532,5 +532,4 @@ class AccountSeeder extends Seeder
         });
 
     }
-
 }

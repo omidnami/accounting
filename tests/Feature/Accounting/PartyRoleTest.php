@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\PartyEntityType;
 use App\Models\DocumentPartyRole;
 use App\Models\Party;
 use App\Models\PartyRole;
@@ -87,7 +86,6 @@ it('stores a document party role snapshot', function () {
         ->and($documentRole->party_snapshot['code'])->toBe('ROLE-PARTY-1');
 });
 
-
 it('ignores a role that belongs to another store', function () {
     ['store' => $store, 'party' => $party] = partyRoleContext();
     $otherStore = Store::query()->create([
@@ -160,7 +158,6 @@ it('keeps only one active assignment per party and role', function () {
         ->count())->toBe(1);
 });
 
-
 it('accepts a custom role through the party form request', function () {
     ['store' => $store] = partyRoleContext();
     $role = PartyRole::query()->create([
@@ -194,7 +191,6 @@ it('accepts a custom role through the party form request', function () {
     expect($party->hasRole('employee'))->toBeTrue();
 });
 
-
 it('creates a new assignment when a role is reactivated later', function () {
     ['party' => $party] = partyRoleContext();
     $first = $party->syncRole('customer', true);
@@ -211,7 +207,6 @@ it('creates a new assignment when a role is reactivated later', function () {
         ->and($first->fresh()->is_active)->toBeFalse()
         ->and($first->fresh()->valid_to)->not->toBeNull();
 });
-
 
 it('prevents duplicate global role codes', function () {
     partyRoleContext();

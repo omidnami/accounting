@@ -6,7 +6,6 @@ use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryKind;
 use App\Models\Account;
 use App\Models\Branch;
-use App\Models\DimensionType;
 use App\Models\FiscalYear;
 use App\Models\InventoryOpening;
 use App\Models\JournalEntry;

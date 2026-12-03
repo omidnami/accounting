@@ -21,6 +21,7 @@ use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
 use App\Services\Inventory\InventoryService;
+use App\Services\Inventory\UnitConversionService;
 use App\Services\Parties\DocumentPartyRoleService;
 use App\Services\Parties\PartySnapshotService;
 use App\Support\Decimal;
@@ -41,6 +42,7 @@ class SalesService
         private readonly AccountingPeriodLockService $periods,
         private readonly PartySnapshotService $partySnapshots,
         private readonly DocumentPartyRoleService $documentRoles,
+        private readonly UnitConversionService $units,
     ) {}
 
     /**
@@ -318,7 +320,7 @@ class SalesService
                     $movement = $this->inventory->issue(
                         warehouseId: $warehouseId,
                         productId: $item->product_id,
-                        quantity: $item->quantity,
+                        quantity: $item->base_quantity ?? $item->quantity,
                         movementDate: $locked->invoice_date->toDateString(),
                         idempotencyKey: "sale:{$locked->id}:item:{$item->id}:warehouse:{$warehouseId}",
                         movementType: InventoryMovementType::Sale,
@@ -449,6 +451,14 @@ class SalesService
 
             $quantity = Decimal::normalize($item['quantity'], Decimal::QUANTITY_SCALE);
             $unitPrice = Decimal::normalize($item['unit_price'], Decimal::MONEY_SCALE);
+            $unit = $this->units->resolve(
+                $product,
+                isset($item['unit_of_measure_id']) && $item['unit_of_measure_id'] !== ''
+                    ? (int) $item['unit_of_measure_id']
+                    : null,
+                'sales',
+                $quantity,
+            );
 
             if (! Decimal::isPositive($quantity) || ! Decimal::isPositive($unitPrice)) {
                 throw new DomainException('مقدار و قیمت فروش باید بزرگ‌تر از صفر باشند.');
@@ -481,8 +491,12 @@ class SalesService
                 'product_id' => $product->id,
                 'product_code' => $product->code,
                 'product_name' => $product->name,
-                'unit' => $product->unit,
+                'unit' => $unit['unit_name_snapshot'],
+                'unit_of_measure_id' => $unit['unit_of_measure_id'],
+                'unit_name_snapshot' => $unit['unit_name_snapshot'],
+                'conversion_factor_snapshot' => $unit['conversion_factor_snapshot'],
                 'quantity' => $quantity,
+                'base_quantity' => $unit['base_quantity'],
                 'unit_price' => $unitPrice,
                 'discount_amount' => $discount,
                 'tax_rate' => $taxRate,
@@ -519,6 +533,9 @@ class SalesService
             ->map(function (array $item) use ($ignoreProductTaxRate): array {
                 $canonical = [
                     'product_id' => (int) $item['product_id'],
+                    'unit_of_measure_id' => isset($item['unit_of_measure_id']) && $item['unit_of_measure_id'] !== ''
+                        ? (int) $item['unit_of_measure_id']
+                        : null,
                     'quantity' => Decimal::normalize($item['quantity'], Decimal::QUANTITY_SCALE),
                     'unit_price' => Decimal::normalize($item['unit_price'], Decimal::MONEY_SCALE),
                     'discount_amount' => Decimal::normalize($item['discount_amount'] ?? 0, Decimal::MONEY_SCALE),
@@ -566,6 +583,7 @@ class SalesService
         $items = $invoice->items()->get()->map(function (InvoiceItem $item) use ($ignoreProductTaxRate): array {
             $canonical = [
                 'product_id' => (int) $item->product_id,
+                'unit_of_measure_id' => $item->unit_of_measure_id,
                 'quantity' => Decimal::normalize($item->quantity, Decimal::QUANTITY_SCALE),
                 'unit_price' => Decimal::normalize($item->unit_price, Decimal::MONEY_SCALE),
                 'discount_amount' => Decimal::normalize($item->discount_amount, Decimal::MONEY_SCALE),
@@ -690,5 +708,4 @@ class SalesService
             'dimension_value_id' => $value->id,
         ]];
     }
-
 }

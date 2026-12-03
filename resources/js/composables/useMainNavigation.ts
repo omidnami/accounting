@@ -10,6 +10,7 @@ import {
     LayoutGrid,
     Landmark,
     PackageSearch,
+    Ruler,
     ShoppingBag,
     ShoppingCart,
     UsersRound,
@@ -35,6 +36,7 @@ import { index as openingBatches } from '@/routes/opening-batches';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as dimensionSettings } from '@/routes/dimension-settings';
 import { edit as printSettings } from '@/routes/print-settings';
+import { edit as unitSettings } from '@/routes/unit-settings';
 import { index as purchases } from '@/routes/purchases';
 import { index as receipts } from '@/routes/receipts';
 import {
@@ -234,6 +236,11 @@ export function useMainNavigation(
                         title: 'تفصیلی‌ها',
                         href: dimensionSettings(),
                         icon: FolderKanban,
+                    },
+                    {
+                        title: 'واحدهای اندازه‌گیری',
+                        href: unitSettings(),
+                        icon: Ruler,
                     },
                     {
                         title: 'تنظیمات چاپ',

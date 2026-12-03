@@ -81,6 +81,7 @@ class PurchaseInvoiceRequest extends FormRequest
             ],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
+            'items.*.unit_of_measure_id' => ['nullable', 'integer', 'exists:units_of_measure,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
             'items.*.unit_price' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
             'items.*.discount_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],

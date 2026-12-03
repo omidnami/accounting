@@ -104,7 +104,6 @@ it('forbids non-managers from dimension settings', function () {
         ->assertForbidden();
 });
 
-
 it('stores cost and profit center requirements for an account', function () {
     ['store' => $store, 'manager' => $manager] = dimensionSettingsContext();
     $account = Account::query()->where('store_id', $store->id)->where('code', '5102')->firstOrFail();
@@ -124,7 +123,6 @@ it('stores cost and profit center requirements for an account', function () {
         ->where('required', true)
         ->exists())->toBeTrue();
 });
-
 
 it('creates a new requirement version and does not duplicate unchanged values', function () {
     ['store' => $store, 'manager' => $manager] = dimensionSettingsContext();

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\CheckStatus;
 use App\Enums\CheckType;
 use App\Enums\JournalEntryStatus;
+use App\Services\Accounting\CurrencyService;
 use App\Services\Parties\PartySnapshotService;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -89,11 +90,10 @@ class Check extends Model
         ];
     }
 
-
     public function captureCurrencySnapshot(): void
     {
         $store = $this->store()->firstOrFail();
-        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $service = app(CurrencyService::class);
         $currency = $service->baseCurrency($store);
         $amount = $this->getAttribute('amount');
         $date = $this->getAttribute('due_date');

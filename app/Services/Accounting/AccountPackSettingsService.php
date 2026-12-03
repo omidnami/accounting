@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\AccountLevel;
 use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\AccountMapping;
@@ -150,7 +151,7 @@ class AccountPackSettingsService
             'mappings' => $mappings,
             'accounts' => Account::query()
                 ->where('store_id', $store->id)
-                ->where('level', \App\Enums\AccountLevel::Subsidiary)
+                ->where('level', AccountLevel::Subsidiary)
                 ->where('is_active', true)
                 ->orderBy('code')
                 ->get(['id', 'code', 'name'])

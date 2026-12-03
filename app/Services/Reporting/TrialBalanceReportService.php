@@ -106,8 +106,7 @@ class TrialBalanceReportService
         ?int $branchId,
         ?int $dimensionTypeId = null,
         ?int $dimensionValueId = null,
-    ): Collection
-    {
+    ): Collection {
         return JournalEntryLine::query()
             ->select('account_id')
             ->selectRaw('SUM(debit) as debit_total, SUM(credit) as credit_total')

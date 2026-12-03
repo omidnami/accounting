@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\JournalEntryStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\TreasuryDocumentStatus;
+use App\Services\Accounting\CurrencyService;
 use App\Services\Parties\PartySnapshotService;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -69,11 +70,10 @@ class Receipt extends Model
         ];
     }
 
-
     public function captureCurrencySnapshot(): void
     {
         $store = $this->store()->firstOrFail();
-        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $service = app(CurrencyService::class);
         $currency = $service->baseCurrency($store);
         $amount = $this->getAttribute('amount');
         $date = $this->getAttribute('receipt_date');

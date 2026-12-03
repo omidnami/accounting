@@ -7,6 +7,7 @@ use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Settings\UnitSettingsController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 
@@ -45,6 +46,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('account-pack.update');
     Route::post('settings/account-pack/apply', [AccountPackSettingsController::class, 'apply'])
         ->name('account-pack.apply');
+
+    Route::get('settings/units', [UnitSettingsController::class, 'edit'])
+        ->name('unit-settings.edit');
+    Route::post('settings/units', [UnitSettingsController::class, 'store'])
+        ->name('unit-settings.store');
+    Route::patch('settings/units/{unit}', [UnitSettingsController::class, 'update'])
+        ->name('unit-settings.update');
+    Route::patch('settings/units/{unit}/status', [UnitSettingsController::class, 'updateStatus'])
+        ->name('unit-settings.status');
 
     Route::get('settings/currency', [CurrencySettingsController::class, 'edit'])
         ->name('currency-settings.edit');

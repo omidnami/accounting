@@ -74,7 +74,6 @@ it('falls back to the config code when the database mapping is inactive', functi
     expect($settings->defaultAccountCode('cash', $store->id))->toBe($configCode);
 });
 
-
 it('does not overwrite customized mappings or pack items on reseed', function () {
     $this->seed(AccountSeeder::class);
 

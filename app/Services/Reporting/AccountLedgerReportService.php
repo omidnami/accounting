@@ -88,8 +88,7 @@ class AccountLedgerReportService
         ?int $branchId,
         ?int $dimensionTypeId = null,
         ?int $dimensionValueId = null,
-    ): Builder
-    {
+    ): Builder {
         if ((int) $account->store_id !== $storeId) {
             throw new DomainException('حساب گزارش متعلق به فروشگاه درخواستی نیست.');
         }

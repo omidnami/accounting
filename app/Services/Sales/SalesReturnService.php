@@ -8,8 +8,8 @@ use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Enums\ProductSerialStatus;
 use App\Models\AccountingPeriod;
-use App\Models\InventoryMovement;
 use App\Models\DimensionValue;
+use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Product;
@@ -208,13 +208,25 @@ class SalesReturnService
                         'product_code' => $originalItem->product_code,
                         'product_name' => $originalItem->product_name,
                         'unit' => $originalItem->unit,
+                        'unit_of_measure_id' => $originalItem->unit_of_measure_id,
+                        'unit_name_snapshot' => $originalItem->unit_name_snapshot ?? $originalItem->unit,
+                        'conversion_factor_snapshot' => $originalItem->conversion_factor_snapshot ?? '1.000000',
                         'quantity' => $quantity,
+                        'base_quantity' => Decimal::multiply(
+                            $quantity,
+                            $originalItem->conversion_factor_snapshot ?? '1',
+                            Decimal::QUANTITY_SCALE,
+                        ),
                         'unit_price' => $originalItem->unit_price,
                         'discount_amount' => $discount,
                         'tax_rate' => $originalItem->tax_rate,
                         'tax_amount' => $taxAmount,
                         'line_total' => $lineTotal,
-                        'unit_cost_snapshot' => Decimal::divide($itemCost, $quantity, 4),
+                        'unit_cost_snapshot' => Decimal::divide(
+                            $itemCost,
+                            Decimal::multiply($quantity, $originalItem->conversion_factor_snapshot ?? '1', Decimal::QUANTITY_SCALE),
+                            4,
+                        ),
                         'total_cost_snapshot' => $itemCost,
                         'sort_order' => $index + 1,
                     ]);
@@ -378,13 +390,25 @@ class SalesReturnService
                     'product_code' => $originalItem->product_code,
                     'product_name' => $originalItem->product_name,
                     'unit' => $originalItem->unit,
+                    'unit_of_measure_id' => $originalItem->unit_of_measure_id,
+                    'unit_name_snapshot' => $originalItem->unit_name_snapshot ?? $originalItem->unit,
+                    'conversion_factor_snapshot' => $originalItem->conversion_factor_snapshot ?? '1.000000',
                     'quantity' => $quantity,
+                    'base_quantity' => Decimal::multiply(
+                        $quantity,
+                        $originalItem->conversion_factor_snapshot ?? '1',
+                        Decimal::QUANTITY_SCALE,
+                    ),
                     'unit_price' => $originalItem->unit_price,
                     'discount_amount' => $discount,
                     'tax_rate' => $originalItem->tax_rate,
                     'tax_amount' => $taxAmount,
                     'line_total' => $lineTotal,
-                    'unit_cost_snapshot' => Decimal::divide($itemCost, $quantity, 4),
+                    'unit_cost_snapshot' => Decimal::divide(
+                        $itemCost,
+                        Decimal::multiply($quantity, $originalItem->conversion_factor_snapshot ?? '1', Decimal::QUANTITY_SCALE),
+                        4,
+                    ),
                     'total_cost_snapshot' => $itemCost,
                     'sort_order' => $index + 1,
                 ]);
@@ -578,8 +602,14 @@ class SalesReturnService
                     $originalItem->quantity,
                     $isFinal,
                 );
-                $unitCost = Decimal::divide($itemCost, $item->quantity, 4);
+                $baseQuantity = $item->base_quantity ?? Decimal::multiply(
+                    $item->quantity,
+                    $originalItem->conversion_factor_snapshot ?? '1',
+                    Decimal::QUANTITY_SCALE,
+                );
+                $unitCost = Decimal::divide($itemCost, $baseQuantity, 4);
                 $item->forceFill([
+                    'base_quantity' => $baseQuantity,
                     'discount_amount' => $discount,
                     'tax_amount' => $taxAmount,
                     'line_total' => $lineTotal,
@@ -592,13 +622,13 @@ class SalesReturnService
                     $trace = $this->traceForSalesReturn(
                         $original,
                         $product,
-                        Decimal::normalize($item->quantity, Decimal::QUANTITY_SCALE),
+                        $baseQuantity,
                     );
 
                     $this->inventory->receive(
                         warehouseId: $warehouseId,
                         productId: $item->product_id,
-                        quantity: $item->quantity,
+                        quantity: $baseQuantity,
                         unitCost: $unitCost,
                         movementDate: $return->invoice_date->toDateString(),
                         idempotencyKey: "sales-return:{$return->id}:item:{$item->id}:warehouse:{$warehouseId}",
@@ -962,5 +992,4 @@ class SalesReturnService
             'dimension_value_id' => $value->id,
         ]];
     }
-
 }

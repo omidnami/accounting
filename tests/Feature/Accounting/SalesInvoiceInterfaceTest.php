@@ -18,6 +18,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Accounting\PeriodClosingService;
+use App\Services\Accounting\SettingService;
 use App\Services\Inventory\InventoryService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
@@ -528,7 +529,6 @@ it('loads every Party field needed by the sales index legacy fallback', function
             ->where('invoices.data.0.customer.legacy_current', true));
 });
 
-
 it('stores a foreign currency sales draft with its rate', function () {
     $context = salesUiContext(UserRole::Manager);
     $usd = Currency::query()->create([
@@ -569,7 +569,6 @@ it('requires an exchange rate for a foreign currency sales draft', function () {
         ->assertRedirect(route('sales.create'))
         ->assertSessionHasErrors('exchange_rate');
 });
-
 
 it('posts a foreign currency invoice with currency and original amounts', function () {
     $context = salesUiContext(UserRole::Manager);
@@ -612,7 +611,6 @@ it('posts a foreign currency invoice with currency and original amounts', functi
         ->and($documentRole->role->code)->toBe('customer')
         ->and($documentRole->party_snapshot['code'])->toBe($context['customer']->party->code);
 });
-
 
 it('applies invoice cost and profit centers to journal lines', function () {
     $context = salesUiContext(UserRole::Manager);
@@ -659,7 +657,7 @@ it('applies invoice cost and profit centers to journal lines', function () {
         ->where('source_id', $invoice->id)
         ->where('status', 'posted')
         ->firstOrFail();
-    $settings = app(\App\Services\Accounting\SettingService::class);
+    $settings = app(SettingService::class);
     $salesLine = $entry->lines()
         ->where('account_id', $settings->defaultAccountId('sales', $context['store']->id))
         ->firstOrFail();
@@ -670,7 +668,6 @@ it('applies invoice cost and profit centers to journal lines', function () {
     expect($salesLine->dimensions()->where('dimension_type_id', $profitType->id)->exists())->toBeTrue()
         ->and($cogsLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue();
 });
-
 
 it('rejects an invoice center with the wrong dimension type', function () {
     $context = salesUiContext(UserRole::Manager);

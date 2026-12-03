@@ -92,7 +92,6 @@ it('forbids non-managers from account pack settings', function () {
         ->assertForbidden();
 });
 
-
 it('detects and repairs a missing pack account', function () {
     ['store' => $store, 'manager' => $manager] = accountPackSettingsContext();
     AccountMapping::query()
@@ -154,7 +153,6 @@ it('forbids non-managers from applying the account pack', function () {
         ->assertForbidden();
 });
 
-
 it('rejects a mapping target with the wrong account nature', function () {
     ['store' => $store, 'manager' => $manager] = accountPackSettingsContext();
     $class = Account::query()->where('store_id', $store->id)->where('code', '5100')->firstOrFail();
@@ -183,7 +181,6 @@ it('rejects a mapping target with the wrong account nature', function () {
         ->firstOrFail()
         ->account->code)->toBe('1101');
 });
-
 
 it('blocks apply when the pack has a structural mismatch', function () {
     ['manager' => $manager] = accountPackSettingsContext();

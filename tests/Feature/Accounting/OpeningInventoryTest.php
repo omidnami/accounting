@@ -144,7 +144,6 @@ it('rolls back the entire opening when one item is invalid', function () {
         ->and(JournalEntry::query()->count())->toBe(0);
 });
 
-
 it('blocks inventory opening when a manual opening exists', function () {
     $context = openingInventoryContext();
     $period = $context['year']->periods()->firstOrFail();

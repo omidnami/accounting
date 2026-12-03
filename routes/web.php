@@ -17,6 +17,7 @@ use App\Http\Controllers\InventorySalesAnalyticsController;
 use App\Http\Controllers\InventoryTransferController;
 use App\Http\Controllers\InvoiceReturnController;
 use App\Http\Controllers\ManualJournalController;
+use App\Http\Controllers\OpeningBatchController;
 use App\Http\Controllers\OpeningInventoryController;
 use App\Http\Controllers\OperationalReportsController;
 use App\Http\Controllers\PartyController;
@@ -156,11 +157,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->except(['show', 'destroy']);
     Route::get('inventory-openings', [OpeningInventoryController::class, 'index'])
         ->name('inventory-openings.index');
-    Route::get('opening-batches', [\App\Http\Controllers\OpeningBatchController::class, 'index'])
+    Route::get('opening-batches', [OpeningBatchController::class, 'index'])
         ->name('opening-batches.index');
-    Route::post('opening-batches', [\App\Http\Controllers\OpeningBatchController::class, 'store'])
+    Route::post('opening-batches', [OpeningBatchController::class, 'store'])
         ->name('opening-batches.store');
-    Route::post('opening-batches/{openingBatch}/reverse', [\App\Http\Controllers\OpeningBatchController::class, 'reverse'])
+    Route::post('opening-batches/{openingBatch}/reverse', [OpeningBatchController::class, 'reverse'])
         ->name('opening-batches.reverse');
     Route::post('inventory-openings', [OpeningInventoryController::class, 'store'])
         ->name('inventory-openings.store');

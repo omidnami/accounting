@@ -28,9 +28,13 @@ class InventoryMovement extends Model
         'branch_id',
         'warehouse_id',
         'product_id',
+        'unit_of_measure_id',
+        'unit_name_snapshot',
+        'conversion_factor_snapshot',
         'direction',
         'movement_type',
         'quantity',
+        'base_quantity',
         'unit_cost',
         'total_cost',
         'quantity_after',
@@ -52,6 +56,8 @@ class InventoryMovement extends Model
             'direction' => InventoryDirection::class,
             'movement_type' => InventoryMovementType::class,
             'quantity' => 'decimal:3',
+            'base_quantity' => 'decimal:3',
+            'conversion_factor_snapshot' => 'decimal:6',
             'unit_cost' => 'decimal:4',
             'total_cost' => 'decimal:2',
             'quantity_after' => 'decimal:3',
@@ -91,6 +97,12 @@ class InventoryMovement extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<UnitOfMeasure, $this> */
+    public function unitOfMeasure(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'unit_of_measure_id');
     }
 
     /**

@@ -1,8 +1,5 @@
 <?php
 
-use App\Enums\AccountLevel;
-use App\Enums\AccountType;
-use App\Enums\NormalBalance;
 use App\Enums\UserRole;
 use App\Models\Account;
 use App\Models\Branch;
@@ -11,11 +8,13 @@ use App\Models\OpeningBatch;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
-use App\Models\Warehouse;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Accounting\OpeningBatchService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
+use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 
 function openingBatchContext(): array
 {
@@ -108,14 +107,13 @@ it('is idempotent for the same opening request', function () {
         ->and(OpeningBatch::query()->count())->toBe(1);
 });
 
-
 it('renders the unified opening page', function () {
     $context = openingBatchContext();
 
     $this->actingAs($context['manager'])
         ->get(route('opening-batches.index'))
         ->assertOk()
-        ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+        ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('opening-batches/Index')
             ->has('accounts')
             ->has('treasury_accounts')
@@ -127,7 +125,7 @@ it('creates a unified opening batch from the page request', function () {
 
     $this->actingAs($context['manager'])
         ->post(route('opening-batches.store'), [
-            'submission_token' => (string) \Illuminate\Support\Str::uuid(),
+            'submission_token' => (string) Str::uuid(),
             'opening_date' => $context['fiscalYear']->starts_on->toDateString(),
             'notes' => 'افتتاحیه آزمایشی',
             'lines' => [
@@ -140,7 +138,6 @@ it('creates a unified opening batch from the page request', function () {
 
     expect(OpeningBatch::query()->where('status', 'posted')->count())->toBe(1);
 });
-
 
 it('reconciles and reverses an inventory opening batch', function () {
     $context = openingBatchContext();
@@ -175,7 +172,6 @@ it('reconciles and reverses an inventory opening batch', function () {
     expect($reversed->status)->toBe('reversed')
         ->and($reversed->reversal_entry_id)->not->toBeNull();
 });
-
 
 it('posts a branch inception batch', function () {
     $context = openingBatchContext();

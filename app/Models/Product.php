@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property string $purchase_price
@@ -115,6 +116,18 @@ class Product extends Model
     public function priceHistories(): HasMany
     {
         return $this->hasMany(ProductPriceHistory::class)->latest('effective_at');
+    }
+
+    /** @return HasMany<ProductUnit, $this> */
+    public function units(): HasMany
+    {
+        return $this->hasMany(ProductUnit::class);
+    }
+
+    /** @return HasOne<ProductUnit, $this> */
+    public function baseUnit(): HasOne
+    {
+        return $this->hasOne(ProductUnit::class)->where('is_base', true);
     }
 
     /** @return HasMany<ProductBatch, $this> */

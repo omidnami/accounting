@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Enums\JournalEntryStatus;
+use App\Services\Accounting\CurrencyService;
 use App\Services\Parties\PartySnapshotService;
 use App\Support\Decimal;
 use Carbon\CarbonImmutable;
@@ -102,10 +103,10 @@ class Invoice extends Model
     public function captureCurrencySnapshot(): void
     {
         $store = $this->store()->firstOrFail();
-        $service = app(\App\Services\Accounting\CurrencyService::class);
+        $service = app(CurrencyService::class);
         $base = $service->baseCurrency($store);
         $currency = $this->currency_id !== null
-            ? \App\Models\Currency::query()->findOrFail($this->currency_id)
+            ? Currency::query()->findOrFail($this->currency_id)
             : $base;
 
         if ($currency->is($base)) {

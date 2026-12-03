@@ -121,7 +121,7 @@ it('rejects conversion when no rate is available', function () {
         $store,
         CarbonImmutable::parse('2026-12-01'),
     );
-})->throws(\DomainException::class);
+})->throws(DomainException::class);
 
 it('snapshots original and base amounts', function () {
     [$store, $irr] = currencyStore();

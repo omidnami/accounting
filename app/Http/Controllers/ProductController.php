@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Inventory\ProductCatalogService;
 use App\Services\Products\ProductManagementService;
+use App\Services\Products\ProductUnitService;
 use App\Support\Digits;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -87,6 +88,7 @@ class ProductController extends Controller
     public function create(
         Request $request,
         ProductManagementService $products,
+        ProductUnitService $units,
     ): Response {
         abort_unless($request->user()?->canManageProducts(), 403);
         $parent = null;
@@ -105,11 +107,15 @@ class ProductController extends Controller
                 'code' => $parent->code,
                 'name' => $parent->name,
                 'unit' => $parent->unit,
+                'unit_config' => $units->configuration($parent),
                 'category_id' => $parent->category_id,
                 'purchase_price' => $parent->purchase_price,
                 'sale_price' => $parent->sale_price,
                 'tax_rate' => $parent->tax_rate,
             ],
+            'units' => $units->activeUnits(),
+            'unit_config' => null,
+            'base_unit_locked' => false,
             'categories' => $this->categories(),
             'parent_candidates' => Product::query()
                 ->whereNull('parent_product_id')
@@ -126,7 +132,19 @@ class ProductController extends Controller
                     'purchase_price',
                     'sale_price',
                     'tax_rate',
-                ]),
+                ])
+                ->map(fn (Product $candidate): array => [
+                    'id' => $candidate->id,
+                    'code' => $candidate->code,
+                    'name' => $candidate->name,
+                    'unit' => $candidate->unit,
+                    'unit_config' => $units->configuration($candidate),
+                    'category_id' => $candidate->category_id,
+                    'purchase_price' => $candidate->purchase_price,
+                    'sale_price' => $candidate->sale_price,
+                    'tax_rate' => $candidate->tax_rate,
+                ])
+                ->values(),
         ]);
     }
 
@@ -154,6 +172,7 @@ class ProductController extends Controller
         Request $request,
         Product $product,
         ProductManagementService $products,
+        ProductUnitService $units,
     ): Response {
         abort_unless($request->user()?->canManageProducts(), 403);
 
@@ -185,6 +204,10 @@ class ProductController extends Controller
                 'version' => $product->version,
             ],
             'parent_product' => $product->parent?->only(['id', 'code', 'name']),
+            'units' => $units->activeUnits(),
+            'unit_config' => $units->configuration($product),
+            'base_unit_locked' => $product->invoiceItems()->exists()
+                || $product->inventoryMovements()->exists(),
             'categories' => $this->categories(),
             'parent_candidates' => [],
             'price_history' => $product->priceHistories()

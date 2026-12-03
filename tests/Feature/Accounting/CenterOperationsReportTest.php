@@ -81,7 +81,6 @@ it('summarizes sales and purchases by their center', function () {
         ->and($report['purchases']['totals']['total'])->toBe('300.00');
 });
 
-
 it('keeps the center snapshot after renaming the dimension value', function () {
     app(AccountSeeder::class)->run();
     app(AccountingSetupSeeder::class)->run();

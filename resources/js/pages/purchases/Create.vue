@@ -35,11 +35,19 @@ type SupplierOption = {
     payment_terms: string | null;
     lead_time_days: number | null;
 };
+type UnitOption = {
+    id: number;
+    code: string;
+    name: string;
+    is_base: boolean;
+    conversion_factor_to_base: string;
+};
 type ProductOption = {
     id: number;
     code: string;
     name: string;
     unit: string;
+    units: UnitOption[];
     purchase_price: string;
     tax_rate: string;
     stock_quantity: string;
@@ -52,6 +60,10 @@ type Line = {
     code: string;
     name: string;
     unit: string;
+    units: UnitOption[];
+    unit_of_measure_id: number | null;
+    unit_factor: string;
+    base_unit: string;
     stock_quantity: string;
     quantity: string;
     unit_price: string;
@@ -73,6 +85,10 @@ type PurchaseInvoiceItem = {
     code: string | null;
     name: string;
     unit: string;
+    units: UnitOption[];
+    unit_of_measure_id: number | null;
+    conversion_factor_snapshot: string;
+    base_unit: string;
     quantity: string;
     unit_price: string;
     discount_amount: string;
@@ -119,6 +135,10 @@ const lineFromInvoice = (item: PurchaseInvoiceItem): Line => ({
     code: item.code ?? '',
     name: item.name,
     unit: item.unit,
+    units: item.units ?? [],
+    unit_of_measure_id: item.unit_of_measure_id,
+    unit_factor: item.conversion_factor_snapshot ?? '1',
+    base_unit: item.base_unit ?? item.unit,
     stock_quantity: '',
     quantity: item.quantity,
     unit_price: item.unit_price,
@@ -322,12 +342,19 @@ const selectSupplier = (supplier: SupplierOption) => {
 const addProduct = (product: ProductOption) => {
     if (form.items.some((line) => line.product_id === product.id)) return;
 
+    const defaultUnit =
+        product.units.find((unit) => unit.is_base) ?? product.units[0] ?? null;
+
     form.items.push({
         row_id: `${product.id}-${Date.now()}`,
         product_id: product.id,
         code: product.code,
         name: product.name,
-        unit: product.unit,
+        unit: defaultUnit?.name ?? product.unit,
+        units: product.units,
+        unit_of_measure_id: defaultUnit?.id ?? null,
+        unit_factor: defaultUnit?.conversion_factor_to_base ?? '1',
+        base_unit: product.unit,
         stock_quantity: product.stock_quantity,
         quantity: '1',
         unit_price: product.purchase_price,
@@ -341,6 +368,14 @@ const addProduct = (product: ProductOption) => {
     });
     productSearch.value = '';
     products.value = [];
+};
+const changeLineUnit = (line: Line, event: Event) => {
+    const unitId = Number((event.target as HTMLSelectElement).value);
+    const unit = line.units.find((option) => option.id === unitId) ?? null;
+
+    line.unit_of_measure_id = unit?.id ?? null;
+    line.unit = unit?.name ?? line.base_unit;
+    line.unit_factor = unit?.conversion_factor_to_base ?? '1';
 };
 type Numeric = 'quantity' | 'unit_price' | 'discount_amount' | 'tax_rate';
 const normalizeLine = (line: Line, field: Numeric) => {
@@ -368,6 +403,7 @@ const submit = () => {
         submission_token: props.invoice ? undefined : data.submission_token,
         items: data.items.map((line) => ({
             product_id: line.product_id,
+            unit_of_measure_id: line.unit_of_measure_id,
             quantity: normalizeNumber(line.quantity),
             unit_price: normalizeNumber(line.unit_price),
             discount_amount: normalizeNumber(line.discount_amount || '0'),
@@ -722,7 +758,7 @@ defineOptions({
                                                     Number(line.stock_quantity),
                                                 )
                                             }}
-                                            {{ line.unit }}
+                                            {{ line.base_unit }}
                                         </span>
                                     </p>
                                 </div>
@@ -737,8 +773,33 @@ defineOptions({
                                 </Button>
                             </div>
                             <div
-                                class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                                class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
                             >
+                                <div
+                                    v-if="line.units.length"
+                                    class="grid gap-1.5"
+                                >
+                                    <Label class="text-[10px]">واحد</Label>
+                                    <select
+                                        :value="line.unit_of_measure_id ?? ''"
+                                        class="h-10 rounded-xl border bg-background px-3 text-xs"
+                                        @change="changeLineUnit(line, $event)"
+                                    >
+                                        <option
+                                            v-for="unit in line.units"
+                                            :key="unit.id"
+                                            :value="unit.id"
+                                        >
+                                            {{ unit.name }}
+                                            <template v-if="!unit.is_base">
+                                                ({{
+                                                    unit.conversion_factor_to_base
+                                                }}
+                                                {{ line.base_unit }})
+                                            </template>
+                                        </option>
+                                    </select>
+                                </div>
                                 <div class="grid gap-1.5">
                                     <Label class="text-[10px]">مقدار</Label>
                                     <Input

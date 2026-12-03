@@ -17,6 +17,7 @@ use App\Models\Store;
 use App\Services\Accounting\CurrencyService;
 use App\Services\Branches\BranchContextService;
 use App\Services\Inventory\InventoryTraceabilityService;
+use App\Services\Inventory\UnitConversionService;
 use App\Services\Invoices\InvoiceDeletionService;
 use App\Services\Purchasing\PurchaseReturnService;
 use App\Services\Purchasing\PurchaseService;
@@ -115,19 +116,26 @@ class PurchaseInvoiceController extends Controller
         ]);
     }
 
-    public function create(Request $request, BusinessClock $clock): Response
-    {
+    public function create(
+        Request $request,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         abort_unless($request->user()?->canManagePurchases(), 403);
 
-        return $this->renderPurchaseForm(null, $clock);
+        return $this->renderPurchaseForm(null, $clock, $units);
     }
 
-    public function edit(Request $request, Invoice $invoice): Response
-    {
+    public function edit(
+        Request $request,
+        Invoice $invoice,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         abort_unless($request->user()?->canManagePurchases(), 403);
         $this->assertDraftPurchaseInvoice($invoice);
 
-        return $this->renderPurchaseForm($invoice, app(BusinessClock::class));
+        return $this->renderPurchaseForm($invoice, $clock, $units);
     }
 
     public function store(PurchaseInvoiceRequest $request, PurchaseService $purchases): RedirectResponse
@@ -357,8 +365,11 @@ class PurchaseInvoiceController extends Controller
         return to_route('purchases.index');
     }
 
-    private function renderPurchaseForm(?Invoice $invoice, BusinessClock $clock): Response
-    {
+    private function renderPurchaseForm(
+        ?Invoice $invoice,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         $store = $this->mainStore();
         $branch = $this->defaultBranch($store);
         $fiscalYear = $invoice !== null
@@ -416,6 +427,13 @@ class PurchaseInvoiceController extends Controller
                     'code' => $item->product_code,
                     'name' => $item->product_name,
                     'unit' => $item->unit,
+                    'unit_of_measure_id' => $item->unit_of_measure_id,
+                    'conversion_factor_snapshot' => $item->conversion_factor_snapshot ?? '1.000000',
+                    'base_quantity' => $item->base_quantity ?? $item->quantity,
+                    'base_unit' => $item->product?->unit ?? $item->unit,
+                    'units' => $item->product === null
+                        ? []
+                        : $units->options($item->product, 'purchase'),
                     'quantity' => $item->quantity,
                     'unit_price' => $item->unit_price,
                     'discount_amount' => $item->discount_amount,

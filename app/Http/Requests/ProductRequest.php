@@ -53,7 +53,12 @@ class ProductRequest extends FormRequest
             'item_type' => ['required', 'in:stock,non_stock,service'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
             'remove_image' => ['sometimes', 'boolean'],
-            'unit' => ['required', 'string', 'max:30'],
+            'unit' => ['nullable', 'string', 'max:30'],
+            'base_unit_id' => ['nullable', 'integer', 'exists:units_of_measure,id'],
+            'purchase_unit_id' => ['nullable', 'integer', 'exists:units_of_measure,id'],
+            'purchase_conversion_factor' => ['nullable', 'numeric', 'gt:0', 'decimal:0,6'],
+            'sales_unit_id' => ['nullable', 'integer', 'exists:units_of_measure,id'],
+            'sales_conversion_factor' => ['nullable', 'numeric', 'gt:0', 'decimal:0,6'],
             'purchase_price' => ['required', 'numeric', 'min:0', 'max:9999999999999999', 'decimal:0,2'],
             'sale_price' => ['required', 'numeric', 'min:0', 'max:9999999999999999', 'decimal:0,2'],
             'tax_rate' => ['required', 'numeric', 'between:0,100', 'decimal:0,2'],
@@ -100,7 +105,7 @@ class ProductRequest extends FormRequest
             }
         }
 
-        foreach (['purchase_price', 'sale_price', 'tax_rate', 'reorder_level', 'safety_stock', 'reorder_quantity', 'max_stock'] as $field) {
+        foreach (['purchase_conversion_factor', 'sales_conversion_factor', 'purchase_price', 'sale_price', 'tax_rate', 'reorder_level', 'safety_stock', 'reorder_quantity', 'max_stock'] as $field) {
             if (! $this->has($field)) {
                 continue;
             }
@@ -140,6 +145,13 @@ class ProductRequest extends FormRequest
             'code.unique' => 'این کد کالا قبلاً به عنوان کد یا بارکد ثبت شده است.',
             'barcode.unique' => 'این بارکد قبلاً به عنوان کد یا بارکد ثبت شده است.',
             'tax_rate.between' => 'نرخ مالیات باید بین صفر تا صد باشد.',
+            'base_unit_id.exists' => 'واحد پایه انتخاب‌شده معتبر نیست.',
+            'purchase_unit_id.exists' => 'واحد خرید انتخاب‌شده معتبر نیست.',
+            'sales_unit_id.exists' => 'واحد فروش انتخاب‌شده معتبر نیست.',
+            'purchase_conversion_factor.gt' => 'ضریب تبدیل واحد خرید باید بزرگ‌تر از صفر باشد.',
+            'sales_conversion_factor.gt' => 'ضریب تبدیل واحد فروش باید بزرگ‌تر از صفر باشد.',
+            'purchase_conversion_factor.decimal' => 'ضریب تبدیل واحد خرید حداکثر شش رقم اعشار دارد.',
+            'sales_conversion_factor.decimal' => 'ضریب تبدیل واحد فروش حداکثر شش رقم اعشار دارد.',
             'reorder_level.decimal' => 'نقطه سفارش حداکثر می‌تواند سه رقم اعشار داشته باشد.',
             'max_stock.gte' => 'حداکثر موجودی نمی‌تواند کمتر از نقطه سفارش باشد.',
             'parent_product_id.not_in' => 'کالا نمی‌تواند والد خودش باشد.',

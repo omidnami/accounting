@@ -19,6 +19,7 @@ use App\Models\Store;
 use App\Services\Accounting\CurrencyService;
 use App\Services\Branches\BranchContextService;
 use App\Services\Inventory\InventoryTraceabilityService;
+use App\Services\Inventory\UnitConversionService;
 use App\Services\Invoices\InvoiceDeletionService;
 use App\Services\Printing\PrintSettingsService;
 use App\Services\Sales\CustomerReceivableService;
@@ -119,19 +120,26 @@ class SalesInvoiceController extends Controller
         ]);
     }
 
-    public function create(Request $request, BusinessClock $clock): Response
-    {
+    public function create(
+        Request $request,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         abort_unless($request->user()?->canManageSales(), 403);
 
-        return $this->renderSalesForm(null, $clock);
+        return $this->renderSalesForm(null, $clock, $units);
     }
 
-    public function edit(Request $request, Invoice $invoice): Response
-    {
+    public function edit(
+        Request $request,
+        Invoice $invoice,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         abort_unless($request->user()?->canManageSales(), 403);
         $this->assertDraftSalesInvoice($invoice);
 
-        return $this->renderSalesForm($invoice, app(BusinessClock::class));
+        return $this->renderSalesForm($invoice, $clock, $units);
     }
 
     public function store(SalesInvoiceRequest $request, SalesService $sales): RedirectResponse
@@ -370,8 +378,11 @@ class SalesInvoiceController extends Controller
         return to_route('sales.index');
     }
 
-    private function renderSalesForm(?Invoice $invoice, BusinessClock $clock): Response
-    {
+    private function renderSalesForm(
+        ?Invoice $invoice,
+        BusinessClock $clock,
+        UnitConversionService $units,
+    ): Response {
         $store = $this->mainStore();
         $branch = $this->defaultBranch($store);
         $fiscalYear = $invoice !== null
@@ -434,6 +445,13 @@ class SalesInvoiceController extends Controller
                     'code' => $item->product_code ?? '',
                     'name' => $item->product_name,
                     'unit' => $item->unit,
+                    'unit_of_measure_id' => $item->unit_of_measure_id,
+                    'conversion_factor_snapshot' => $item->conversion_factor_snapshot ?? '1.000000',
+                    'base_quantity' => $item->base_quantity ?? $item->quantity,
+                    'base_unit' => $item->product?->unit ?? $item->unit,
+                    'units' => $item->product === null
+                        ? []
+                        : $units->options($item->product, 'sales'),
                     'stock_quantity' => Decimal::normalize(
                         (string) ($stockQuantities->get($item->product_id) ?? '0'),
                         Decimal::QUANTITY_SCALE,

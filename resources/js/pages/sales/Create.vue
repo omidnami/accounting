@@ -39,12 +39,21 @@ type CustomerOption = {
     payment_terms: string | null;
 };
 
+type UnitOption = {
+    id: number;
+    code: string;
+    name: string;
+    is_base: boolean;
+    conversion_factor_to_base: string;
+};
+
 type ProductOption = {
     id: number;
     code: string;
     barcode: string | null;
     name: string;
     unit: string;
+    units: UnitOption[];
     sale_price: string;
     tax_rate: string;
     item_type: 'stock' | 'non_stock' | 'service';
@@ -57,6 +66,10 @@ type SaleLine = {
     code: string;
     name: string;
     unit: string;
+    units: UnitOption[];
+    unit_of_measure_id: number | null;
+    unit_factor: string;
+    base_unit: string;
     stock_quantity: string;
     quantity: string;
     unit_price: string;
@@ -71,6 +84,11 @@ type SaleInvoiceItem = {
     code: string | null;
     name: string;
     unit: string;
+    units: UnitOption[];
+    unit_of_measure_id: number | null;
+    conversion_factor_snapshot: string;
+    base_quantity: string;
+    base_unit: string;
     stock_quantity: string;
     quantity: string;
     unit_price: string;
@@ -124,6 +142,10 @@ const lineFromInvoice = (item: SaleInvoiceItem): SaleLine => ({
     code: item.code ?? '',
     name: item.name,
     unit: item.unit,
+    units: item.units ?? [],
+    unit_of_measure_id: item.unit_of_measure_id,
+    unit_factor: item.conversion_factor_snapshot ?? '1',
+    base_unit: item.base_unit ?? item.unit,
     stock_quantity: item.stock_quantity,
     quantity: item.quantity,
     unit_price: item.unit_price,
@@ -225,11 +247,14 @@ const foreignOriginalTotal = computed(() => {
         ? totals.value.total / rate
         : totals.value.total;
 });
+const lineBaseQuantity = (line: SaleLine): number =>
+    parseNumber(line.quantity) * parseNumber(line.unit_factor || '1');
+
 const invalidStockLine = computed(() =>
     form.items.find(
         (line) =>
             line.item_type === 'stock' &&
-            parseNumber(line.quantity) > parseNumber(line.stock_quantity),
+            lineBaseQuantity(line) > parseNumber(line.stock_quantity),
     ),
 );
 
@@ -360,12 +385,19 @@ const addProduct = (product: ProductOption) => {
         return;
     }
 
+    const defaultUnit =
+        product.units.find((unit) => unit.is_base) ?? product.units[0] ?? null;
+
     form.items.push({
         row_id: `${product.id}-${Date.now()}`,
         product_id: product.id,
         code: product.code,
         name: product.name,
-        unit: product.unit,
+        unit: defaultUnit?.name ?? product.unit,
+        units: product.units,
+        unit_of_measure_id: defaultUnit?.id ?? null,
+        unit_factor: defaultUnit?.conversion_factor_to_base ?? '1',
+        base_unit: product.unit,
         stock_quantity: product.stock_quantity,
         item_type: product.item_type,
         quantity: '1',
@@ -380,6 +412,15 @@ const addProduct = (product: ProductOption) => {
 
 const removeLine = (index: number) => {
     form.items.splice(index, 1);
+};
+
+const changeLineUnit = (line: SaleLine, event: Event) => {
+    const unitId = Number((event.target as HTMLSelectElement).value);
+    const unit = line.units.find((option) => option.id === unitId) ?? null;
+
+    line.unit_of_measure_id = unit?.id ?? null;
+    line.unit = unit?.name ?? line.base_unit;
+    line.unit_factor = unit?.conversion_factor_to_base ?? '1';
 };
 
 type NumericLineField =
@@ -422,10 +463,13 @@ const submit = () => {
     const invalid = invalidStockLine.value;
 
     if (invalid) {
+        const maxInLineUnit =
+            parseNumber(invalid.stock_quantity) /
+            parseNumber(invalid.unit_factor || '1');
         clientError.value =
             parseNumber(invalid.stock_quantity) <= 0
                 ? `کالای «${invalid.name}» در انبار موجود نیست.`
-                : `موجودی «${invalid.name}» کافی نیست؛ حداکثر ${quantity.format(parseNumber(invalid.stock_quantity))} ${invalid.unit}.`;
+                : `موجودی «${invalid.name}» کافی نیست؛ حداکثر ${quantity.format(maxInLineUnit)} ${invalid.unit}.`;
         return;
     }
 
@@ -434,6 +478,7 @@ const submit = () => {
         submission_token: props.invoice ? undefined : data.submission_token,
         items: data.items.map((line) => ({
             product_id: line.product_id,
+            unit_of_measure_id: line.unit_of_measure_id,
             quantity: normalizeNumber(line.quantity),
             unit_price: normalizeNumber(line.unit_price),
             discount_amount: normalizeNumber(line.discount_amount || '0'),
@@ -867,7 +912,7 @@ defineOptions({
                                                     Number(line.stock_quantity),
                                                 )
                                             }}
-                                            {{ line.unit }}
+                                            {{ line.base_unit }}
                                         </span>
                                     </p>
                                 </div>
@@ -884,8 +929,38 @@ defineOptions({
                             </div>
 
                             <div
-                                class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                                class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
                             >
+                                <div
+                                    v-if="line.units.length"
+                                    class="grid gap-1.5"
+                                >
+                                    <Label
+                                        :for="`unit-${line.row_id}`"
+                                        class="text-[10px]"
+                                        >واحد</Label
+                                    >
+                                    <select
+                                        :id="`unit-${line.row_id}`"
+                                        :value="line.unit_of_measure_id ?? ''"
+                                        class="h-10 rounded-xl border bg-background px-3 text-xs"
+                                        @change="changeLineUnit(line, $event)"
+                                    >
+                                        <option
+                                            v-for="unit in line.units"
+                                            :key="unit.id"
+                                            :value="unit.id"
+                                        >
+                                            {{ unit.name }}
+                                            <template v-if="!unit.is_base">
+                                                ({{
+                                                    unit.conversion_factor_to_base
+                                                }}
+                                                {{ line.base_unit }})
+                                            </template>
+                                        </option>
+                                    </select>
+                                </div>
                                 <div class="grid gap-1.5">
                                     <Label
                                         :for="`quantity-${line.row_id}`"

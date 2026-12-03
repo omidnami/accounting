@@ -12,6 +12,7 @@ import {
     Save,
     Tag,
 } from '@lucide/vue';
+import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
 import ProductImageInput from '@/components/ProductImageInput.vue';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,23 @@ import {
 } from '@/routes/products';
 import { index as categoriesIndex } from '@/routes/product-categories';
 import { tracking as productTracking } from '@/routes/products';
+
+type UnitOption = {
+    id: number;
+    code: string;
+    name: string;
+    dimension: string;
+    precision: number;
+};
+
+type UnitConfig = {
+    base_unit_id: number | null;
+    base_unit_name: string;
+    purchase_unit_id: number | null;
+    purchase_conversion_factor: string;
+    sales_unit_id: number | null;
+    sales_conversion_factor: string;
+};
 
 type ProductDetail = {
     id: number;
@@ -64,11 +82,15 @@ const props = defineProps<{
         code: string;
         name: string;
         unit: string;
+        unit_config?: UnitConfig;
         category_id: number | null;
         purchase_price: string;
         sale_price: string;
         tax_rate: string;
     } | null;
+    units: UnitOption[];
+    unit_config: UnitConfig | null;
+    base_unit_locked: boolean;
     categories: Array<{
         id: number;
         code: string;
@@ -81,6 +103,7 @@ const props = defineProps<{
         code: string;
         name: string;
         unit: string;
+        unit_config?: UnitConfig;
         category_id: number | null;
         purchase_price: string;
         sale_price: string;
@@ -97,6 +120,13 @@ const props = defineProps<{
     can_add_variant?: boolean;
     has_variants?: boolean;
 }>();
+
+const defaultBaseUnitId =
+    props.unit_config?.base_unit_id?.toString() ??
+    props.parent_product?.unit_config?.base_unit_id?.toString() ??
+    props.units.find((unit) => unit.code === 'PCS')?.id.toString() ??
+    props.units[0]?.id.toString() ??
+    '';
 
 const form = useForm({
     image: null as File | null,
@@ -116,6 +146,23 @@ const form = useForm({
     variant_color: props.product?.variant_color ?? '',
     variant_size: props.product?.variant_size ?? '',
     unit: props.product?.unit ?? props.parent_product?.unit ?? 'عدد',
+    base_unit_id: defaultBaseUnitId,
+    purchase_unit_id:
+        props.unit_config?.purchase_unit_id?.toString() ??
+        props.parent_product?.unit_config?.purchase_unit_id?.toString() ??
+        defaultBaseUnitId,
+    purchase_conversion_factor:
+        props.unit_config?.purchase_conversion_factor ??
+        props.parent_product?.unit_config?.purchase_conversion_factor ??
+        '1',
+    sales_unit_id:
+        props.unit_config?.sales_unit_id?.toString() ??
+        props.parent_product?.unit_config?.sales_unit_id?.toString() ??
+        defaultBaseUnitId,
+    sales_conversion_factor:
+        props.unit_config?.sales_conversion_factor ??
+        props.parent_product?.unit_config?.sales_conversion_factor ??
+        '1',
     purchase_price:
         props.product?.purchase_price ??
         props.parent_product?.purchase_price ??
@@ -141,6 +188,22 @@ const money = new Intl.NumberFormat('fa-IR', {
 });
 const fieldError = (key: string) =>
     (form.errors as Record<string, string>)[key];
+
+const unitName = (id: string | number | null): string => {
+    const unit = props.units.find(
+        (item) => item.id.toString() === id?.toString(),
+    );
+    return unit?.name ?? '';
+};
+
+const purchaseNeedsFactor = computed(
+    () =>
+        form.purchase_unit_id !== '' &&
+        form.purchase_unit_id !== form.base_unit_id,
+);
+const salesNeedsFactor = computed(
+    () => form.sales_unit_id !== '' && form.sales_unit_id !== form.base_unit_id,
+);
 type NumericField =
     | 'purchase_price'
     | 'sale_price'
@@ -167,6 +230,14 @@ const selectParent = (event: Event) => {
     form.parent_product_id = parent.id.toString();
     form.name = parent.name;
     form.unit = parent.unit;
+    form.base_unit_id = parent.unit_config?.base_unit_id?.toString() ?? '';
+    form.purchase_unit_id =
+        parent.unit_config?.purchase_unit_id?.toString() ?? '';
+    form.purchase_conversion_factor =
+        parent.unit_config?.purchase_conversion_factor ?? '1';
+    form.sales_unit_id = parent.unit_config?.sales_unit_id?.toString() ?? '';
+    form.sales_conversion_factor =
+        parent.unit_config?.sales_conversion_factor ?? '1';
     form.category_id = parent.category_id?.toString() ?? '';
     form.purchase_price = parent.purchase_price;
     form.sale_price = parent.sale_price;
@@ -386,25 +457,102 @@ defineOptions({
                             </select>
                             <InputError :message="fieldError('item_type')" />
                         </div>
+                        <div class="grid gap-2 sm:col-span-2">
+                            <Label for="base_unit_id">واحد پایه *</Label>
+                            <select
+                                id="base_unit_id"
+                                v-model="form.base_unit_id"
+                                :disabled="base_unit_locked"
+                                class="h-11 rounded-xl border bg-background px-4 text-sm disabled:opacity-60"
+                            >
+                                <option value="" disabled>انتخاب واحد</option>
+                                <option
+                                    v-for="unit in units"
+                                    :key="unit.id"
+                                    :value="unit.id.toString()"
+                                >
+                                    {{ unit.name }} ({{ unit.code }})
+                                </option>
+                            </select>
+                            <p
+                                v-if="base_unit_locked"
+                                class="text-[10px] text-amber-600"
+                            >
+                                واحد پایه پس از ثبت گردش قابل تغییر نیست.
+                            </p>
+                            <InputError :message="fieldError('base_unit_id')" />
+                        </div>
                         <div class="grid gap-2">
-                            <Label for="unit">واحد فروش *</Label>
-                            <Input
-                                id="unit"
-                                v-model="form.unit"
-                                name="unit"
-                                list="product-units"
-                                placeholder="عدد"
-                                class="h-11 rounded-xl px-4"
+                            <Label for="purchase_unit_id">واحد خرید</Label>
+                            <select
+                                id="purchase_unit_id"
+                                v-model="form.purchase_unit_id"
+                                class="h-11 rounded-xl border bg-background px-4 text-sm"
+                            >
+                                <option
+                                    v-for="unit in units"
+                                    :key="unit.id"
+                                    :value="unit.id.toString()"
+                                >
+                                    {{ unit.name }} ({{ unit.code }})
+                                </option>
+                            </select>
+                            <InputError
+                                :message="fieldError('purchase_unit_id')"
                             />
-                            <datalist id="product-units">
-                                <option value="عدد" />
-                                <option value="بسته" />
-                                <option value="کیلوگرم" />
-                                <option value="گرم" />
-                                <option value="لیتر" />
-                                <option value="متر" />
-                            </datalist>
-                            <InputError :message="form.errors.unit" />
+                        </div>
+                        <div v-if="purchaseNeedsFactor" class="grid gap-2">
+                            <Label for="purchase_conversion_factor">
+                                ۱ {{ unitName(form.purchase_unit_id) }} = چند
+                                {{ unitName(form.base_unit_id) }}؟
+                            </Label>
+                            <Input
+                                id="purchase_conversion_factor"
+                                v-model="form.purchase_conversion_factor"
+                                inputmode="decimal"
+                                dir="ltr"
+                                class="h-11 rounded-xl px-4 text-left"
+                            />
+                            <InputError
+                                :message="
+                                    fieldError('purchase_conversion_factor')
+                                "
+                            />
+                        </div>
+                        <div class="grid gap-2">
+                            <Label for="sales_unit_id">واحد فروش</Label>
+                            <select
+                                id="sales_unit_id"
+                                v-model="form.sales_unit_id"
+                                class="h-11 rounded-xl border bg-background px-4 text-sm"
+                            >
+                                <option
+                                    v-for="unit in units"
+                                    :key="unit.id"
+                                    :value="unit.id.toString()"
+                                >
+                                    {{ unit.name }} ({{ unit.code }})
+                                </option>
+                            </select>
+                            <InputError
+                                :message="fieldError('sales_unit_id')"
+                            />
+                        </div>
+                        <div v-if="salesNeedsFactor" class="grid gap-2">
+                            <Label for="sales_conversion_factor">
+                                ۱ {{ unitName(form.sales_unit_id) }} = چند
+                                {{ unitName(form.base_unit_id) }}؟
+                            </Label>
+                            <Input
+                                id="sales_conversion_factor"
+                                v-model="form.sales_conversion_factor"
+                                inputmode="decimal"
+                                dir="ltr"
+                                class="h-11 rounded-xl px-4 text-left"
+                            />
+                            <InputError
+                                :message="fieldError('sales_conversion_factor')"
+                            />
                         </div>
                         <div class="grid gap-2">
                             <Label for="tax_rate">نرخ مالیات (٪)</Label>

@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryService
 {
+    public function __construct(
+        private readonly UnitConversionService $units,
+    ) {}
+
     /**
      * @param  array<int, string>  $serialNumbers
      * @param  array<int, int>  $serialIds
@@ -344,11 +348,16 @@ class InventoryService
             'last_movement_at' => now(),
         ])->save();
 
+        $unitSnapshot = $this->units->baseSnapshot($product, $movementQuantity);
         $movement = InventoryMovement::query()->create([
             'store_id' => $warehouse->store_id,
             'branch_id' => $warehouse->branch_id,
             'warehouse_id' => $warehouse->id,
             'product_id' => $product->id,
+            'unit_of_measure_id' => $unitSnapshot['unit_of_measure_id'],
+            'unit_name_snapshot' => $unitSnapshot['unit_name_snapshot'],
+            'conversion_factor_snapshot' => $unitSnapshot['conversion_factor_snapshot'],
+            'base_quantity' => $movementQuantity,
             'direction' => $direction,
             'movement_type' => $movementType,
             'quantity' => $movementQuantity,

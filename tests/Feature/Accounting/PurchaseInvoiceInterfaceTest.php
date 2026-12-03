@@ -6,9 +6,9 @@ use App\Enums\InvoiceType;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
 use App\Models\Currency;
+use App\Models\Customer;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
-use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Accounting\JalaliDateService;
 use App\Services\Accounting\PeriodClosingService;
+use App\Services\Accounting\SettingService;
 use App\Services\Purchasing\PurchaseService;
 use Database\Seeders\AccountSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -497,7 +498,6 @@ it('converts purchase draft update service failures into validation errors', fun
         ->and(JournalEntry::query()->count())->toBe(0);
 });
 
-
 it('stores a foreign currency purchase draft with its rate', function () {
     $context = purchaseUiContext(UserRole::Manager);
     $usd = Currency::query()->create([
@@ -520,7 +520,6 @@ it('stores a foreign currency purchase draft with its rate', function () {
         ->and($invoice->exchange_rate_snapshot)->toBe('1000000.00000000')
         ->and($invoice->total)->toBe('440.00');
 });
-
 
 it('applies a cost center to stock purchase journal lines', function () {
     $context = purchaseUiContext(UserRole::Manager);
@@ -555,7 +554,7 @@ it('applies a cost center to stock purchase journal lines', function () {
         ->where('source_id', $invoice->id)
         ->where('status', 'posted')
         ->firstOrFail();
-    $inventoryAccountId = app(\App\Services\Accounting\SettingService::class)
+    $inventoryAccountId = app(SettingService::class)
         ->defaultAccountId('inventory', $context['store']->id);
     $inventoryLine = $entry->lines()->where('account_id', $inventoryAccountId)->firstOrFail();
 

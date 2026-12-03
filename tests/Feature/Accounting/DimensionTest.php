@@ -1,17 +1,16 @@
 <?php
 
 use App\Models\Account;
-use App\Models\Currency;
-use App\Models\Branch;
 use App\Models\AccountDimensionRequirement;
+use App\Models\Branch;
+use App\Models\Currency;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\Party;
-use App\Models\TreasuryAccount;
 use App\Models\Store;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
-use Illuminate\Support\Facades\DB;
 use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\ManualJournalService;
 use App\Services\Accounting\PostingService;
@@ -19,6 +18,7 @@ use App\Services\Reporting\AccountLedgerReportService;
 use App\Services\Reporting\DimensionSummaryReportService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
+use Illuminate\Support\Facades\DB;
 
 function dimensionContext(): array
 {
@@ -104,7 +104,6 @@ it('attaches the party dimension to a journal line', function () {
         ->and($dimension->value_code_snapshot)->toBe('DIM-PARTY-2');
 });
 
-
 it('attaches a requested custom dimension to a journal line', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $party = Party::query()->create([
@@ -155,7 +154,6 @@ it('attaches a requested custom dimension to a journal line', function () {
         ->and($dimension->value_name_snapshot)->toBe('پروژهٔ نمونه');
 });
 
-
 it('stores dimensions submitted through a manual journal', function () {
     ['store' => $store, 'branch' => $branch, 'period' => $period] = dimensionContext();
     $user = User::factory()->create();
@@ -195,7 +193,6 @@ it('stores dimensions submitted through a manual journal', function () {
 
     expect($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });
-
 
 it('attaches the warehouse dimension to inventory lines', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
@@ -246,7 +243,6 @@ it('attaches the treasury dimension to treasury lines', function () {
 
     expect($line->dimensions()->where('value_code_snapshot', $treasury->code)->exists())->toBeTrue();
 });
-
 
 it('filters an account ledger by dimension value', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
@@ -313,7 +309,6 @@ it('filters an account ledger by dimension value', function () {
         ->and($ledger['rows'])->toHaveCount(1);
 });
 
-
 it('requires a configured dimension on posting', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
@@ -371,7 +366,6 @@ it('requires a configured dimension on posting', function () {
         ->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });
 
-
 it('rejects a dimension value from another branch', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $otherBranch = Branch::query()->create([
@@ -412,7 +406,6 @@ it('rejects a dimension value from another branch', function () {
         ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
     ]))->toThrow(DomainException::class);
 });
-
 
 it('copies currency and custom dimensions on reversal', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
@@ -467,7 +460,6 @@ it('copies currency and custom dimensions on reversal', function () {
         ->and($reversal->exchange_rate_snapshot)->toBe('1000000.00000000')
         ->and($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });
-
 
 it('keeps branch_scope_id in sync with branch_id', function () {
     ['store' => $store, 'branch' => $branch] = dimensionContext();
@@ -559,7 +551,6 @@ it('rejects a default dimension value with the wrong type', function () {
     ]))->toThrow(DomainException::class);
 });
 
-
 it('snapshots the mapping key and account pack version on journal lines', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $party = Party::query()->create([
@@ -589,7 +580,6 @@ it('snapshots the mapping key and account pack version on journal lines', functi
     expect($line->mapping_key_snapshot)->toBe('accounts_receivable')
         ->and($line->account_pack_version_snapshot)->toBe('2.0.0');
 });
-
 
 it('summarizes posted lines by cost center and unassigned lines', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
@@ -660,7 +650,6 @@ it('summarizes posted lines by cost center and unassigned lines', function () {
         ->and($report['totals']['credit'])->toBe('0.00');
 });
 
-
 it('keeps the historical dimension snapshot after renaming the value', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
     $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
@@ -712,7 +701,6 @@ it('keeps the historical dimension snapshot after renaming the value', function 
     expect($report['rows'][0]['code'])->toBe('OLD-CODE')
         ->and($report['rows'][0]['name'])->toBe('نام قدیمی');
 });
-
 
 it('excludes closing entries from dimension summaries', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();

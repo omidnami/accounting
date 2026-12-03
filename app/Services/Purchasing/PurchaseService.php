@@ -22,6 +22,7 @@ use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
 use App\Services\Inventory\InventoryService;
+use App\Services\Inventory\UnitConversionService;
 use App\Services\Parties\DocumentPartyRoleService;
 use App\Services\Parties\PartySnapshotService;
 use App\Support\Decimal;
@@ -42,6 +43,7 @@ class PurchaseService
         private readonly AccountingPeriodLockService $periods,
         private readonly PartySnapshotService $partySnapshots,
         private readonly DocumentPartyRoleService $documentRoles,
+        private readonly UnitConversionService $units,
     ) {}
 
     /**
@@ -314,6 +316,7 @@ class PurchaseService
 
             foreach ($lockedInvoice->items->sortBy('product_id')->values() as $item) {
                 $product = Product::query()->findOrFail($item->product_id);
+                $baseQuantity = $item->base_quantity ?? $item->quantity;
                 $baseItemCost = Decimal::subtract(
                     $item->line_total,
                     $item->tax_amount,
@@ -326,7 +329,7 @@ class PurchaseService
                 );
                 $unitCost = Decimal::divide(
                     $itemCost,
-                    $item->quantity,
+                    $baseQuantity,
                     Decimal::UNIT_COST_SCALE,
                 );
 
@@ -368,8 +371,8 @@ class PurchaseService
                     $serialNumbers = $item->purchase_serial_numbers ?? [];
 
                     if ($product->track_serials) {
-                        if (count($serialNumbers) !== (int) round((float) $item->quantity)) {
-                            throw new DomainException("تعداد سریال‌های {$product->name} با مقدار خرید برابر نیست.");
+                        if (count($serialNumbers) !== (int) round((float) $baseQuantity)) {
+                            throw new DomainException("تعداد سریال‌های {$product->name} با مقدار پایهٔ خرید برابر نیست.");
                         }
                     } elseif ($serialNumbers !== []) {
                         throw new DomainException("برای کالای {$product->name} کنترل سریال فعال نیست.");
@@ -378,7 +381,7 @@ class PurchaseService
                     $this->inventory->receive(
                         warehouseId: $warehouseId,
                         productId: $item->product_id,
-                        quantity: $item->quantity,
+                        quantity: $baseQuantity,
                         unitCost: $unitCost,
                         movementDate: $lockedInvoice->invoice_date->toDateString(),
                         idempotencyKey: "purchase:{$lockedInvoice->id}:item:{$item->id}:warehouse:{$warehouseId}",
@@ -532,6 +535,14 @@ class PurchaseService
             }
 
             $quantity = Decimal::normalize($item['quantity'], Decimal::QUANTITY_SCALE);
+            $unit = $this->units->resolve(
+                $product,
+                isset($item['unit_of_measure_id']) && $item['unit_of_measure_id'] !== ''
+                    ? (int) $item['unit_of_measure_id']
+                    : null,
+                'purchase',
+                $quantity,
+            );
 
             if (! Decimal::isPositive($quantity)) {
                 throw new DomainException('مقدار هر قلم خرید باید بزرگ‌تر از صفر باشد.');
@@ -579,8 +590,12 @@ class PurchaseService
                 'product_id' => $product->id,
                 'product_code' => $product->code,
                 'product_name' => $product->name,
-                'unit' => $product->unit,
+                'unit' => $unit['unit_name_snapshot'],
+                'unit_of_measure_id' => $unit['unit_of_measure_id'],
+                'unit_name_snapshot' => $unit['unit_name_snapshot'],
+                'conversion_factor_snapshot' => $unit['conversion_factor_snapshot'],
                 'quantity' => $quantity,
+                'base_quantity' => $unit['base_quantity'],
                 'unit_price' => $unitPrice,
                 'discount_amount' => $discount,
                 'tax_rate' => $taxRate,
@@ -631,6 +646,9 @@ class PurchaseService
         $canonicalItems = collect($items)
             ->map(fn (array $item): array => [
                 'product_id' => (int) $item['product_id'],
+                'unit_of_measure_id' => isset($item['unit_of_measure_id']) && $item['unit_of_measure_id'] !== ''
+                    ? (int) $item['unit_of_measure_id']
+                    : null,
                 'quantity' => Decimal::normalize($item['quantity'], Decimal::QUANTITY_SCALE),
                 'unit_price' => Decimal::normalize($item['unit_price'], Decimal::MONEY_SCALE),
                 'discount_amount' => Decimal::normalize($item['discount_amount'] ?? 0, Decimal::MONEY_SCALE),
@@ -677,6 +695,7 @@ class PurchaseService
     {
         $items = $invoice->items()->get()->map(fn (InvoiceItem $item): array => [
             'product_id' => (int) $item->product_id,
+            'unit_of_measure_id' => $item->unit_of_measure_id,
             'quantity' => Decimal::normalize($item->quantity, Decimal::QUANTITY_SCALE),
             'unit_price' => Decimal::normalize($item->unit_price, Decimal::MONEY_SCALE),
             'discount_amount' => Decimal::normalize($item->discount_amount, Decimal::MONEY_SCALE),
@@ -843,5 +862,4 @@ class PurchaseService
             'dimension_value_id' => $value->id,
         ]];
     }
-
 }

@@ -46,7 +46,7 @@ class DimensionSettingsService
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name', 'type'])
-            ->map(function (Account $account) use ($store, $requirementTypes, $requirementMap): array {
+            ->map(function (Account $account) use ($requirementTypes, $requirementMap): array {
                 $accountRequirements = [];
 
                 foreach (['cost_center', 'profit_center'] as $code) {

@@ -23,6 +23,7 @@ use App\Models\Warehouse;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Accounting\JalaliDateService;
 use App\Services\Accounting\PeriodClosingService;
+use App\Services\Accounting\SettingService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Purchasing\PurchaseReturnService;
 use App\Services\Purchasing\PurchaseService;
@@ -608,7 +609,6 @@ it('allocates the residual discount and tax to the final partial return', functi
         ->and($invoice->refresh()->status)->toBe(InvoiceStatus::Reversed);
 });
 
-
 it('carries the cost center from a sales invoice into its return', function () {
     $context = invoiceReturnUiContext();
     $costType = DimensionType::query()->where('code', 'cost_center')->firstOrFail();
@@ -659,7 +659,7 @@ it('carries the cost center from a sales invoice into its return', function () {
         ->where('source_id', $return->id)
         ->where('status', 'posted')
         ->firstOrFail();
-    $cogsAccountId = app(\App\Services\Accounting\SettingService::class)
+    $cogsAccountId = app(SettingService::class)
         ->defaultAccountId('cogs', $context['store']->id);
     $cogsLine = $entry->lines()->where('account_id', $cogsAccountId)->firstOrFail();
 

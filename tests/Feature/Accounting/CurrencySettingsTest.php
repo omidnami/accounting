@@ -2,6 +2,7 @@
 
 use App\Enums\JournalEntryKind;
 use App\Enums\UserRole;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Currency;
 use App\Models\CurrencyRate;
@@ -180,7 +181,7 @@ it('updates a rate when the same currency and date are submitted again', functio
 
     expect(CurrencyRate::query()->where('quote_currency_id', $usd->id)->count())->toBe(1)
         ->and($updated->rate)->toBe('1000000.00000000')
-        ->and(\App\Models\AuditLog::query()
+        ->and(AuditLog::query()
             ->where('event', 'updated')
             ->where('auditable_id', $updated->id)
             ->where('auditable_type', $updated->getMorphClass())

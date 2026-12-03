@@ -19,6 +19,10 @@ use Throwable;
 
 class ProductManagementService
 {
+    public function __construct(
+        private readonly ProductUnitService $units,
+    ) {}
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -50,7 +54,16 @@ class ProductManagementService
                     }
                 }
 
+                $unitData = $data;
+                unset(
+                    $data['base_unit_id'],
+                    $data['purchase_unit_id'],
+                    $data['purchase_conversion_factor'],
+                    $data['sales_unit_id'],
+                    $data['sales_conversion_factor'],
+                );
                 $product = Product::query()->create($data);
+                $this->units->sync($product, $unitData);
                 $this->recordPriceHistory($product, $actor, 'create');
 
                 return $product->refresh();
@@ -113,10 +126,19 @@ class ProductManagementService
                 }
 
                 $previousImage = $locked->image_path;
+                $unitData = $data;
+                unset(
+                    $data['base_unit_id'],
+                    $data['purchase_unit_id'],
+                    $data['purchase_conversion_factor'],
+                    $data['sales_unit_id'],
+                    $data['sales_conversion_factor'],
+                );
                 $locked->update([
                     ...$data,
                     'version' => (int) $locked->version + 1,
                 ]);
+                $this->units->sync($locked, $unitData);
 
                 if (Decimal::compare($previousPurchase, $locked->purchase_price, 2) !== 0
                     || Decimal::compare($previousSale, $locked->sale_price, 2) !== 0) {

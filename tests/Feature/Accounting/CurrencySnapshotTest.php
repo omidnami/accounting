@@ -1,30 +1,29 @@
 <?php
 
+use App\Enums\AccountingPeriodStatus;
 use App\Enums\AccountLevel;
 use App\Enums\AccountType;
-use App\Enums\AccountingPeriodStatus;
-use App\Enums\FiscalYearStatus;
 use App\Enums\CheckStatus;
 use App\Enums\CheckType;
+use App\Enums\FiscalYearStatus;
 use App\Enums\InvoiceType;
+use App\Enums\NormalBalance;
 use App\Enums\PaymentMethod;
 use App\Enums\TreasuryDocumentStatus;
-use App\Enums\NormalBalance;
 use App\Models\Account;
+use App\Models\AccountingPeriod;
 use App\Models\Branch;
+use App\Models\Check;
 use App\Models\Currency;
 use App\Models\CurrencyRate;
-use App\Models\FiscalYear;
-use App\Models\AccountingPeriod;
-use App\Models\Check;
 use App\Models\Customer;
+use App\Models\FiscalYear;
 use App\Models\Invoice;
 use App\Models\Party;
 use App\Models\Payment;
 use App\Models\Receipt;
 use App\Models\Store;
 use App\Services\Accounting\PostingService;
-use Carbon\CarbonImmutable;
 
 /**
  * @return array{store: Store, branch: Branch, fiscalYear: FiscalYear, period: AccountingPeriod, account: Account}
@@ -272,7 +271,6 @@ it('captures check currency snapshot', function () {
         ->and($check->base_amount)->toBe('75.00');
 });
 
-
 it('captures the original total for a foreign currency invoice', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();
     $usd = Currency::query()->create([
@@ -316,7 +314,6 @@ it('captures the original total for a foreign currency invoice', function () {
         ->and($invoice->base_total)->toBe('1000000.00');
 });
 
-
 it('keeps foreign currency and original amounts on a base-amount journal entry', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period, 'account' => $account] = currencySnapshotContext();
     $usd = Currency::query()->create([
@@ -346,7 +343,6 @@ it('keeps foreign currency and original amounts on a base-amount journal entry',
         ->and($entry->lines->first()->debit)->toBe('100.00')
         ->and($entry->lines->first()->original_debit)->toBe('0.0001');
 });
-
 
 it('uses the latest market rate when capturing an invoice snapshot', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = currencySnapshotContext();

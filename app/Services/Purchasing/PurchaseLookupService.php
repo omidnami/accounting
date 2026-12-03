@@ -5,12 +5,17 @@ namespace App\Services\Purchasing;
 use App\Models\InventoryBalance;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Services\Inventory\UnitConversionService;
 use App\Support\Decimal;
 use App\Support\Digits;
 use Illuminate\Database\Eloquent\Builder;
 
 class PurchaseLookupService
 {
+    public function __construct(
+        private readonly UnitConversionService $units,
+    ) {}
+
     /**
      * @return array<int, array{
      *     id: int, code: string, name: string, phone: string|null,
@@ -98,6 +103,7 @@ class PurchaseLookupService
                 'variant_color' => $product->variant_color,
                 'variant_size' => $product->variant_size,
                 'unit' => $product->unit,
+                'units' => $this->units->options($product, 'purchase'),
                 'purchase_price' => $product->purchase_price,
                 'tax_rate' => $product->tax_rate,
                 'stock_quantity' => Decimal::normalize(
