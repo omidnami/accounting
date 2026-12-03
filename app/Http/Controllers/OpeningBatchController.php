@@ -109,6 +109,7 @@ class OpeningBatchController extends Controller
         $validated = $request->validate([
             'submission_token' => ['required', 'uuid'],
             'opening_date' => ['required', 'date'],
+            'opening_scope' => ['nullable', 'in:fiscal_year,branch_inception,warehouse_inception'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.type' => ['required', 'in:gl,party,treasury,inventory'],
@@ -138,6 +139,7 @@ class OpeningBatchController extends Controller
                 $request->user(),
                 (string) $validated['submission_token'],
                 $validated['notes'] ?? null,
+                (string) ($validated['opening_scope'] ?? 'fiscal_year'),
             );
         } catch (DomainException $exception) {
             throw ValidationException::withMessages(['opening' => $exception->getMessage()]);

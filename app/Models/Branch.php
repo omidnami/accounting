@@ -22,6 +22,7 @@ class Branch extends Model
         'address',
         'is_default',
         'is_active',
+        'activated_on',
         'thermal_paper_width',
         'thermal_copies',
         'invoice_print_format',
@@ -33,6 +34,7 @@ class Branch extends Model
         return [
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+            'activated_on' => 'immutable_date',
             'thermal_paper_width' => 'integer',
             'thermal_copies' => 'integer',
         ];

@@ -23,6 +23,7 @@ class Warehouse extends Model
         'location',
         'is_default',
         'is_active',
+        'activated_on',
     ];
 
     protected function casts(): array
@@ -30,6 +31,7 @@ class Warehouse extends Model
         return [
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+            'activated_on' => 'immutable_date',
         ];
     }
 

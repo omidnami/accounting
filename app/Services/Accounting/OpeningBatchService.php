@@ -44,6 +44,7 @@ class OpeningBatchService
         User $actor,
         string $idempotencyKey,
         ?string $notes = null,
+        string $scope = 'fiscal_year',
     ): OpeningBatch {
         $openingDate = CarbonImmutable::parse($openingDate)->toDateString();
         $payload = [
@@ -51,6 +52,7 @@ class OpeningBatchService
             'branch_id' => $branch->id,
             'fiscal_year_id' => $fiscalYear->id,
             'opening_date' => $openingDate,
+            'opening_scope' => $scope,
             'lines' => $lines,
         ];
         $requestHash = IdempotencyHasher::hash('opening.batch', $payload);
@@ -65,6 +67,7 @@ class OpeningBatchService
             $idempotencyKey,
             $requestHash,
             $notes,
+            $scope,
         ): OpeningBatch {
             $existing = OpeningBatch::query()
                 ->where('store_id', $store->id)
@@ -80,13 +83,14 @@ class OpeningBatchService
                 return $existing;
             }
 
-            $this->assertCanOpen($store, $branch, $fiscalYear, $openingDate);
+            $this->assertCanOpen($store, $branch, $fiscalYear, $openingDate, $scope, $lines);
+            app(FiscalYearSetupService::class)->ensureSequences($fiscalYear);
 
             $batch = OpeningBatch::query()->create([
                 'store_id' => $store->id,
                 'branch_id' => $branch->id,
                 'fiscal_year_id' => $fiscalYear->id,
-                'opening_scope' => 'fiscal_year',
+                'opening_scope' => $scope,
                 'opening_date' => $openingDate,
                 'status' => 'draft',
                 'notes' => $notes,
@@ -278,7 +282,62 @@ class OpeningBatchService
         Branch $branch,
         FiscalYear $fiscalYear,
         string $openingDate,
+        string $scope,
+        array $lines,
     ): void {
+        if (! in_array($scope, ['fiscal_year', 'branch_inception', 'warehouse_inception'], true)) {
+            throw new DomainException('نوع افتتاحیه معتبر نیست.');
+        }
+
+        if ($scope === 'branch_inception') {
+            if ($branch->activated_on?->toDateString() !== $openingDate) {
+                throw new DomainException('تاریخ افتتاحیه شعبه باید با تاریخ فعال‌سازی شعبه یکسان باشد.');
+            }
+
+            $hasActivity = JournalEntry::query()
+                ->where('store_id', $store->id)
+                ->where('branch_id', $branch->id)
+                ->where('status', 'posted')
+                ->exists();
+
+            if ($hasActivity) {
+                throw new DomainException('برای شعبهٔ دارای گردش، افتتاحیهٔ تأسیس مجاز نیست.');
+            }
+
+            return;
+        }
+
+        if ($scope === 'warehouse_inception') {
+            $warehouseIds = collect($lines)
+                ->where('type', 'inventory')
+                ->pluck('warehouse_id')
+                ->filter()
+                ->unique()
+                ->values();
+
+            if ($warehouseIds->count() !== 1) {
+                throw new DomainException('افتتاحیهٔ انبار باید فقط برای یک انبار باشد.');
+            }
+
+            $warehouse = Warehouse::query()->whereKey((int) $warehouseIds->first())->first();
+
+            if (! $warehouse
+                || (int) $warehouse->store_id !== (int) $store->id
+                || (int) $warehouse->branch_id !== (int) $branch->id) {
+                throw new DomainException('انبار افتتاحیه معتبر نیست.');
+            }
+
+            if ($warehouse->activated_on?->toDateString() !== $openingDate) {
+                throw new DomainException('تاریخ افتتاحیه انبار باید با تاریخ فعال‌سازی انبار یکسان باشد.');
+            }
+
+            if ($warehouse->inventoryMovements()->exists()) {
+                throw new DomainException('برای انبار دارای گردش، افتتاحیه مجاز نیست.');
+            }
+
+            return;
+        }
+
         if ($openingDate !== $fiscalYear->starts_on->toDateString()) {
             throw new DomainException('تاریخ افتتاحیه باید اولین روز سال مالی باشد.');
         }

@@ -84,6 +84,7 @@ const blankLine = (): FormLine => ({
 
 const form = useForm({
     submission_token: props.submission_token,
+    opening_scope: 'fiscal_year',
     opening_date: props.default_date,
     notes: '',
     lines: [blankLine(), blankLine()],
@@ -155,7 +156,7 @@ defineOptions({
         />
 
         <section class="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
-            <div class="grid gap-4 sm:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <label class="space-y-1.5">
                     <span class="text-xs font-semibold">تاریخ افتتاحیه</span>
                     <JalaliDatePicker
@@ -165,6 +166,17 @@ defineOptions({
                         required
                     />
                     <InputError :message="form.errors.opening_date" />
+                </label>
+                <label class="space-y-1.5">
+                    <span class="text-xs font-semibold">نوع افتتاحیه</span>
+                    <select
+                        v-model="form.opening_scope"
+                        class="h-10 w-full rounded-xl border bg-background px-3 text-sm"
+                    >
+                        <option value="fiscal_year">افتتاحیهٔ سال مالی</option>
+                        <option value="branch_inception">تأسیس شعبه</option>
+                        <option value="warehouse_inception">تأسیس انبار</option>
+                    </select>
                 </label>
                 <div class="space-y-1.5">
                     <span class="text-xs font-semibold">شعبه</span>

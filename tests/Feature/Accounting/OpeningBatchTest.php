@@ -5,11 +5,13 @@ use App\Enums\AccountType;
 use App\Enums\NormalBalance;
 use App\Enums\UserRole;
 use App\Models\Account;
+use App\Models\Branch;
 use App\Models\InventoryMovement;
 use App\Models\OpeningBatch;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
+use App\Models\Warehouse;
 use App\Models\User;
 use App\Services\Accounting\OpeningBatchService;
 use Database\Seeders\AccountingSetupSeeder;
@@ -172,4 +174,70 @@ it('reconciles and reverses an inventory opening batch', function () {
 
     expect($reversed->status)->toBe('reversed')
         ->and($reversed->reversal_entry_id)->not->toBeNull();
+});
+
+
+it('posts a branch inception batch', function () {
+    $context = openingBatchContext();
+    $branch = Branch::query()->create([
+        'store_id' => $context['store']->id,
+        'code' => 'INCEPTION-BRANCH',
+        'name' => 'شعبهٔ جدید',
+        'is_active' => true,
+        'activated_on' => $context['fiscalYear']->starts_on->toDateString(),
+    ]);
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $branch,
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            ['type' => 'gl', 'account_id' => $context['cash']->gl_account_id, 'debit' => '400', 'credit' => '0'],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '400'],
+        ],
+        $context['manager'],
+        'branch-inception-1',
+        null,
+        'branch_inception',
+    );
+
+    expect($batch->status)->toBe('posted')
+        ->and($batch->opening_scope)->toBe('branch_inception');
+});
+
+it('posts a warehouse inception batch', function () {
+    $context = openingBatchContext();
+    $warehouse = Warehouse::query()->create([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'code' => 'INCEPTION-WH',
+        'name' => 'انبار جدید',
+        'is_active' => true,
+        'activated_on' => $context['fiscalYear']->starts_on->toDateString(),
+    ]);
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            [
+                'type' => 'inventory',
+                'warehouse_id' => $warehouse->id,
+                'product_id' => $context['product']->id,
+                'quantity' => '1',
+                'unit_cost' => '100',
+            ],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '100'],
+        ],
+        $context['manager'],
+        'warehouse-inception-1',
+        null,
+        'warehouse_inception',
+    );
+
+    expect($batch->status)->toBe('posted')
+        ->and($batch->opening_scope)->toBe('warehouse_inception');
 });
