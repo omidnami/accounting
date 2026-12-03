@@ -18,7 +18,7 @@ import {
     index as auditLogsIndex,
 } from '@/routes/audit-logs';
 
-type Event = 'created' | 'updated' | 'deleted';
+type Event = string;
 type AuditRow = {
     id: number;
     event: Event;
@@ -44,7 +44,7 @@ const props = defineProps<{
     };
     filters: {
         search: string;
-        event: Event | null;
+        event: string | null;
         entity: string | null;
         date: 'today' | '7_days' | null;
     };
@@ -71,7 +71,7 @@ const dateTime = new Intl.DateTimeFormat('fa-IR', {
     hour: '2-digit',
     minute: '2-digit',
 });
-const eventMeta: Record<Event, { label: string; className: string }> = {
+const eventMeta: Record<string, { label: string; className: string }> = {
     created: {
         label: 'ایجاد',
         className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
@@ -84,7 +84,20 @@ const eventMeta: Record<Event, { label: string; className: string }> = {
         label: 'حذف',
         className: 'bg-red-500/10 text-red-700 dark:text-red-300',
     },
+    failed: {
+        label: 'ناموفق',
+        className: 'bg-red-500/10 text-red-700 dark:text-red-300',
+    },
 };
+const eventFallback = {
+    label: (event: string) => event,
+    className: 'bg-muted text-muted-foreground',
+};
+const eventMetaFor = (event: string) =>
+    eventMeta[event] ?? {
+        label: event,
+        className: eventFallback.className,
+    };
 const pageLabel = (label: string) =>
     /^\d+$/.test(label) ? count.format(Number(label)) : '…';
 const valuesText = (values: Record<string, unknown> | null) =>
@@ -272,9 +285,9 @@ defineOptions({
                     <div class="flex flex-wrap items-center gap-2">
                         <span
                             class="rounded-full px-2.5 py-1 text-[10px] font-semibold"
-                            :class="eventMeta[log.event].className"
+                            :class="eventMetaFor(log.event).className"
                         >
-                            {{ eventMeta[log.event].label }}
+                            {{ eventMetaFor(log.event).label }}
                         </span>
                         <span
                             class="flex items-center gap-1 text-[9px] text-muted-foreground"
