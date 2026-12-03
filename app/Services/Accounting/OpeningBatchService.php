@@ -338,23 +338,83 @@ class OpeningBatchService
         return $period->id;
     }
 
+    public function reverse(OpeningBatch $batch, User $actor): OpeningBatch
+    {
+        return DB::transaction(function () use ($batch, $actor): OpeningBatch {
+            $locked = OpeningBatch::query()
+                ->whereKey($batch->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status !== 'posted') {
+                throw new DomainException('فقط افتتاحیهٔ ثبت‌شده قابل ابطال است.');
+            }
+
+            if ($locked->reversal_entry_id !== null) {
+                return $locked->refresh();
+            }
+
+            $entry = $locked->journalEntry()->first();
+
+            if (! $entry) {
+                throw new DomainException('سند حسابداری افتتاحیه پیدا نشد.');
+            }
+
+            foreach ($locked->lines()->where('line_type', 'inventory')->get() as $line) {
+                $this->inventory->issue(
+                    warehouseId: (int) $line->warehouse_id,
+                    productId: (int) $line->product_id,
+                    quantity: (string) $line->quantity,
+                    movementDate: $locked->opening_date->toDateString(),
+                    idempotencyKey: "opening-batch:{$locked->id}:reverse:item:{$line->id}",
+                    movementType: InventoryMovementType::Adjustment,
+                    source: $locked,
+                    createdBy: $actor->id,
+                    description: 'ابطال موجودی افتتاحیهٔ واحد',
+                );
+            }
+
+            $reversal = $this->posting->postReversal($entry, $actor, [
+                'description' => "ابطال افتتاحیهٔ واحد {$entry->entry_number}",
+            ]);
+
+            $locked->forceFill([
+                'status' => 'reversed',
+                'reversal_entry_id' => $reversal->id,
+                'reversed_at' => now(),
+                'reversed_by' => $actor->id,
+            ])->save();
+
+            return $locked->refresh()->load('lines');
+        }, attempts: 3);
+    }
+
     /**
-     * @return array{gl: string, subledger: string, difference: string}
+     * @return array<string, string>
      */
     public function reconciliation(OpeningBatch $batch): array
     {
         $batch->loadMissing('journalEntry', 'lines');
         $gl = $batch->journalEntry?->totalDebit() ?? '0.00';
-        $inventory = (string) DB::table('inventory_movements')
+        $lineTotal = Decimal::normalize((string) $batch->lines()->sum('debit'), 2);
+        $inventoryLines = Decimal::normalize((string) $batch->lines()->where('line_type', 'inventory')->sum('debit'), 2);
+        $partyLines = Decimal::normalize((string) $batch->lines()->where('line_type', 'party')->sum('debit'), 2);
+        $treasuryLines = Decimal::normalize((string) $batch->lines()->where('line_type', 'treasury')->sum('debit'), 2);
+        $inventoryMovements = Decimal::normalize((string) DB::table('inventory_movements')
             ->where('source_type', $batch->getMorphClass())
             ->where('source_id', $batch->id)
-            ->sum('total_cost');
-        $lineTotal = (string) $batch->lines()->sum('debit');
+            ->sum('total_cost'), 2);
 
         return [
             'gl' => $gl,
-            'subledger' => Decimal::add($inventory, '0.00', 2),
-            'difference' => Decimal::subtract($gl, Decimal::add($lineTotal, '0.00', 2), 2),
+            'lines_total' => $lineTotal,
+            'inventory_lines' => $inventoryLines,
+            'party_lines' => $partyLines,
+            'treasury_lines' => $treasuryLines,
+            'inventory_movements' => $inventoryMovements,
+            'subledger' => $inventoryMovements,
+            'difference' => Decimal::subtract($gl, $lineTotal, 2),
+            'inventory_difference' => Decimal::subtract($inventoryLines, $inventoryMovements, 2),
         ];
     }
 }

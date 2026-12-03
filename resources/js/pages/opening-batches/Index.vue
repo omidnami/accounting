@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { Plus, Save, Trash2 } from '@lucide/vue';
 import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
-import { store as storeOpening } from '@/routes/opening-batches';
+import {
+    reverse as reverseOpening,
+    store as storeOpening,
+} from '@/routes/opening-batches';
 
 type LineType = 'gl' | 'party' | 'treasury' | 'inventory';
 type FormLine = {
@@ -56,7 +59,12 @@ const props = defineProps<{
         lines_count: number;
         entry_number: string | null;
         total: string;
-        reconciliation: { gl: string; subledger: string; difference: string };
+        reconciliation: {
+            gl: string;
+            subledger: string;
+            difference: string;
+            inventory_difference: string;
+        };
     }>;
 }>();
 
@@ -114,6 +122,14 @@ const creditTotal = () =>
 
 const submit = () => {
     form.post(storeOpening().url, { preserveScroll: true });
+};
+
+const reverseBatch = (batchId: number) => {
+    if (!window.confirm('افتتاحیهٔ واحد ابطال شود؟')) {
+        return;
+    }
+
+    router.post(reverseOpening(batchId).url, {}, { preserveScroll: true });
 };
 
 defineOptions({
@@ -443,6 +459,7 @@ defineOptions({
                             <th class="px-3 py-2 text-left">جمع</th>
                             <th class="px-3 py-2 text-center">وضعیت</th>
                             <th class="px-3 py-2 text-left">اختلاف</th>
+                            <th class="px-3 py-2"></th>
                         </tr>
                     </thead>
                     <tbody class="divide-y">
@@ -463,10 +480,22 @@ defineOptions({
                             <td class="px-3 py-2 text-left tabular-nums">
                                 {{ batch.reconciliation.difference }}
                             </td>
+                            <td class="px-3 py-2 text-left">
+                                <Button
+                                    v-if="batch.status === 'posted'"
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    class="text-red-600"
+                                    @click="reverseBatch(batch.id)"
+                                >
+                                    ابطال
+                                </Button>
+                            </td>
                         </tr>
                         <tr v-if="batches.length === 0">
                             <td
-                                colspan="6"
+                                colspan="7"
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 هنوز افتتاحیه واحدی ثبت نشده است.

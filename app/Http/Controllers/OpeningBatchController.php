@@ -151,6 +151,30 @@ class OpeningBatchController extends Controller
         return to_route('opening-batches.index');
     }
 
+    public function reverse(
+        Request $request,
+        OpeningBatch $openingBatch,
+        OpeningBatchService $service,
+    ): RedirectResponse {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+
+        $store = Store::query()->where('code', 'MAIN')->firstOrFail();
+        abort_unless((int) $openingBatch->store_id === (int) $store->id, 404);
+
+        try {
+            $service->reverse($openingBatch, $request->user());
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['opening' => $exception->getMessage()]);
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'افتتاحیهٔ واحد ابطال شد.',
+        ]);
+
+        return to_route('opening-batches.index');
+    }
+
     private function defaultBranch(Store $store): Branch
     {
         return Branch::query()

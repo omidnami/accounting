@@ -22,6 +22,9 @@ class OpeningBatch extends Model
         'created_by',
         'posted_by',
         'posted_at',
+        'reversal_entry_id',
+        'reversed_at',
+        'reversed_by',
     ];
 
     protected function casts(): array
@@ -29,6 +32,7 @@ class OpeningBatch extends Model
         return [
             'opening_date' => 'immutable_date',
             'posted_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 

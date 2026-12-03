@@ -162,6 +162,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('opening-batches.index');
     Route::post('opening-batches', [\App\Http\Controllers\OpeningBatchController::class, 'store'])
         ->name('opening-batches.store');
+    Route::post('opening-batches/{openingBatch}/reverse', [\App\Http\Controllers\OpeningBatchController::class, 'reverse'])
+        ->name('opening-batches.reverse');
     Route::post('inventory-openings', [OpeningInventoryController::class, 'store'])
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)

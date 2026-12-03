@@ -138,3 +138,38 @@ it('creates a unified opening batch from the page request', function () {
 
     expect(OpeningBatch::query()->where('status', 'posted')->count())->toBe(1);
 });
+
+
+it('reconciles and reverses an inventory opening batch', function () {
+    $context = openingBatchContext();
+    $service = app(OpeningBatchService::class);
+
+    $batch = $service->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            [
+                'type' => 'inventory',
+                'warehouse_id' => $context['warehouse']->id,
+                'product_id' => $context['product']->id,
+                'quantity' => '3',
+                'unit_cost' => '100',
+            ],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '300'],
+        ],
+        $context['manager'],
+        'batch-reverse-1',
+    );
+
+    $reconciliation = $service->reconciliation($batch);
+
+    expect($reconciliation['difference'])->toBe('0.00')
+        ->and($reconciliation['inventory_difference'])->toBe('0.00');
+
+    $reversed = $service->reverse($batch, $context['manager']);
+
+    expect($reversed->status)->toBe('reversed')
+        ->and($reversed->reversal_entry_id)->not->toBeNull();
+});
