@@ -6,9 +6,11 @@ use App\Enums\TreasuryAccountType;
 use App\Models\Branch;
 use App\Models\PosSession;
 use App\Models\PosTender;
+use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Modules\ModuleGuard;
 use App\Services\Audit\AuditLogService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
@@ -18,10 +20,15 @@ use Illuminate\Support\Facades\DB;
 
 class PosSessionService
 {
-    public function __construct(private readonly AuditLogService $audit) {}
+    public function __construct(
+        private readonly AuditLogService $audit,
+        private readonly ModuleGuard $modules,
+    ) {}
 
     public function open(Branch $branch, User $user, int $warehouseId, int $cashAccountId, ?int $cardAccountId, string $openingCash): PosSession
     {
+        $this->modules->requireEnabled(Store::query()->findOrFail($branch->store_id), 'pos');
+
         if (! $user->canManageSales()) {
             throw new AuthorizationException;
         }

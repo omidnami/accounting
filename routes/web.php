@@ -48,14 +48,18 @@ Route::post('setup', [FirstRunSetupController::class, 'store'])
     ->name('setup.store');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('pos', [PosController::class, 'index'])->name('pos.index');
-    Route::get('pos/products', [PosController::class, 'products'])->name('pos.products');
-    Route::get('pos/activity', [PosController::class, 'activity'])->name('pos.activity');
-    Route::get('pos/attempt', [PosController::class, 'attempt'])->name('pos.attempt');
-    Route::post('pos/sessions', [PosController::class, 'open'])->name('pos.open');
-    Route::post('pos/sessions/{session}/close', [PosController::class, 'close'])->name('pos.close');
-    Route::post('pos/checkout', [PosController::class, 'checkout'])->name('pos.checkout');
-    Route::post('pos/checks/{tender}/register', [PosController::class, 'resolve'])->name('pos.checks.register');
+    Route::middleware('module:pos')->group(function (): void {
+        Route::get('pos', [PosController::class, 'index'])->name('pos.index');
+        Route::get('pos/products', [PosController::class, 'products'])->name('pos.products');
+        Route::get('pos/activity', [PosController::class, 'activity'])->name('pos.activity');
+        Route::get('pos/attempt', [PosController::class, 'attempt'])->name('pos.attempt');
+        Route::post('pos/sessions', [PosController::class, 'open'])->name('pos.open');
+        Route::post('pos/sessions/{session}/close', [PosController::class, 'close'])->name('pos.close');
+        Route::post('pos/checkout', [PosController::class, 'checkout'])->name('pos.checkout');
+        Route::post('pos/checks/{tender}/register', [PosController::class, 'resolve'])
+            ->name('pos.checks.register');
+    });
+
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('reports', FinancialReportsController::class)->name('reports.index');
     Route::get('reports/operations', OperationalReportsController::class)

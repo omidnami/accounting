@@ -3,8 +3,8 @@
 namespace App\Services\Users;
 
 use App\Enums\UserRole;
-use App\Models\PosSession;
 use App\Models\User;
+use App\Modules\Pos\Contracts\PosShiftInspector;
 use App\Services\Audit\AuditLogService;
 use App\Services\Security\SessionSecurityService;
 use DomainException;
@@ -16,6 +16,7 @@ class UserManagementService
     public function __construct(
         private readonly SessionSecurityService $sessions,
         private readonly AuditLogService $audit,
+        private readonly PosShiftInspector $posShifts,
     ) {}
 
     /**
@@ -96,11 +97,9 @@ class UserManagementService
                     throw new DomainException('آخرین مدیر فعال سیستم را نمی‌توان غیرفعال یا به نقش دیگری تغییر داد.');
                 }
 
-                if ($locked->is_active && ! $isActive
-                    && PosSession::query()
-                        ->where('user_id', $locked->id)
-                        ->whereNull('closed_at')
-                        ->exists()) {
+                if ($locked->is_active
+                    && ! $isActive
+                    && $this->posShifts->hasOpenShiftForUser((int) $locked->id)) {
                     throw new DomainException('ابتدا شیفت باز صندوق این کاربر را ببندید.');
                 }
 

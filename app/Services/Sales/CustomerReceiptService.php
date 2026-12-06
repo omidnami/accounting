@@ -16,11 +16,11 @@ use App\Models\Check;
 use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\Invoice;
-use App\Models\PosTender;
 use App\Models\Receipt;
 use App\Models\ReceiptAllocation;
 use App\Models\TreasuryAccount;
 use App\Models\User;
+use App\Modules\Pos\Contracts\PosReceiptLinker;
 use App\Services\Accounting\Contracts\PostingAuthorizationContext;
 use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
@@ -41,6 +41,7 @@ class CustomerReceiptService
         private readonly SettingService $settings,
         private readonly CustomerReceivableService $receivables,
         private readonly PartySnapshotService $partySnapshots,
+        private readonly PosReceiptLinker $posReceipts,
     ) {}
 
     /**
@@ -405,9 +406,10 @@ class CustomerReceiptService
             ->sort()
             ->values()
             ->all();
-        $posTenderId = PosTender::query()
-            ->where('receipt_id', $receipt->id)
-            ->value('id');
+        $posTenderId = $this->posReceipts->tenderIdForReceipt(
+            (int) $receipt->id,
+            (int) $receipt->store_id,
+        );
 
         return [
             'store_id' => (int) $receipt->store_id,

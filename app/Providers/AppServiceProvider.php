@@ -3,6 +3,10 @@
 namespace App\Providers;
 
 use App\Listeners\SecurityAuditListener;
+use App\Modules\Pos\Contracts\PosReceiptLinker;
+use App\Modules\Pos\Contracts\PosShiftInspector;
+use App\Modules\Pos\Services\NullPosReceiptLinker;
+use App\Modules\Pos\Services\NullPosShiftInspector;
 use App\Observers\AuditObserver;
 use App\Services\Accounting\CorePeriodCloseBlocker;
 use App\Services\Accounting\PeriodCloseBlockerRegistry;
@@ -37,7 +41,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PosShiftInspector::class, NullPosShiftInspector::class);
+        $this->app->bind(PosReceiptLinker::class, NullPosReceiptLinker::class);
     }
 
     /**

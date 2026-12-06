@@ -5,8 +5,9 @@ import {
     ArrowUp,
     FileText,
     PackagePlus,
-    Monitor,
     UserPlus,
+    Monitor,
+    Sparkles,
     Wallet,
 } from '@lucide/vue';
 import { computed } from 'vue';
@@ -15,24 +16,28 @@ import { create as createPayment } from '@/routes/payments';
 import { create as createProduct } from '@/routes/products';
 import { create as createReceipt } from '@/routes/receipts';
 import { index as sales } from '@/routes/sales';
-import { index as pos } from '@/routes/pos';
 import type { NavItem, User } from '@/types';
 
 export type QuickAction = NavItem & {
     roles: User['role'][];
     badgeIcon?: LucideIcon;
     iconClass: string;
+    module?: string;
+};
+
+type ModuleUiContribution = {
+    module: string;
+    title: string;
+    href: string;
+    icon: string;
+    roles: User['role'][];
+};
+
+const moduleIcons: Record<string, LucideIcon> = {
+    monitor: Monitor,
 };
 
 const allQuickActions: QuickAction[] = [
-    {
-        title: 'صندوق فروش',
-        href: pos(),
-        icon: Monitor,
-        iconClass:
-            'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary',
-        roles: ['manager', 'accountant', 'cashier'],
-    },
     {
         title: 'دریافت',
         href: createReceipt(),
@@ -73,11 +78,26 @@ const allQuickActions: QuickAction[] = [
 ];
 
 export function useQuickActions() {
-    const user = computed(() => usePage().props.auth.user);
+    const page = usePage();
+    const user = computed(() => page.props.auth.user);
+    const moduleActions = computed<QuickAction[]>(() =>
+        ((page.props.module_ui ?? []) as ModuleUiContribution[])
+            .filter((action) => action.roles.includes(user.value.role))
+            .map((action) => ({
+                title: action.title,
+                href: action.href,
+                icon: moduleIcons[action.icon] ?? Sparkles,
+                iconClass:
+                    'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary',
+                roles: action.roles,
+                module: action.module,
+            })),
+    );
 
-    return computed(() =>
-        allQuickActions.filter((action) =>
+    return computed(() => [
+        ...allQuickActions.filter((action) =>
             action.roles.includes(user.value.role),
         ),
-    );
+        ...moduleActions.value,
+    ]);
 }

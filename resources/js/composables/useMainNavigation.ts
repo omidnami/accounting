@@ -36,6 +36,7 @@ import { edit as accountPack } from '@/routes/account-pack';
 import { index as openingBatches } from '@/routes/opening-batches';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as dimensionSettings } from '@/routes/dimension-settings';
+import { edit as moduleSettings } from '@/routes/module-settings';
 import { edit as documentNumberingSettings } from '@/routes/document-numbering-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 import { edit as unitSettings } from '@/routes/unit-settings';
@@ -218,6 +219,11 @@ export function useMainNavigation(
                         title: 'شعبه‌ها',
                         href: branches(),
                         icon: Building2,
+                    },
+                    {
+                        title: 'ماژول‌ها',
+                        href: moduleSettings(),
+                        icon: Boxes,
                     },
                     {
                         title: 'بستهٔ حساب‌ها',

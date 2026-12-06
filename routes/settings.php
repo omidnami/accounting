@@ -4,6 +4,7 @@ use App\Http\Controllers\Settings\AccountPackSettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\DimensionSettingsController;
 use App\Http\Controllers\Settings\DocumentNumberingSettingsController;
+use App\Http\Controllers\Settings\ModuleSettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -47,6 +48,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('account-pack.update');
     Route::post('settings/account-pack/apply', [AccountPackSettingsController::class, 'apply'])
         ->name('account-pack.apply');
+
+    Route::get('settings/modules', [ModuleSettingsController::class, 'edit'])
+        ->name('module-settings.edit');
+    Route::patch('settings/modules/{module}/enable', [ModuleSettingsController::class, 'enable'])
+        ->name('module-settings.enable');
+    Route::patch('settings/modules/{module}/disable', [ModuleSettingsController::class, 'disable'])
+        ->name('module-settings.disable');
 
     Route::get('settings/document-numbering', [DocumentNumberingSettingsController::class, 'edit'])
         ->name('document-numbering-settings.edit');

@@ -16,7 +16,7 @@ return new class extends Migration
             });
         }
 
-        if (! Schema::hasColumn('pos_sessions', 'close_request_hash')) {
+        if (Schema::hasTable('pos_sessions') && ! Schema::hasColumn('pos_sessions', 'close_request_hash')) {
             Schema::table('pos_sessions', function (Blueprint $table): void {
                 $table->string('close_request_hash', 64)
                     ->nullable()
@@ -24,7 +24,7 @@ return new class extends Migration
             });
         }
 
-        if (! Schema::hasColumn('pos_tenders', 'resolution_request_hash')) {
+        if (Schema::hasTable('pos_tenders') && ! Schema::hasColumn('pos_tenders', 'resolution_request_hash')) {
             Schema::table('pos_tenders', function (Blueprint $table): void {
                 $table->string('resolution_request_hash', 64)
                     ->nullable()
@@ -32,7 +32,7 @@ return new class extends Migration
             });
         }
 
-        if (Schema::hasColumn('pos_sales', 'request_hash')) {
+        if (Schema::hasTable('pos_sales') && Schema::hasColumn('pos_sales', 'request_hash')) {
             Schema::table('pos_sales', function (Blueprint $table): void {
                 $table->string('request_hash', 64)->nullable()->change();
             });

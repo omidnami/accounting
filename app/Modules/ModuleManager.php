@@ -2,8 +2,11 @@
 
 namespace App\Modules;
 
+use App\Enums\ModuleStatus;
+use App\Models\Module;
 use App\Models\Store;
 use App\Models\StoreModule;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
 class ModuleManager
@@ -12,22 +15,70 @@ class ModuleManager
         private readonly ModuleRegistry $registry,
     ) {}
 
-    public function enabled(string $name, ?Store $store = null): bool
+    public function enabled(string $code, ?Store $store = null): bool
     {
-        $this->registry->get($name);
+        $manifest = $this->registry->get($code);
 
-        if ($store !== null && Schema::hasTable('store_modules')) {
+        if ($manifest->isCore) {
+            return true;
+        }
+
+        if ($store === null) {
+            $store = Store::query()->where('code', 'MAIN')->first();
+        }
+
+        if ($store === null) {
+            return false;
+        }
+
+        if (Schema::hasTable('store_modules')) {
             $override = StoreModule::query()
                 ->where('store_id', $store->id)
-                ->where('module', $name)
-                ->value('enabled');
+                ->where('module', $code)
+                ->first();
 
             if ($override !== null) {
-                return (bool) $override;
+                if ($override->status !== ModuleStatus::Enabled) {
+                    return false;
+                }
+
+                if ($override->installed_manifest_hash !== null
+                    && ! hash_equals($override->installed_manifest_hash, $manifest->manifestHash())) {
+                    return false;
+                }
+
+                return $this->dependenciesEnabled($manifest, $store);
             }
         }
 
-        return in_array($name, (array) config('modules.enabled', []), true);
+        if (Schema::hasTable('modules')) {
+            $module = Module::query()->where('code', $code)->first();
+
+            if ($module !== null && ! $module->is_active) {
+                return false;
+            }
+        }
+
+        return in_array($code, (array) config('modules.enabled', []), true)
+            && $this->dependenciesEnabled($manifest, $store);
+    }
+
+    public function status(string $code, Store $store): ?ModuleStatus
+    {
+        $this->registry->get($code);
+
+        if (! Schema::hasTable('store_modules')) {
+            return null;
+        }
+
+        $status = StoreModule::query()
+            ->where('store_id', $store->id)
+            ->where('module', $code)
+            ->value('status');
+
+        return $status === null
+            ? null
+            : ModuleStatus::from((string) $status);
     }
 
     /**
@@ -42,5 +93,51 @@ class ModuleManager
     public function catalog(): array
     {
         return $this->registry->all();
+    }
+
+    /**
+     * @return array<int, array{module: string, title: string, href: string, icon: string, roles: array<int, string>}>
+     */
+    public function uiContributions(Store $store): array
+    {
+        $items = [];
+
+        foreach ($this->registry->all() as $code => $manifest) {
+            if (! $this->enabled($code, $store)) {
+                continue;
+            }
+
+            foreach ($manifest->ui as $contribution) {
+                $route = $contribution['route'] ?? null;
+
+                if (! is_string($route) || ! Route::has($route)) {
+                    continue;
+                }
+
+                $items[] = [
+                    'module' => $code,
+                    'title' => (string) ($contribution['title'] ?? $manifest->label),
+                    'href' => route($route),
+                    'icon' => (string) ($contribution['icon'] ?? 'sparkles'),
+                    'roles' => array_values(array_map(
+                        'strval',
+                        (array) ($contribution['roles'] ?? []),
+                    )),
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    private function dependenciesEnabled(ModuleManifest $manifest, Store $store): bool
+    {
+        foreach ($manifest->dependencies as $dependency) {
+            if (! $this->enabled($dependency['code'], $store)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

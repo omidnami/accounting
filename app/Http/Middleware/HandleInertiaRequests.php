@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Store;
+use App\Modules\ModuleManager;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,8 +37,20 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $store = Store::query()->where('code', 'MAIN')->first();
+        $modules = app(ModuleManager::class);
+        $enabledModules = $store === null
+            ? []
+            : array_keys(array_filter(
+                $modules->catalog(),
+                fn ($manifest, string $code): bool => $modules->enabled($code, $store),
+                ARRAY_FILTER_USE_BOTH,
+            ));
+
         return [
             ...parent::share($request),
+            'enabled_modules' => $enabledModules,
+            'module_ui' => $store === null ? [] : $modules->uiContributions($store),
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),

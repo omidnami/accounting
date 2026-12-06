@@ -31,7 +31,6 @@ class PersonalActivityReportService
         'StockCountItem' => 'ردیف شمارش انبار',
         'TreasuryAccount' => 'حساب خزانه',
         'User' => 'حساب کاربری',
-        'PosSession' => 'شیفت صندوق',
     ];
 
     private const EVENT_LABELS = [

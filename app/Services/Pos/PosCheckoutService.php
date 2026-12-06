@@ -12,6 +12,7 @@ use App\Models\PosSession;
 use App\Models\PosTender;
 use App\Models\Store;
 use App\Models\User;
+use App\Modules\ModuleGuard;
 use App\Services\Audit\AuditLogService;
 use App\Services\Sales\CustomerReceiptService;
 use App\Services\Sales\SalesService;
@@ -30,11 +31,14 @@ class PosCheckoutService
         private readonly CustomerReceiptService $receipts,
         private readonly AuditLogService $audit,
         private readonly BusinessClock $clock,
+        private readonly ModuleGuard $modules,
     ) {}
 
     /** @param array<string, mixed> $data */
     public function checkout(PosSession $session, User $user, array $data): PosSale
     {
+        $this->modules->requireEnabled(Store::query()->findOrFail($session->store_id), 'pos');
+
         if (! $user->canManageSales() || (int) $session->user_id !== (int) $user->id) {
             throw new AuthorizationException;
         }
