@@ -2,7 +2,7 @@
 
 تسک: `P0-04`
 تاریخ: ۲۰۲۶-۱۱-۳۰
-وضعیت: C10 (Catalog، Provider، Lifecycle، Guard و UI Contribution) پیاده‌سازی شد — `bf02c69`؛ RBAC و منوی پویا در C11/C12 باقی مانده است.
+وضعیت: C10 (Catalog، Provider، Lifecycle، Guard و UI Contribution) و C11 (Permission، Role grant و enforcement) پیاده‌سازی شدند — `bf02c69`، `de071d4`؛ منوی پویا در C12 باقی مانده است.
 وابستگی: `P0-01`, `P0-03`
 خروجی بعدی: `P0-05` — برنامهٔ نهایی مهاجرت و افتتاح داده‌ها
 
