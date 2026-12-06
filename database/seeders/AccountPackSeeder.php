@@ -8,6 +8,7 @@ use App\Models\AccountMapping;
 use App\Models\AccountPack;
 use App\Models\Store;
 use App\Models\StoreAccountPack;
+use App\Services\Accounting\AccountPackV2UpgradeService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,8 @@ class AccountPackSeeder extends Seeder
         $store = Store::query()->where('code', 'MAIN')->firstOrFail();
 
         DB::transaction(function () use ($store): void {
+            app(AccountPackV2UpgradeService::class)->upgrade($store);
+
             $accounts = Account::query()
                 ->where('store_id', $store->id)
                 ->orderBy('code')
