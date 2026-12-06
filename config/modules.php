@@ -12,12 +12,18 @@ return [
     'catalog' => [
         'core' => [
             'label' => 'هستهٔ حسابداری',
-            'version' => '1.0.0',
+            'version' => '1.1.0',
             'profiles' => [],
             'provider' => null,
             'is_core' => true,
             'dependencies' => [],
-            'permissions' => [],
+            'permissions' => [
+                [
+                    'code' => 'core.modules.lifecycle.manage',
+                    'label' => 'مدیریت چرخهٔ عمر ماژول‌ها',
+                    'scopes' => ['store', 'global'],
+                ],
+            ],
             'ui' => [],
             'migrations' => [],
             'events' => ['listeners' => [], 'jobs' => [], 'schedules' => []],
@@ -25,7 +31,7 @@ return [
         ],
         'pos' => [
             'label' => 'فروش صندوق',
-            'version' => '1.0.0',
+            'version' => '1.1.0',
             'profiles' => ['retail', 'general'],
             'provider' => PosModuleProvider::class,
             'is_core' => false,
@@ -33,10 +39,11 @@ return [
                 ['code' => 'core', 'constraint' => '^1.0'],
             ],
             'permissions' => [
-                ['code' => 'pos.session.open', 'label' => 'باز کردن شیفت صندوق'],
-                ['code' => 'pos.sale.checkout', 'label' => 'ثبت فروش صندوق'],
-                ['code' => 'pos.shift.close', 'label' => 'بستن شیفت صندوق'],
-                ['code' => 'pos.history.view', 'label' => 'مشاهدهٔ تاریخچهٔ صندوق'],
+                ['code' => 'pos.session.open', 'label' => 'باز کردن شیفت صندوق', 'scopes' => ['store', 'branch']],
+                ['code' => 'pos.sale.checkout', 'label' => 'ثبت فروش صندوق', 'scopes' => ['store', 'branch']],
+                ['code' => 'pos.shift.close', 'label' => 'بستن شیفت صندوق', 'scopes' => ['store', 'branch']],
+                ['code' => 'pos.history.view', 'label' => 'مشاهدهٔ تاریخچهٔ صندوق', 'scopes' => ['store', 'branch']],
+                ['code' => 'pos.check.resolve', 'label' => 'ثبت و تعیین تکلیف چک صندوق', 'scopes' => ['store', 'branch']],
             ],
             'ui' => [
                 [
@@ -45,6 +52,7 @@ return [
                     'route' => 'pos.index',
                     'icon' => 'monitor',
                     'roles' => ['manager', 'accountant', 'cashier'],
+                    'permissions' => ['pos.session.open'],
                 ],
             ],
             'migrations' => [],

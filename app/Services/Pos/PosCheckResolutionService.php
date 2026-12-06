@@ -35,7 +35,9 @@ class PosCheckResolutionService
     /** @param array<string, mixed> $data */
     public function resolve(PosTender $tender, User $user, array $data): PosTender
     {
-        if (! $user->canManageChecks() || ! $user->canManageReceipts()) {
+        if (! $user->canManageChecks()
+            || ! $user->canManageReceipts()
+            || ! $user->canPermission('pos.check.resolve')) {
             throw new AuthorizationException;
         }
 

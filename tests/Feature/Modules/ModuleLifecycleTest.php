@@ -43,7 +43,7 @@ it('syncs deployment manifests into the module catalog idempotently', function (
         ->and(Module::query()->where('code', 'pos')->firstOrFail()->is_active)->toBeTrue()
         ->and(ModuleVersion::query()
             ->whereHas('module', fn ($query) => $query->where('code', 'pos'))
-            ->where('version', '1.0.0')
+            ->where('version', '1.1.0')
             ->exists())->toBeTrue()
         ->and(app(PosShiftInspector::class))->toBeInstanceOf(DatabasePosShiftInspector::class);
 });

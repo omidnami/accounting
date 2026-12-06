@@ -12,6 +12,7 @@ class ModuleCatalogSynchronizer
 {
     public function __construct(
         private readonly ModuleRegistry $registry,
+        private readonly PermissionSynchronizer $permissions,
     ) {}
 
     /**
@@ -98,6 +99,10 @@ class ModuleCatalogSynchronizer
             });
 
             $synced[] = $code;
+        }
+
+        if (! $dryRun) {
+            $this->permissions->sync($module);
         }
 
         $deactivated = [];

@@ -39,7 +39,9 @@ class PosCheckoutService
     {
         $this->modules->requireEnabled(Store::query()->findOrFail($session->store_id), 'pos');
 
-        if (! $user->canManageSales() || (int) $session->user_id !== (int) $user->id) {
+        if (! $user->canManageSales()
+            || ! $user->canPermission('pos.sale.checkout')
+            || (int) $session->user_id !== (int) $user->id) {
             throw new AuthorizationException;
         }
 

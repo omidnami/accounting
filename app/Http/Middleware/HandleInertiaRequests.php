@@ -50,7 +50,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'enabled_modules' => $enabledModules,
-            'module_ui' => $store === null ? [] : $modules->uiContributions($store),
+            'module_ui' => $store === null ? [] : $modules->uiContributions($store, $request->user()),
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),

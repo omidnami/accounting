@@ -6,6 +6,7 @@ use App\Enums\ModuleStatus;
 use App\Models\Module;
 use App\Models\Store;
 use App\Models\StoreModule;
+use App\Models\User;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
@@ -98,7 +99,7 @@ class ModuleManager
     /**
      * @return array<int, array{module: string, title: string, href: string, icon: string, roles: array<int, string>}>
      */
-    public function uiContributions(Store $store): array
+    public function uiContributions(Store $store, ?User $user = null): array
     {
         $items = [];
 
@@ -111,6 +112,16 @@ class ModuleManager
                 $route = $contribution['route'] ?? null;
 
                 if (! is_string($route) || ! Route::has($route)) {
+                    continue;
+                }
+
+                $permissions = array_values(array_map(
+                    'strval',
+                    (array) ($contribution['permissions'] ?? []),
+                ));
+
+                if ($permissions !== []
+                    && ($user === null || ! $user->canAnyPermission($permissions, $store))) {
                     continue;
                 }
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Modules\PermissionService;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -259,5 +260,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function canViewAuditLogs(): bool
     {
         return $this->role->canViewAuditLogs();
+    }
+
+    public function canPermission(string $permission, ?Store $store = null): bool
+    {
+        return app(PermissionService::class)->allows($this, $permission, $store);
+    }
+
+    /**
+     * @param  array<int, string>  $permissions
+     */
+    public function canAnyPermission(array $permissions, ?Store $store = null): bool
+    {
+        return app(PermissionService::class)->allowsAny($this, $permissions, $store);
     }
 }

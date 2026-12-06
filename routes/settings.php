@@ -49,12 +49,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('settings/account-pack/apply', [AccountPackSettingsController::class, 'apply'])
         ->name('account-pack.apply');
 
-    Route::get('settings/modules', [ModuleSettingsController::class, 'edit'])
-        ->name('module-settings.edit');
-    Route::patch('settings/modules/{module}/enable', [ModuleSettingsController::class, 'enable'])
-        ->name('module-settings.enable');
-    Route::patch('settings/modules/{module}/disable', [ModuleSettingsController::class, 'disable'])
-        ->name('module-settings.disable');
+    Route::middleware('permission:core.modules.lifecycle.manage')->group(function (): void {
+        Route::get('settings/modules', [ModuleSettingsController::class, 'edit'])
+            ->name('module-settings.edit');
+        Route::patch('settings/modules/{module}/enable', [ModuleSettingsController::class, 'enable'])
+            ->name('module-settings.enable');
+        Route::patch('settings/modules/{module}/disable', [ModuleSettingsController::class, 'disable'])
+            ->name('module-settings.disable');
+    });
 
     Route::get('settings/document-numbering', [DocumentNumberingSettingsController::class, 'edit'])
         ->name('document-numbering-settings.edit');

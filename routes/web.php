@@ -49,14 +49,29 @@ Route::post('setup', [FirstRunSetupController::class, 'store'])
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('module:pos')->group(function (): void {
-        Route::get('pos', [PosController::class, 'index'])->name('pos.index');
-        Route::get('pos/products', [PosController::class, 'products'])->name('pos.products');
-        Route::get('pos/activity', [PosController::class, 'activity'])->name('pos.activity');
-        Route::get('pos/attempt', [PosController::class, 'attempt'])->name('pos.attempt');
-        Route::post('pos/sessions', [PosController::class, 'open'])->name('pos.open');
-        Route::post('pos/sessions/{session}/close', [PosController::class, 'close'])->name('pos.close');
-        Route::post('pos/checkout', [PosController::class, 'checkout'])->name('pos.checkout');
+        Route::get('pos', [PosController::class, 'index'])
+            ->middleware('permission:pos.session.open')
+            ->name('pos.index');
+        Route::get('pos/products', [PosController::class, 'products'])
+            ->middleware('permission:pos.session.open')
+            ->name('pos.products');
+        Route::get('pos/activity', [PosController::class, 'activity'])
+            ->middleware('permission:pos.history.view')
+            ->name('pos.activity');
+        Route::get('pos/attempt', [PosController::class, 'attempt'])
+            ->middleware('permission:pos.session.open')
+            ->name('pos.attempt');
+        Route::post('pos/sessions', [PosController::class, 'open'])
+            ->middleware('permission:pos.session.open')
+            ->name('pos.open');
+        Route::post('pos/sessions/{session}/close', [PosController::class, 'close'])
+            ->middleware('permission:pos.shift.close')
+            ->name('pos.close');
+        Route::post('pos/checkout', [PosController::class, 'checkout'])
+            ->middleware('permission:pos.sale.checkout')
+            ->name('pos.checkout');
         Route::post('pos/checks/{tender}/register', [PosController::class, 'resolve'])
+            ->middleware('permission:pos.check.resolve')
             ->name('pos.checks.register');
     });
 

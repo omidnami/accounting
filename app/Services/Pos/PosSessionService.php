@@ -29,7 +29,7 @@ class PosSessionService
     {
         $this->modules->requireEnabled(Store::query()->findOrFail($branch->store_id), 'pos');
 
-        if (! $user->canManageSales()) {
+        if (! $user->canManageSales() || ! $user->canPermission('pos.session.open')) {
             throw new AuthorizationException;
         }
 
@@ -82,7 +82,9 @@ class PosSessionService
 
     public function close(PosSession $session, User $user, string $countedCash, ?string $notes): PosSession
     {
-        if ((int) $session->user_id !== (int) $user->id || ! $user->canManageSales()) {
+        if ((int) $session->user_id !== (int) $user->id
+            || ! $user->canManageSales()
+            || ! $user->canPermission('pos.shift.close')) {
             throw new AuthorizationException;
         }
 
