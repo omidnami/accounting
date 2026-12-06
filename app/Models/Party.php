@@ -196,7 +196,7 @@ class Party extends Model
 
         $today = now()->toDateString();
 
-        if ($assignment !== null && $assignment->valid_from?->toDateString() === $today) {
+        if ($assignment !== null && $assignment->valid_from->toDateString() === $today) {
             $assignment->forceFill([
                 'is_active' => true,
                 'valid_to' => null,

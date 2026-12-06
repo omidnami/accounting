@@ -316,7 +316,8 @@ class PartyController extends Controller
                 ->update(['is_active' => false]);
         }
 
-        $assignedBy = auth()->id();
+        $actorId = auth()->id();
+        $assignedBy = $actorId === null ? null : (int) $actorId;
 
         foreach ($roles as $roleCode) {
             $party->syncRole((string) $roleCode, true, $assignedBy);

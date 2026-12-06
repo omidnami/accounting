@@ -464,3 +464,43 @@ it('blocks serial-tracked stock adjustments with a clear domain error', function
         ->where('product_id', $product->id)
         ->value('quantity'))->toBe('1.000');
 });
+
+it('allocates stock count and transfer numbers from the document sequences', function () {
+    $context = stockOperationsContext();
+    $manager = stockOperationsUser(UserRole::Manager);
+    $count = app(StockCountService::class)->createDraft(
+        $context['store'],
+        stockCountPayload($context, 1, '100'),
+        $manager,
+    );
+
+    app(InventoryService::class)->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $context['product']->id,
+        quantity: 5,
+        unitCost: 100,
+        movementDate: $context['fiscal_year']->starts_on->toDateString(),
+        idempotencyKey: 'sequence-transfer-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['warehouse']->id,
+            'destination_warehouse_id' => $context['destination']->id,
+            'items' => [[
+                'product_id' => $context['product']->id,
+                'quantity' => '2',
+            ]],
+            'transfer_date' => $context['fiscal_year']->starts_on->toDateString(),
+            'reference' => 'SEQ-1',
+            'notes' => 'تست شماره‌گذاری',
+        ],
+        $manager,
+    );
+
+    expect($count->count_number)->toMatch('/^STK-\d{4}-\d{6}$/')
+        ->and($transfer->transfer_number)->toMatch('/^TRF-\d{4}-\d{6}$/');
+});

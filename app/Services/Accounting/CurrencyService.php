@@ -25,7 +25,7 @@ class CurrencyService
 
         $currency = $this->findOrCreate((string) ($store->currency ?: 'IRR'));
 
-        if ($store->exists && $store->base_currency_id === null) {
+        if ($store->exists) {
             $store->forceFill(['base_currency_id' => $currency->id])->save();
         }
 

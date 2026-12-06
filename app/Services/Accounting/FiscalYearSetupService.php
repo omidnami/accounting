@@ -4,11 +4,8 @@ namespace App\Services\Accounting;
 
 use App\Enums\AccountingPeriodStatus;
 use App\Enums\CalendarType;
-use App\Enums\DocumentType;
 use App\Enums\FiscalYearStatus;
 use App\Models\AccountingPeriod;
-use App\Models\Branch;
-use App\Models\DocumentSequence;
 use App\Models\FiscalYear;
 use App\Models\Store;
 use Carbon\CarbonImmutable;
@@ -17,21 +14,9 @@ use Illuminate\Support\Facades\DB;
 
 class FiscalYearSetupService
 {
-    /** @var array<string, string> */
-    private const SEQUENCE_PREFIXES = [
-        'journal_entry' => 'JE-',
-        'sales_invoice' => 'SI-',
-        'sales_return' => 'SR-',
-        'purchase_invoice' => 'PI-',
-        'purchase_return' => 'PR-',
-        'quotation' => 'QT-',
-        'receipt' => 'RC-',
-        'payment' => 'PY-',
-        'check' => 'CK-',
-    ];
-
     public function __construct(
         private readonly JalaliDateService $dates,
+        private readonly DocumentSequenceProvisioningService $sequences,
     ) {}
 
     public function setupJalaliYear(Store $store, int $year): FiscalYear
@@ -176,29 +161,6 @@ class FiscalYearSetupService
 
     public function ensureSequences(FiscalYear $fiscalYear): void
     {
-        $branches = Branch::query()
-            ->where('store_id', $fiscalYear->store_id)
-            ->where('is_active', true)
-            ->orderBy('id')
-            ->get();
-
-        foreach ($branches as $branch) {
-            foreach (DocumentType::cases() as $type) {
-                DocumentSequence::query()->firstOrCreate(
-                    [
-                        'store_id' => $fiscalYear->store_id,
-                        'branch_id' => $branch->id,
-                        'fiscal_year_id' => $fiscalYear->id,
-                        'document_type' => $type,
-                    ],
-                    [
-                        'prefix' => self::SEQUENCE_PREFIXES[$type->value].$fiscalYear->title.'-',
-                        'next_number' => 1,
-                        'padding' => 6,
-                        'is_active' => true,
-                    ],
-                );
-            }
-        }
+        $this->sequences->ensureForFiscalYear($fiscalYear);
     }
 }

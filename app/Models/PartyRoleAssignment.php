@@ -2,9 +2,20 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int $party_id
+ * @property int $party_role_id
+ * @property int $store_id
+ * @property bool $is_active
+ * @property CarbonImmutable $valid_from
+ * @property CarbonImmutable|null $valid_to
+ * @property int|null $assigned_by
+ * @property int $version
+ */
 class PartyRoleAssignment extends Model
 {
     protected $fillable = [

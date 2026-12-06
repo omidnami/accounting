@@ -2,9 +2,18 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int $store_id
+ * @property int $account_pack_id
+ * @property CarbonImmutable|null $applied_at
+ * @property int|null $applied_by
+ * @property bool $is_active
+ * @property-read AccountPack $pack
+ */
 class StoreAccountPack extends Model
 {
     protected $fillable = [

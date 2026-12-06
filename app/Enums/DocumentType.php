@@ -13,4 +13,6 @@ enum DocumentType: string
     case Receipt = 'receipt';
     case Payment = 'payment';
     case Check = 'check';
+    case StockCount = 'stock_count';
+    case InventoryTransfer = 'inventory_transfer';
 }

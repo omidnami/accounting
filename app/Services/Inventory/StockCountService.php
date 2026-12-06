@@ -2,6 +2,7 @@
 
 namespace App\Services\Inventory;
 
+use App\Enums\DocumentType;
 use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryKind;
 use App\Enums\StockCountStatus;
@@ -13,6 +14,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\AccountingPeriodLockService;
+use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
 use App\Support\Decimal;
@@ -22,7 +24,6 @@ use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class StockCountService
 {
@@ -31,6 +32,7 @@ class StockCountService
         private readonly PostingService $posting,
         private readonly SettingService $settings,
         private readonly AccountingPeriodLockService $periods,
+        private readonly DocumentNumberService $documentNumbers,
     ) {}
 
     /**
@@ -75,7 +77,12 @@ class StockCountService
                     'warehouse_id' => $warehouse->id,
                     'fiscal_year_id' => $context['fiscal_year']->id,
                     'accounting_period_id' => $context['period']->id,
-                    'count_number' => 'STK-'.strtoupper((string) Str::ulid()),
+                    'count_number' => $this->documentNumbers->next(
+                        $store->id,
+                        $warehouse->branch_id,
+                        $context['fiscal_year']->id,
+                        DocumentType::StockCount,
+                    ),
                     'count_date' => (string) $data['count_date'],
                     'notes' => $data['notes'] ?? null,
                     'idempotency_key' => (string) $data['submission_token'],

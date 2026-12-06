@@ -372,7 +372,7 @@ it('rolls back earlier branch closings numbering and audit records when a later 
     DocumentSequence::query()
         ->where('branch_id', $context['secondBranch']->id)
         ->where('fiscal_year_id', $context['year']->id)
-        ->delete();
+        ->update(['is_active' => false]);
     $closedAt = CarbonImmutable::parse('2025-12-31 21:00:00');
     $context['lastPeriod']->transitionStatus(AccountingPeriodStatus::Closed, $actor->id, $closedAt);
     $entryCount = JournalEntry::query()->count();

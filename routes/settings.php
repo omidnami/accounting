@@ -3,6 +3,7 @@
 use App\Http\Controllers\Settings\AccountPackSettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\DimensionSettingsController;
+use App\Http\Controllers\Settings\DocumentNumberingSettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -46,6 +47,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('account-pack.update');
     Route::post('settings/account-pack/apply', [AccountPackSettingsController::class, 'apply'])
         ->name('account-pack.apply');
+
+    Route::get('settings/document-numbering', [DocumentNumberingSettingsController::class, 'edit'])
+        ->name('document-numbering-settings.edit');
+    Route::patch('settings/document-numbering/{sequence}', [DocumentNumberingSettingsController::class, 'update'])
+        ->name('document-numbering-settings.update');
 
     Route::get('settings/units', [UnitSettingsController::class, 'edit'])
         ->name('unit-settings.edit');

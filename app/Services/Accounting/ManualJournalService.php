@@ -283,7 +283,7 @@ class ManualJournalService
             $locked->lines()->delete();
 
             foreach ($lines as $index => $line) {
-                $requestedDimensions = $line['dimensions'] ?? [];
+                $requestedDimensions = $line['dimensions'];
                 unset($line['dimensions']);
 
                 $createdLine = $locked->lines()->create([
@@ -292,7 +292,7 @@ class ManualJournalService
                 ]);
 
                 $store = $locked->store()->firstOrFail();
-                $this->dimensions->attachRequested($createdLine, is_array($requestedDimensions) ? $requestedDimensions : [], $store);
+                $this->dimensions->attachRequested($createdLine, $requestedDimensions, $store);
                 $this->dimensions->syncLine($createdLine);
             }
 
@@ -417,7 +417,7 @@ class ManualJournalService
     }
 
     /**
-     * @return array{entry_kind: string, entry_date: string, description: string, lines: array<int, array{account_id: int, party_id: int|null, debit: string, credit: string, description: string|null}>}
+     * @return array{entry_kind: string, entry_date: string, description: string, lines: array<int, array{account_id: int, party_id: int|null, dimensions: array<int, array{dimension_type_id: int, dimension_value_id: int}>, debit: string, credit: string, description: string|null}>}
      */
     public function editablePayload(Store $store, JournalEntry $entry): array
     {
@@ -514,7 +514,7 @@ class ManualJournalService
     }
 
     /**
-     * @return array<int, array{account_id: int, party_id: int|null, debit: string, credit: string, description: string|null}>
+     * @return array<int, array{account_id: int, party_id: int|null, dimensions: array<int, array{dimension_type_id: int, dimension_value_id: int}>, debit: string, credit: string, description: string|null}>
      */
     private function normalizeLines(mixed $lines): array
     {
@@ -554,7 +554,7 @@ class ManualJournalService
     }
 
     /**
-     * @param  array<int, array{account_id: int, party_id: int|null, debit: string, credit: string, description: string|null}>  $lines
+     * @param  array<int, array<string, mixed>>  $lines
      */
     private function validateLines(
         Store $store,
@@ -580,7 +580,13 @@ class ManualJournalService
 
         $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
         $dimensionTypeIds = collect($lines)
-            ->flatMap(fn (array $line): array => collect($line['dimensions'] ?? [])->pluck('dimension_type_id')->all())
+            ->flatMap(function (array $line): array {
+                $dimensions = $line['dimensions'] ?? [];
+
+                return is_array($dimensions)
+                    ? collect($dimensions)->pluck('dimension_type_id')->all()
+                    : [];
+            })
             ->unique()
             ->values();
         $dimensionTypes = DimensionType::query()
@@ -594,7 +600,13 @@ class ManualJournalService
         }
 
         $dimensionValueIds = collect($lines)
-            ->flatMap(fn (array $line): array => collect($line['dimensions'] ?? [])->pluck('dimension_value_id')->all())
+            ->flatMap(function (array $line): array {
+                $dimensions = $line['dimensions'] ?? [];
+
+                return is_array($dimensions)
+                    ? collect($dimensions)->pluck('dimension_value_id')->all()
+                    : [];
+            })
             ->unique()
             ->values();
         $dimensionValues = DimensionValue::query()

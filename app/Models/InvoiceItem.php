@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $total_cost_snapshot
  * @property array<int, string>|null $purchase_serial_numbers
  * @property CarbonImmutable|null $purchase_expiry_date
+ * @property-read Product|null $product
  */
 class InvoiceItem extends Model
 {

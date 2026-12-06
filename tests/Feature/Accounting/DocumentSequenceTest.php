@@ -54,13 +54,25 @@ it('allocates document numbers atomically per branch and type', function () {
         ->and(DocumentSequence::query()->first()->next_number)->toBe(3);
 });
 
-it('rejects unknown sequence scopes', function () {
+it('creates a missing sequence scope with defaults', function () {
     ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear] = createSequenceContext();
 
-    app(DocumentNumberService::class)->next(
+    $number = app(DocumentNumberService::class)->next(
         $store->id,
         $branch->id,
         $fiscalYear->id,
         DocumentType::SalesInvoice,
     );
-})->throws(DomainException::class);
+
+    $sequence = DocumentSequence::query()
+        ->where('store_id', $store->id)
+        ->where('branch_id', $branch->id)
+        ->where('fiscal_year_id', $fiscalYear->id)
+        ->where('document_type', DocumentType::SalesInvoice)
+        ->firstOrFail();
+
+    expect($number)->toBe('SI-1405-000001')
+        ->and($sequence->pattern)->toBe('{prefix}{number}')
+        ->and($sequence->reset_policy)->toBe('fiscal_year')
+        ->and($sequence->next_number)->toBe(2);
+});

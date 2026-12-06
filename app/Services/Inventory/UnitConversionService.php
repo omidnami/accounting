@@ -41,7 +41,7 @@ class UnitConversionService
 
             return [
                 'unit_of_measure_id' => $base->unit_of_measure_id,
-                'unit_name_snapshot' => $base->unit?->name ?? ($product->unit ?: 'عدد'),
+                'unit_name_snapshot' => $base->unit->name,
                 'conversion_factor_snapshot' => '1.000000',
                 'base_quantity' => $quantity,
                 'unit' => $base,
@@ -58,7 +58,7 @@ class UnitConversionService
             throw new DomainException('واحد انتخاب‌شده برای این کالا تعریف نشده است.');
         }
 
-        if ($unit->unit === null || ! $unit->unit->is_active) {
+        if (! $unit->unit->is_active) {
             throw new DomainException('واحد انتخاب‌شده غیرفعال است.');
         }
 
@@ -110,7 +110,7 @@ class UnitConversionService
 
         return [
             'unit_of_measure_id' => $base?->unit_of_measure_id,
-            'unit_name_snapshot' => $base?->unit?->name ?? ($product->unit ?: null),
+            'unit_name_snapshot' => $base === null ? ($product->unit ?: null) : $base->unit->name,
             'conversion_factor_snapshot' => '1.000000',
             'base_quantity' => $quantity,
         ];
@@ -139,8 +139,8 @@ class UnitConversionService
             ->get()
             ->map(fn (ProductUnit $unit): array => [
                 'id' => $unit->unit_of_measure_id,
-                'code' => $unit->unit?->code ?? '',
-                'name' => $unit->unit?->name ?? '',
+                'code' => $unit->unit->code,
+                'name' => $unit->unit->name,
                 'is_base' => $unit->is_base,
                 'conversion_factor_to_base' => Decimal::normalize(
                     $unit->conversion_factor_to_base,

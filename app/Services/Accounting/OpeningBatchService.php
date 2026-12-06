@@ -276,6 +276,9 @@ class OpeningBatchService
         ];
     }
 
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     */
     private function assertCanOpen(
         Store $store,
         Branch $branch,

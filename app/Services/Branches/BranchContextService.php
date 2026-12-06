@@ -2,6 +2,7 @@
 
 namespace App\Services\Branches;
 
+use App\Enums\UserRole;
 use App\Models\Branch;
 use App\Models\Store;
 use App\Models\User;
@@ -11,7 +12,9 @@ class BranchContextService
 {
     public function active(User $user, Store $store): Branch
     {
-        if ($user->role !== null && $user->canSwitchBranches() && session()->has('active_branch_id')) {
+        if ($user->getAttribute('role') instanceof UserRole
+            && $user->canSwitchBranches()
+            && session()->has('active_branch_id')) {
             $sessionBranch = Branch::query()
                 ->where('store_id', $store->id)
                 ->where('is_active', true)
@@ -38,7 +41,7 @@ class BranchContextService
 
     public function switch(User $user, Branch $branch): void
     {
-        if ($user->role === null || ! $user->canSwitchBranches()) {
+        if (! ($user->getAttribute('role') instanceof UserRole) || ! $user->canSwitchBranches()) {
             throw new DomainException('سوئیچ شعبه برای این کاربر مجاز نیست.');
         }
 

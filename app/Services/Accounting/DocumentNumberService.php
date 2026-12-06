@@ -3,24 +3,30 @@
 namespace App\Services\Accounting;
 
 use App\Enums\DocumentType;
-use App\Models\DocumentSequence;
-use DomainException;
+use App\Models\FiscalYear;
 
 class DocumentNumberService
 {
+    public function __construct(
+        private readonly DocumentSequenceProvisioningService $sequences,
+    ) {}
+
     public function next(
         int $storeId,
         int $branchId,
         int $fiscalYearId,
         DocumentType $documentType,
     ): string {
-        $sequence = DocumentSequence::query()
-            ->for($storeId, $branchId, $fiscalYearId, $documentType)
-            ->first();
+        $fiscalYear = FiscalYear::query()
+            ->where('store_id', $storeId)
+            ->findOrFail($fiscalYearId);
 
-        if (! $sequence) {
-            throw new DomainException('شماره‌گذاری این نوع سند برای سال و شعبه انتخاب‌شده تعریف نشده است.');
-        }
+        $sequence = $this->sequences->ensure(
+            $storeId,
+            $branchId,
+            $fiscalYear,
+            $documentType,
+        );
 
         return $sequence->allocate();
     }

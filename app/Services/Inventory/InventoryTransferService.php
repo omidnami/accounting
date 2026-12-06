@@ -2,6 +2,7 @@
 
 namespace App\Services\Inventory;
 
+use App\Enums\DocumentType;
 use App\Models\InventoryTransfer;
 use App\Models\InventoryTransferItem;
 use App\Models\Product;
@@ -9,6 +10,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\AccountingPeriodLockService;
+use App\Services\Accounting\DocumentNumberService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
@@ -16,13 +18,13 @@ use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class InventoryTransferService
 {
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly AccountingPeriodLockService $periods,
+        private readonly DocumentNumberService $documentNumbers,
     ) {}
 
     /**
@@ -76,7 +78,12 @@ class InventoryTransferService
                     'product_id' => $items[0]['product_id'],
                     'fiscal_year_id' => $context['fiscal_year']->id,
                     'accounting_period_id' => $context['period']->id,
-                    'transfer_number' => 'TRF-'.strtoupper((string) Str::ulid()),
+                    'transfer_number' => $this->documentNumbers->next(
+                        $store->id,
+                        $source->branch_id,
+                        $context['fiscal_year']->id,
+                        DocumentType::InventoryTransfer,
+                    ),
                     'transfer_date' => (string) $data['transfer_date'],
                     'quantity' => count($items) === 1 ? $items[0]['quantity'] : null,
                     'reference' => $data['reference'] ?? null,

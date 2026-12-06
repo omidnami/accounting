@@ -114,13 +114,17 @@ class ProductUnitService
             ->first();
 
         return [
-            'base_unit_id' => $base?->unit_of_measure_id,
-            'base_unit_name' => $base?->unit?->name ?? $product->unit,
-            'purchase_unit_id' => $purchase?->unit_of_measure_id ?? $base?->unit_of_measure_id,
+            'base_unit_id' => $base === null ? null : $base->unit_of_measure_id,
+            'base_unit_name' => $base === null ? $product->unit : $base->unit->name,
+            'purchase_unit_id' => $purchase === null
+                ? ($base === null ? null : $base->unit_of_measure_id)
+                : $purchase->unit_of_measure_id,
             'purchase_conversion_factor' => $purchase === null
                 ? '1.000000'
                 : Decimal::normalize($purchase->conversion_factor_to_base, 6),
-            'sales_unit_id' => $sales?->unit_of_measure_id ?? $base?->unit_of_measure_id,
+            'sales_unit_id' => $sales === null
+                ? ($base === null ? null : $base->unit_of_measure_id)
+                : $sales->unit_of_measure_id,
             'sales_conversion_factor' => $sales === null
                 ? '1.000000'
                 : Decimal::normalize($sales->conversion_factor_to_base, 6),

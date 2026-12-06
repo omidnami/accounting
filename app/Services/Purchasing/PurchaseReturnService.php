@@ -589,9 +589,12 @@ class PurchaseReturnService
                     $taxAmount,
                     Decimal::MONEY_SCALE,
                 );
-                $baseQuantity = $item->base_quantity ?? Decimal::multiply(
-                    $item->quantity,
-                    $originalItem->conversion_factor_snapshot ?? '1',
+                $baseQuantity = Decimal::normalize(
+                    $item->base_quantity ?? Decimal::multiply(
+                        $item->quantity,
+                        $originalItem->conversion_factor_snapshot ?? '1',
+                        Decimal::QUANTITY_SCALE,
+                    ),
                     Decimal::QUANTITY_SCALE,
                 );
                 $item->forceFill([

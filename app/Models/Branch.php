@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -9,6 +10,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property int $store_id
+ * @property string $code
+ * @property string $name
+ * @property string|null $phone
+ * @property string|null $address
+ * @property bool $is_default
+ * @property bool $is_active
+ * @property CarbonImmutable|null $activated_on
+ * @property int|null $thermal_paper_width
+ * @property int|null $thermal_copies
+ */
 class Branch extends Model
 {
     /** @use HasFactory<Factory<static>> */

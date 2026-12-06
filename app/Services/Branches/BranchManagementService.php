@@ -5,12 +5,17 @@ namespace App\Services\Branches;
 use App\Models\Branch;
 use App\Models\Store;
 use App\Models\Warehouse;
+use App\Services\Accounting\DocumentSequenceProvisioningService;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class BranchManagementService
 {
+    public function __construct(
+        private readonly DocumentSequenceProvisioningService $sequences,
+    ) {}
+
     /**
      * @param  array{code: string, name: string, phone: string|null, address: string|null, activated_on: string|null}  $data
      */
@@ -38,6 +43,8 @@ class BranchManagementService
                     'is_active' => true,
                     'activated_on' => $data['activated_on'] ?? null,
                 ]);
+
+                $this->sequences->ensureForBranch($branch);
 
                 return $branch->refresh();
             }, attempts: 3);

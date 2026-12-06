@@ -2,10 +2,22 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property int $store_id
+ * @property int $branch_id
+ * @property int $fiscal_year_id
+ * @property string $opening_scope
+ * @property CarbonImmutable $opening_date
+ * @property string $status
+ * @property int|null $journal_entry_id
+ * @property CarbonImmutable|null $posted_at
+ * @property CarbonImmutable|null $reversed_at
+ */
 class OpeningBatch extends Model
 {
     protected $fillable = [

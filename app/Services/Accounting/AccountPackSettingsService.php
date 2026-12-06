@@ -119,8 +119,9 @@ class AccountPackSettingsService
             ->latest('applied_at')
             ->first();
 
-        $pack = $storePack?->pack
-            ?? AccountPack::query()->where('code', 'BASE_IR')->latest('id')->first();
+        $pack = $storePack === null
+            ? AccountPack::query()->where('code', 'BASE_IR')->latest('id')->first()
+            : $storePack->pack;
 
         $mappings = AccountMapping::query()
             ->with('account')

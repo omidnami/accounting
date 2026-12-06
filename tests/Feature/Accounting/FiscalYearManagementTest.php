@@ -54,7 +54,7 @@ it('creates a future fiscal year without replacing the current year', function (
 
     expect($future->is_current)->toBeFalse()
         ->and($future->periods)->toHaveCount(12)
-        ->and($future->documentSequences)->toHaveCount(9)
+        ->and($future->documentSequences)->toHaveCount(11)
         ->and($current->fresh()->is_current)->toBeTrue();
 });
 

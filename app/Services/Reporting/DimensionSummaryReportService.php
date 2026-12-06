@@ -73,7 +73,7 @@ class DimensionSummaryReportService
             ->groupBy('dimensions.dimension_value_id', 'dimensions.value_code_snapshot', 'dimensions.value_name_snapshot')
             ->orderBy('dimensions.value_code_snapshot')
             ->get()
-            ->map(fn ($row): array => $this->row($row))
+            ->map(fn ($row): array => $this->row((array) $row))
             ->all();
 
         $assignedDebit = collect($rows)->reduce(
@@ -114,7 +114,7 @@ class DimensionSummaryReportService
 
         if ($unassigned !== null && (Decimal::isPositive((string) ($unassigned->debit_total ?? 0))
             || Decimal::isPositive((string) ($unassigned->credit_total ?? 0)))) {
-            $unassignedRow = $this->row((object) [
+            $unassignedRow = $this->row([
                 'dimension_value_id' => null,
                 'code' => null,
                 'name' => 'بدون تفصیلی',
@@ -139,17 +139,20 @@ class DimensionSummaryReportService
     }
 
     /**
+     * @param  array<string, mixed>  $row
      * @return array{dimension_value_id: int|null, code: string|null, name: string, debit: string, credit: string, net: string}
      */
-    private function row(object $row): array
+    private function row(array $row): array
     {
-        $debit = Decimal::normalize((string) ($row->debit_total ?? 0), 2);
-        $credit = Decimal::normalize((string) ($row->credit_total ?? 0), 2);
+        $debit = Decimal::normalize((string) ($row['debit_total'] ?? 0), 2);
+        $credit = Decimal::normalize((string) ($row['credit_total'] ?? 0), 2);
 
         return [
-            'dimension_value_id' => $row->dimension_value_id === null ? null : (int) $row->dimension_value_id,
-            'code' => $row->code,
-            'name' => $row->name,
+            'dimension_value_id' => ($row['dimension_value_id'] ?? null) === null
+                ? null
+                : (int) $row['dimension_value_id'],
+            'code' => $row['code'] ?? null,
+            'name' => (string) ($row['name'] ?? ''),
             'debit' => $debit,
             'credit' => $credit,
             'net' => Decimal::subtract($debit, $credit, 2),

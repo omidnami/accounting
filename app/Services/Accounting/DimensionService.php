@@ -102,10 +102,6 @@ class DimensionService
     public function attachRequested(JournalEntryLine $line, array $requests, Store $store): void
     {
         foreach ($requests as $request) {
-            if (! is_array($request)) {
-                continue;
-            }
-
             $valueId = (int) ($request['dimension_value_id'] ?? $request['value_id'] ?? 0);
 
             if ($valueId <= 0) {

@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * @var array<string, array{name: string, type: string, normal_balance: string}>
+     * @var array<int, array{name: string, type: string, normal_balance: string}>
      */
     private array $classes = [
         '1100' => ['name' => 'دارایی جاری', 'type' => 'asset', 'normal_balance' => 'debit'],
@@ -23,7 +23,7 @@ return new class extends Migration
     ];
 
     /**
-     * @var array<string, string>
+     * @var array<int, string>
      */
     private array $classByPrefix = [
         '11' => '1100',
@@ -57,7 +57,7 @@ return new class extends Migration
                     continue;
                 }
 
-                $groupId = $groupIds[substr($code, 0, 1).'000'] ?? null;
+                $groupId = $groupIds[substr((string) $code, 0, 1).'000'] ?? null;
 
                 if ($groupId === null) {
                     continue;

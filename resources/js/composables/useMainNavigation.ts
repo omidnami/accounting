@@ -7,6 +7,7 @@ import {
     Building2,
     Coins,
     FolderKanban,
+    Hash,
     LayoutGrid,
     Landmark,
     PackageSearch,
@@ -35,6 +36,7 @@ import { edit as accountPack } from '@/routes/account-pack';
 import { index as openingBatches } from '@/routes/opening-batches';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as dimensionSettings } from '@/routes/dimension-settings';
+import { edit as documentNumberingSettings } from '@/routes/document-numbering-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 import { edit as unitSettings } from '@/routes/unit-settings';
 import { index as purchases } from '@/routes/purchases';
@@ -241,6 +243,11 @@ export function useMainNavigation(
                         title: 'واحدهای اندازه‌گیری',
                         href: unitSettings(),
                         icon: Ruler,
+                    },
+                    {
+                        title: 'شماره‌گذاری اسناد',
+                        href: documentNumberingSettings(),
+                        icon: Hash,
                     },
                     {
                         title: 'تنظیمات چاپ',

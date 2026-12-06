@@ -367,6 +367,7 @@ class AccountSeeder extends Seeder
         $this->ensureThreeLevelStructure($store);
 
         DB::transaction(function () use ($accounts, $store): void {
+            /** @var array<int, string> $classByPrefix */
             $classByPrefix = [
                 '11' => '1100', '12' => '1200', '21' => '2100', '22' => '2200',
                 '31' => '3100', '32' => '3200', '41' => '4100', '42' => '4200',
@@ -382,7 +383,7 @@ class AccountSeeder extends Seeder
                     continue;
                 }
 
-                $classCode = $classByPrefix[substr((string) $account['code'], 0, 2)] ?? null;
+                $classCode = $classByPrefix[(int) substr((string) $account['code'], 0, 2)] ?? null;
                 $parentId = $classCode !== null ? ($classIds[$classCode] ?? null) : null;
 
                 Account::query()->firstOrCreate(
@@ -460,6 +461,7 @@ class AccountSeeder extends Seeder
             '5200' => ['name' => 'هزینه‌های مالی و بانکی', 'type' => AccountType::Expense, 'normal_balance' => NormalBalance::Debit],
         ];
 
+        /** @var array<int, string> $classByPrefix */
         $classByPrefix = [
             '11' => '1100', '12' => '1200', '21' => '2100', '22' => '2200',
             '31' => '3100', '32' => '3200', '41' => '4100', '42' => '4200',
@@ -473,7 +475,7 @@ class AccountSeeder extends Seeder
                 ->pluck('id', 'code');
 
             foreach ($classes as $code => $class) {
-                $groupId = $groupIds[substr($code, 0, 1).'000'] ?? null;
+                $groupId = $groupIds[substr((string) $code, 0, 1).'000'] ?? null;
 
                 if ($groupId === null) {
                     continue;

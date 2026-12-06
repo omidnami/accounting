@@ -430,7 +430,7 @@ class PurchaseInvoiceController extends Controller
                     'unit_of_measure_id' => $item->unit_of_measure_id,
                     'conversion_factor_snapshot' => $item->conversion_factor_snapshot ?? '1.000000',
                     'base_quantity' => $item->base_quantity ?? $item->quantity,
-                    'base_unit' => $item->product?->unit ?? $item->unit,
+                    'base_unit' => $item->product === null ? $item->unit : $item->product->unit,
                     'units' => $item->product === null
                         ? []
                         : $units->options($item->product, 'purchase'),

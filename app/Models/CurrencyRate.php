@@ -6,6 +6,13 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int $base_currency_id
+ * @property int $quote_currency_id
+ * @property string $rate
+ * @property CarbonImmutable $effective_at
+ * @property string|null $source
+ */
 class CurrencyRate extends Model
 {
     protected $fillable = [

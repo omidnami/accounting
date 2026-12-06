@@ -51,9 +51,14 @@ class DimensionSettingsService
 
                 foreach (['cost_center', 'profit_center'] as $code) {
                     $type = $requirementTypes->get($code);
+                    $requirement = $type === null
+                        ? null
+                        : $requirementMap->get($account->id.'-'.$type->id);
+
                     $accountRequirements[$code] = $type !== null
                         && ($code !== 'cost_center' || $account->type === AccountType::Expense)
-                        && (bool) ($requirementMap->get($account->id.'-'.$type->id)?->required ?? false);
+                        && $requirement !== null
+                        && (bool) $requirement->required;
                 }
 
                 return [
@@ -264,7 +269,7 @@ class DimensionSettingsService
                     'store_id' => $store->id,
                     'dimension_type_id' => $type->id,
                     'required' => $required,
-                    'version' => ($latest?->version ?? 0) + 1,
+                    'version' => ($latest === null ? 0 : (int) $latest->version) + 1,
                     'effective_from' => now()->toDateString(),
                     'created_by' => $user->id,
                 ]);

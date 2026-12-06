@@ -35,6 +35,8 @@ return new class extends Migration
                 'receipt',
                 'payment',
                 'check',
+                'stock_count',
+                'inventory_transfer',
             ])->change();
         });
 
