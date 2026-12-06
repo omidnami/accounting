@@ -13,6 +13,7 @@ class ModuleCatalogSynchronizer
     public function __construct(
         private readonly ModuleRegistry $registry,
         private readonly PermissionSynchronizer $permissions,
+        private readonly NavigationSynchronizer $navigation,
     ) {}
 
     /**
@@ -103,6 +104,7 @@ class ModuleCatalogSynchronizer
 
         if (! $dryRun) {
             $this->permissions->sync($module);
+            $this->navigation->sync($module);
         }
 
         $deactivated = [];
@@ -142,6 +144,7 @@ class ModuleCatalogSynchronizer
             'dependencies' => $manifest->dependencies,
             'permissions' => $manifest->permissions,
             'ui' => $manifest->ui,
+            'menu_items' => $manifest->menuItems,
             'migrations' => $manifest->migrations,
             'events' => $manifest->events,
             'settings_schema' => $manifest->settingsSchema,

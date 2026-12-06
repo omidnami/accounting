@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Store;
 use App\Modules\ModuleManager;
+use App\Modules\NavigationService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -46,11 +47,25 @@ class HandleInertiaRequests extends Middleware
                 fn ($manifest, string $code): bool => $modules->enabled($code, $store),
                 ARRAY_FILTER_USE_BOTH,
             ));
+        $navigation = $store === null
+            ? ['sidebar' => [], 'quick_actions' => [], 'settings' => []]
+            : app(NavigationService::class)->forUser($store, $request->user());
+        $moduleUi = collect($navigation['quick_actions'])
+            ->map(fn (array $item): array => [
+                'module' => $item['module'],
+                'title' => $item['label'],
+                'href' => $item['href'],
+                'icon' => $item['icon'],
+                'roles' => [],
+            ])
+            ->values()
+            ->all();
 
         return [
             ...parent::share($request),
             'enabled_modules' => $enabledModules,
-            'module_ui' => $store === null ? [] : $modules->uiContributions($store, $request->user()),
+            'module_navigation' => $navigation,
+            'module_ui' => $moduleUi,
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),

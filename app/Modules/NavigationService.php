@@ -1,0 +1,128 @@
+<?php
+
+namespace App\Modules;
+
+use App\Models\MenuItem;
+use App\Models\Store;
+use App\Models\User;
+use Illuminate\Support\Facades\Route;
+
+class NavigationService
+{
+    public function __construct(
+        private readonly ModuleManager $modules,
+        private readonly PermissionService $permissions,
+    ) {}
+
+    /**
+     * @return array{
+     *     sidebar: array<int, array<string, mixed>>,
+     *     quick_actions: array<int, array<string, mixed>>,
+     *     settings: array<int, array<string, mixed>>
+     * }
+     */
+    public function forUser(Store $store, ?User $user): array
+    {
+        $result = [
+            'sidebar' => [],
+            'quick_actions' => [],
+            'settings' => [],
+        ];
+
+        $placements = MenuItem::query()
+            ->with(['placements', 'permissions.permission', 'module'])
+            ->where('is_active', true)
+            ->whereHas('placements', fn ($query) => $query->where('is_active', true))
+            ->get();
+
+        foreach ($placements as $item) {
+            if ($item->module !== null
+                && ! $item->module->is_core
+                && ! $this->modules->enabled($item->module->code, $store)) {
+                continue;
+            }
+
+            $permissionCodes = $item->permissions
+                ->pluck('permission.code')
+                ->filter()
+                ->values()
+                ->all();
+
+            if ($permissionCodes !== []) {
+                if ($user === null) {
+                    continue;
+                }
+
+                $allowed = $item->permission_logic === 'all'
+                    ? collect($permissionCodes)->every(fn (string $code): bool => $this->permissions->allows($user, $code, $store))
+                    : $this->permissions->allowsAny($user, $permissionCodes, $store);
+
+                if (! $allowed) {
+                    continue;
+                }
+            }
+
+            if ($item->route_name === null || ! Route::has($item->route_name)) {
+                continue;
+            }
+
+            foreach ($item->placements as $placement) {
+                if (! $placement->is_active) {
+                    continue;
+                }
+
+                $surface = $placement->surface;
+
+                if (! array_key_exists($surface, $result)) {
+                    continue;
+                }
+
+                $result[$surface][] = [
+                    'id' => $item->id,
+                    'code' => $item->code,
+                    'label' => $item->label,
+                    'href' => route($item->route_name),
+                    'icon' => $item->icon_key ?? 'sparkles',
+                    'module' => $item->module?->code,
+                    'parent_id' => $placement->parent_menu_item_id,
+                    'sort_order' => (int) $placement->sort_order,
+                    'permissions' => $permissionCodes,
+                ];
+            }
+        }
+
+        foreach ($result as $surface => $items) {
+            $result[$surface] = $this->tree($items);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    private function tree(array $items): array
+    {
+        $byId = collect($items)->keyBy('id');
+
+        return collect($items)
+            ->sortBy([
+                ['sort_order', 'asc'],
+                ['code', 'asc'],
+            ])
+            ->filter(fn (array $item): bool => $item['parent_id'] === null
+                || ! $byId->has((int) $item['parent_id']))
+            ->map(function (array $item) use ($items): array {
+                $item['children'] = collect($items)
+                    ->where('parent_id', $item['id'])
+                    ->sortBy('sort_order')
+                    ->values()
+                    ->all();
+
+                return $item;
+            })
+            ->values()
+            ->all();
+    }
+}

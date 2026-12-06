@@ -12,6 +12,7 @@ final readonly class ModuleManifest
      * @param  array<int, array{code: string, constraint: string}>  $dependencies
      * @param  array<int, array<string, mixed>>  $permissions
      * @param  array<int, array<string, mixed>>  $ui
+     * @param  array<int, array<string, mixed>>  $menuItems
      * @param  array<int, string>  $migrations
      * @param  array{listeners: array<int, string>, jobs: array<int, string>, schedules: array<int, string>}  $events
      * @param  array<string, mixed>  $settingsSchema
@@ -26,6 +27,7 @@ final readonly class ModuleManifest
         public array $dependencies,
         public array $permissions,
         public array $ui,
+        public array $menuItems,
         public array $migrations,
         public array $events,
         public array $settingsSchema,
@@ -74,6 +76,7 @@ final readonly class ModuleManifest
         $dependencies = self::dependencies($code, $config['dependencies'] ?? []);
         $permissions = self::items($code, $config['permissions'] ?? [], 'permissions');
         $ui = self::items($code, $config['ui'] ?? [], 'ui');
+        $menuItems = self::items($code, $config['menu_items'] ?? [], 'menu_items');
         $migrations = self::stringList($code, $config['migrations'] ?? [], 'migrations');
 
         $events = $config['events'] ?? [];
@@ -96,6 +99,7 @@ final readonly class ModuleManifest
             $dependencies,
             $permissions,
             $ui,
+            $menuItems,
             $migrations,
             [
                 'listeners' => self::stringList($code, $events['listeners'] ?? [], 'events.listeners'),
@@ -118,6 +122,7 @@ final readonly class ModuleManifest
             'dependencies' => $this->dependencies,
             'permissions' => $this->permissions,
             'ui' => $this->ui,
+            'menu_items' => $this->menuItems,
             'migrations' => $this->migrations,
             'events' => $this->events,
             'settings_schema' => $this->settingsSchema,

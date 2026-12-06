@@ -6,11 +6,10 @@ import {
     FileText,
     PackagePlus,
     UserPlus,
-    Monitor,
-    Sparkles,
     Wallet,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import { moduleIcon } from '@/lib/module-icons';
 import { create as createParty } from '@/routes/parties';
 import { create as createPayment } from '@/routes/payments';
 import { create as createProduct } from '@/routes/products';
@@ -25,16 +24,13 @@ export type QuickAction = NavItem & {
     module?: string;
 };
 
-type ModuleUiContribution = {
-    module: string;
-    title: string;
+type ModuleNavigationItem = {
+    code: string;
+    label: string;
     href: string;
     icon: string;
-    roles: User['role'][];
-};
-
-const moduleIcons: Record<string, LucideIcon> = {
-    monitor: Monitor,
+    module: string | null;
+    children?: ModuleNavigationItem[];
 };
 
 const allQuickActions: QuickAction[] = [
@@ -81,17 +77,21 @@ export function useQuickActions() {
     const page = usePage();
     const user = computed(() => page.props.auth.user);
     const moduleActions = computed<QuickAction[]>(() =>
-        ((page.props.module_ui ?? []) as ModuleUiContribution[])
-            .filter((action) => action.roles.includes(user.value.role))
-            .map((action) => ({
-                title: action.title,
-                href: action.href,
-                icon: moduleIcons[action.icon] ?? Sparkles,
-                iconClass:
-                    'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary',
-                roles: action.roles,
-                module: action.module,
-            })),
+        (
+            (
+                page.props.module_navigation as
+                    | { quick_actions?: ModuleNavigationItem[] }
+                    | undefined
+            )?.quick_actions ?? []
+        ).map((action) => ({
+            title: action.label,
+            href: action.href,
+            icon: moduleIcon(action.icon),
+            iconClass:
+                'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary',
+            roles: [],
+            module: action.module ?? undefined,
+        })),
     );
 
     return computed(() => [

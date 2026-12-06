@@ -12,7 +12,7 @@ return [
     'catalog' => [
         'core' => [
             'label' => 'هستهٔ حسابداری',
-            'version' => '1.1.0',
+            'version' => '1.2.0',
             'profiles' => [],
             'provider' => null,
             'is_core' => true,
@@ -25,13 +25,14 @@ return [
                 ],
             ],
             'ui' => [],
+            'menu_items' => [],
             'migrations' => [],
             'events' => ['listeners' => [], 'jobs' => [], 'schedules' => []],
             'settings_schema' => [],
         ],
         'pos' => [
             'label' => 'فروش صندوق',
-            'version' => '1.1.0',
+            'version' => '1.2.0',
             'profiles' => ['retail', 'general'],
             'provider' => PosModuleProvider::class,
             'is_core' => false,
@@ -45,14 +46,16 @@ return [
                 ['code' => 'pos.history.view', 'label' => 'مشاهدهٔ تاریخچهٔ صندوق', 'scopes' => ['store', 'branch']],
                 ['code' => 'pos.check.resolve', 'label' => 'ثبت و تعیین تکلیف چک صندوق', 'scopes' => ['store', 'branch']],
             ],
-            'ui' => [
+            'menu_items' => [
                 [
-                    'surface' => 'quick_action',
-                    'title' => 'صندوق فروش',
+                    'code' => 'pos.quick',
+                    'label' => 'صندوق فروش',
+                    'surface' => 'quick_actions',
                     'route' => 'pos.index',
                     'icon' => 'monitor',
-                    'roles' => ['manager', 'accountant', 'cashier'],
+                    'sort_order' => 10,
                     'permissions' => ['pos.session.open'],
+                    'roles' => ['manager', 'accountant', 'cashier'],
                 ],
             ],
             'migrations' => [],

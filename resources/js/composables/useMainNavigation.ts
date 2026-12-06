@@ -51,12 +51,56 @@ import { index as sales } from '@/routes/sales';
 import { index as stockCounts } from '@/routes/stock-counts';
 import { index as treasuryAccounts } from '@/routes/treasury-accounts';
 import { index as users } from '@/routes/users';
+import { moduleIcon } from '@/lib/module-icons';
 import type { NavEntry, NavItem } from '@/types';
+
+type ModuleNavigationItem = {
+    code: string;
+    label: string;
+    href: string;
+    icon: string;
+    module: string | null;
+    children?: ModuleNavigationItem[];
+};
+
+type ModuleNavigation = {
+    sidebar?: ModuleNavigationItem[];
+    quick_actions?: ModuleNavigationItem[];
+    settings?: ModuleNavigationItem[];
+};
 
 export function useMainNavigation(
     options: { groupAccountOperations?: boolean } = {},
 ) {
-    const user = computed(() => usePage().props.auth.user);
+    const page = usePage();
+    const user = computed(() => page.props.auth.user);
+    const moduleNavigation = computed(
+        () =>
+            (page.props.module_navigation as ModuleNavigation | undefined) ?? {
+                sidebar: [],
+                quick_actions: [],
+                settings: [],
+            },
+    );
+    const toNavItem = (item: ModuleNavigationItem): NavItem => ({
+        title: item.label,
+        href: item.href,
+        icon: moduleIcon(item.icon),
+    });
+    const toNavEntry = (item: ModuleNavigationItem): NavEntry =>
+        item.children?.length
+            ? {
+                  title: item.label,
+                  icon: moduleIcon(item.icon),
+                  children: item.children.map(toNavItem),
+              }
+            : toNavItem(item);
+    const moduleSidebar = computed(() =>
+        (moduleNavigation.value.sidebar ?? []).map(toNavEntry),
+    );
+    const moduleSettingsNav = computed(() =>
+        (moduleNavigation.value.settings ?? []).map(toNavItem),
+    );
 
     return computed<NavEntry[]>(() => {
         const accountOperations: NavItem[] = [];
@@ -66,6 +110,7 @@ export function useMainNavigation(
                 href: dashboard(),
                 icon: LayoutGrid,
             },
+            ...moduleSidebar.value,
         ];
 
         function addAccountOperation(item: NavItem): void {
@@ -267,6 +312,7 @@ export function useMainNavigation(
                         title: 'گزارش رویدادها',
                         href: auditLogs(),
                     },
+                    ...moduleSettingsNav.value,
                 ],
             });
         }
