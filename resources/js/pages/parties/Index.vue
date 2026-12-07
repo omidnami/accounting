@@ -12,11 +12,13 @@ import {
     Search,
     ShoppingBag,
     Truck,
+    Upload,
     UserPlus,
     UsersRound,
 } from '@lucide/vue';
 import { reactive } from 'vue';
 import { Button } from '@/components/ui/button';
+import { create as importParties } from '@/routes/party-import';
 import {
     create as createParty,
     edit as editParty,
@@ -158,12 +160,24 @@ defineOptions({
                         مالی و مانده حساب او یکپارچه باقی می‌ماند.
                     </p>
                 </div>
-                <Button as-child class="h-11 rounded-xl px-5 shadow-md">
-                    <Link :href="createParty()">
-                        <UserPlus class="size-4" />
-                        طرف‌حساب جدید
-                    </Link>
-                </Button>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        as-child
+                        variant="outline"
+                        class="h-11 rounded-xl px-5"
+                    >
+                        <Link :href="importParties()">
+                            <Upload class="size-4" />
+                            ورود گروهی
+                        </Link>
+                    </Button>
+                    <Button as-child class="h-11 rounded-xl px-5 shadow-md">
+                        <Link :href="createParty()">
+                            <UserPlus class="size-4" />
+                            طرف‌حساب جدید
+                        </Link>
+                    </Button>
+                </div>
             </div>
         </section>
 

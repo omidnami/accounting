@@ -23,6 +23,7 @@ use App\Http\Controllers\OpeningBatchController;
 use App\Http\Controllers\OpeningInventoryController;
 use App\Http\Controllers\OperationalReportsController;
 use App\Http\Controllers\PartyController;
+use App\Http\Controllers\PartyImportController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\PrintJobController;
 use App\Http\Controllers\ProductCategoryController;
@@ -247,6 +248,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         TreasuryAccountController::class,
         'status',
     ])->name('treasury-accounts.status');
+    Route::get('parties/import', [PartyImportController::class, 'create'])
+        ->name('party-import.create');
+    Route::post('parties/import/preview', [PartyImportController::class, 'preview'])
+        ->name('party-import.preview');
+    Route::post('parties/import', [PartyImportController::class, 'store'])
+        ->name('party-import.store');
+
     Route::resource('parties', PartyController::class)
         ->except(['show', 'destroy']);
     Route::resource('products', ProductController::class)
