@@ -318,6 +318,7 @@ class PostingService
                     'mapping_key_snapshot' => $line->mapping_key_snapshot,
                     'account_pack_version_snapshot' => $line->account_pack_version_snapshot,
                     'description' => $line->description,
+                    'cashflow_category' => $line->cashflow_category,
                     'dimensions' => $line->dimensions->map(fn ($dimension): array => [
                         'dimension_type_id' => $dimension->dimension_type_id,
                         'dimension_value_id' => $dimension->dimension_value_id,

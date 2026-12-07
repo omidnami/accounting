@@ -28,6 +28,7 @@ use App\Services\Accounting\NettingService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Purchasing\PurchaseService;
 use App\Services\Purchasing\SupplierPayableService;
+use App\Services\Reporting\CashFlowReportService;
 use App\Services\Sales\CustomerReceivableService;
 use App\Services\Sales\SalesService;
 use App\Services\Treasury\CapitalTransactionService;
@@ -189,6 +190,53 @@ it('reverses a transfer with a linked reversal entry and audit', function () {
             ->where('auditable_id', $transfer->id)
             ->firstOrFail()
             ->new_values['reason'])->toBe('اشتباه در حساب مقصد');
+});
+
+it('keeps an internal transfer reversal out of cash flow', function () {
+    $context = treasuryReversalContext();
+    $transfer = reversalTransfer($context, '650.00');
+    $date = $context['fiscal_year']->starts_on->toDateString();
+    $report = app(CashFlowReportService::class);
+
+    $before = $report->report(
+        $context['store']->id,
+        $date,
+        $date,
+        $context['branch']->id,
+    );
+
+    app(TreasuryReversalService::class)->reverse(
+        $context['store'],
+        $context['branch'],
+        TreasuryReversalType::Transfer->value,
+        $transfer->id,
+        'ابطال انتقال داخلی',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $reversalLines = $transfer->journalEntry()
+        ->firstOrFail()
+        ->reversal()
+        ->with('lines')
+        ->firstOrFail()
+        ->lines;
+    $after = $report->report(
+        $context['store']->id,
+        $date,
+        $date,
+        $context['branch']->id,
+    );
+
+    expect($before['inflow_total'])->toBe('0.00')
+        ->and($before['outflow_total'])->toBe('0.00')
+        ->and($before['closing_balance'])->toBe('0.00')
+        ->and($reversalLines->every(
+            fn ($line): bool => $line->cashflow_category === 'internal_transfer',
+        ))->toBeTrue()
+        ->and($after['inflow_total'])->toBe('0.00')
+        ->and($after['outflow_total'])->toBe('0.00')
+        ->and($after['closing_balance'])->toBe('0.00');
 });
 
 it('reverses expense and capital documents', function () {

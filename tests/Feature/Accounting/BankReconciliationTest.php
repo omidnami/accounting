@@ -13,6 +13,7 @@ use App\Services\Treasury\TreasuryTransferService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Database\Seeders\StoreSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -125,6 +126,34 @@ it('imports a statement and auto-matches exact bank ledger lines', function () {
         ->and($summary['gl']['closing_balance'])->toBe('500.00')
         ->and($summary['difference'])->toBe('0.00')
         ->and($summary['reconciled'])->toBeTrue();
+});
+
+it('does not mark an import reconciled when a bank ledger line is unmatched', function () {
+    $context = bankReconciliationContext();
+    $date = $context['fiscalYear']->starts_on->toDateString();
+    bankStatementTransfer($context, '500.00');
+    bankStatementTransfer($context, '100.00');
+    $file = bankStatementCsv($date, [[
+        'description' => 'واریز موجود در صورت',
+        'debit' => '500.00',
+    ]]);
+
+    $import = app(BankReconciliationService::class)->importStatement(
+        $context['store'],
+        $context['branch'],
+        $context['bank'],
+        $file,
+        '0.00',
+        '500.00',
+        $context['manager'],
+    );
+    $summary = app(BankReconciliationService::class)->summary($import->refresh());
+
+    expect($summary['statement']['unmatched_count'])->toBe(0)
+        ->and($summary['unmatched_gl_lines'])->toHaveCount(1)
+        ->and($summary['difference'])->toBe('-100.00')
+        ->and($summary['reconciled'])->toBeFalse()
+        ->and($import->status)->toBe('imported');
 });
 
 it('reports unmatched statement rows and the closing difference', function () {
@@ -245,6 +274,23 @@ it('renders and imports bank statements from the HTTP interface', function () {
     expect(BankStatementImport::query()->count())->toBe(1)
         ->and(BankStatementLine::query()->count())->toBe(1)
         ->and(BankStatementLine::query()->firstOrFail()->status->value)->toBe('matched');
+});
+
+it('enforces bank reconciliation authorization in the service layer', function () {
+    $context = bankReconciliationContext();
+    $cashier = User::factory()->create();
+    $cashier->forceFill(['role' => UserRole::Cashier])->save();
+    $date = $context['fiscalYear']->starts_on->toDateString();
+
+    expect(fn () => app(BankReconciliationService::class)->importStatement(
+        $context['store'],
+        $context['branch'],
+        $context['bank'],
+        bankStatementCsv($date, [['debit' => '10.00']]),
+        null,
+        null,
+        $cashier,
+    ))->toThrow(AuthorizationException::class);
 });
 
 it('protects bank reconciliation from cashiers', function () {

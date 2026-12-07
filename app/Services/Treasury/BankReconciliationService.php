@@ -20,6 +20,7 @@ use App\Support\Digits;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Hekmatinasser\Verta\Verta;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -41,6 +42,7 @@ class BankReconciliationService
         ?string $closingBalance,
         User $actor,
     ): BankStatementImport {
+        $this->authorize($actor);
         $this->assertAccount($store, $branch, $account);
         $parsed = $this->parse($file);
         $opening = $this->nullableMoney($openingBalance);
@@ -122,6 +124,8 @@ class BankReconciliationService
 
     public function autoMatch(BankStatementImport $import, User $actor): int
     {
+        $this->authorize($actor);
+
         return DB::transaction(function () use ($import, $actor): int {
             $lockedImport = BankStatementImport::query()
                 ->whereKey($import->getKey())
@@ -167,6 +171,8 @@ class BankReconciliationService
         JournalEntryLine $entryLine,
         User $actor,
     ): BankStatementLine {
+        $this->authorize($actor);
+
         return DB::transaction(function () use ($line, $entryLine, $actor): BankStatementLine {
             $lockedLine = BankStatementLine::query()
                 ->whereKey($line->getKey())
@@ -229,6 +235,7 @@ class BankReconciliationService
         $matched = $import->lines->where('status', BankStatementLineStatus::Matched);
         $unmatched = $import->lines->where('status', BankStatementLineStatus::Unmatched);
         $gl = $this->glSummary($import);
+        $unmatchedGlLines = $this->unmatchedGlLines($import);
         $statementClosing = $import->closing_balance !== null
             ? (string) $import->closing_balance
             : ($import->opening_balance !== null
@@ -265,8 +272,10 @@ class BankReconciliationService
             'gl' => $gl,
             'difference' => $difference,
             'reconciled' => $unmatched->isEmpty()
-                && ($difference === null || Decimal::isZero($difference)),
-            'unmatched_gl_lines' => $this->unmatchedGlLines($import),
+                && $unmatchedGlLines === []
+                && $difference !== null
+                && Decimal::isZero($difference),
+            'unmatched_gl_lines' => $unmatchedGlLines,
         ];
     }
 
@@ -495,6 +504,13 @@ class BankReconciliationService
         return $map;
     }
 
+    private function authorize(User $actor): void
+    {
+        if (! $actor->canManageTreasury()) {
+            throw new AuthorizationException;
+        }
+    }
+
     private function assertAccount(Store $store, Branch $branch, TreasuryAccount $account): void
     {
         if ((int) $account->store_id !== (int) $store->id
@@ -633,12 +649,11 @@ class BankReconciliationService
 
     private function refreshImportStatus(BankStatementImport $import): void
     {
-        $hasUnmatched = $import->lines()
-            ->where('status', BankStatementLineStatus::Unmatched)
-            ->exists();
+        $import->load('lines');
+        $summary = $this->summary($import);
 
         $import->forceFill([
-            'status' => $hasUnmatched ? 'imported' : 'reconciled',
+            'status' => $summary['reconciled'] ? 'reconciled' : 'imported',
         ])->save();
     }
 

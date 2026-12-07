@@ -2,7 +2,8 @@
 
 namespace App\Services\Reporting;
 
-use App\Models\Account;
+use App\Enums\TreasuryAccountType;
+use App\Models\TreasuryAccount;
 use App\Support\Decimal;
 use App\Support\ReportDateRange;
 use Illuminate\Database\Query\Builder;
@@ -102,16 +103,17 @@ class CashFlowReportService
     /** @return array<int, int> */
     private function cashAccountIds(int $storeId): array
     {
-        $codes = array_values(array_unique(array_filter([
-            config('accounting.treasury_account_gl_codes.cash'),
-            config('accounting.treasury_account_gl_codes.bank'),
-        ])));
-
-        return Account::query()
+        return TreasuryAccount::query()
             ->where('store_id', $storeId)
-            ->whereIn('code', $codes)
-            ->pluck('id')
+            ->whereIn('type', [
+                TreasuryAccountType::Cash,
+                TreasuryAccountType::Bank,
+                TreasuryAccountType::Card,
+            ])
+            ->pluck('gl_account_id')
+            ->unique()
             ->map(fn ($id): int => (int) $id)
+            ->values()
             ->all();
     }
 
