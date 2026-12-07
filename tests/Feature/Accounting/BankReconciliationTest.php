@@ -219,6 +219,27 @@ it('manually matches a statement row to a bank ledger line', function () {
         ->and($matched->matched_journal_entry_line_id)->toBe($glLine->id);
 });
 
+it('accepts statement rows with a blank description', function () {
+    $context = bankReconciliationContext();
+    $date = $context['fiscalYear']->starts_on->toDateString();
+    $file = bankStatementCsv($date, [[
+        'description' => '',
+        'debit' => '10.00',
+    ]]);
+
+    $import = app(BankReconciliationService::class)->importStatement(
+        $context['store'],
+        $context['branch'],
+        $context['bank'],
+        $file,
+        null,
+        null,
+        $context['manager'],
+    );
+
+    expect($import->lines()->firstOrFail()->description)->toBe('بدون شرح');
+});
+
 it('rejects duplicating an already imported file hash', function () {
     $context = bankReconciliationContext();
     $date = $context['fiscalYear']->starts_on->toDateString();

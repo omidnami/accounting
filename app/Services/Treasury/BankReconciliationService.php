@@ -114,10 +114,10 @@ class BankReconciliationService
                 "ورود صورتحساب بانکی {$import->file_name}",
             );
 
+            $this->autoMatch($import, $actor);
+
             return $import->refresh();
         }, attempts: 3);
-
-        $this->autoMatch($import, $actor);
 
         return $import->refresh();
     }
@@ -324,8 +324,12 @@ class BankReconciliationService
                     ? trim((string) ($values[$columns['reference']] ?? ''))
                     : '';
 
-                if ($dateValue === '' || $description === '') {
-                    throw new DomainException("خط {$lineNumber}: تاریخ و شرح تراکنش الزامی است.");
+                if ($dateValue === '') {
+                    throw new DomainException("خط {$lineNumber}: تاریخ تراکنش الزامی است.");
+                }
+
+                if ($description === '') {
+                    $description = 'بدون شرح';
                 }
 
                 try {

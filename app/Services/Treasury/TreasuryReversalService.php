@@ -174,6 +174,15 @@ class TreasuryReversalService
                 return $this->loadReversal($existing);
             }
 
+            $alreadyReversed = TreasuryReversal::query()
+                ->where('document_type', $type->value)
+                ->where('document_id', $documentId)
+                ->first();
+
+            if ($alreadyReversed !== null) {
+                return $this->loadReversal($alreadyReversed);
+            }
+
             throw $exception;
         }
     }

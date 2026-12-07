@@ -3,6 +3,7 @@
 use App\Enums\AccountingPeriodStatus;
 use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\TreasuryReversalType;
 use App\Enums\UserRole;
 use App\Models\Account;
@@ -24,11 +25,13 @@ use App\Models\TreasuryTransfer;
 use App\Models\TreasuryVoucher;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Accounting\AdvanceAllocationService;
 use App\Services\Accounting\NettingService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Purchasing\PurchaseService;
 use App\Services\Purchasing\SupplierPayableService;
 use App\Services\Reporting\CashFlowReportService;
+use App\Services\Sales\CustomerReceiptService;
 use App\Services\Sales\CustomerReceivableService;
 use App\Services\Sales\SalesService;
 use App\Services\Treasury\CapitalTransactionService;
@@ -276,6 +279,60 @@ it('reverses expense and capital documents', function () {
             ->count())->toBe(2);
 });
 
+it('treats a fully reversed allocation as an advance again', function () {
+    $context = reversalNettingContext();
+    $invoice = reversalSalesInvoice($context);
+    $cash = TreasuryAccount::query()
+        ->where('store_id', $context['store']->id)
+        ->where('branch_id', $context['branch']->id)
+        ->where('type', 'cash')
+        ->where('is_active', true)
+        ->firstOrFail();
+    $receipt = app(CustomerReceiptService::class)->receive(
+        storeId: $context['store']->id,
+        branchId: $context['branch']->id,
+        fiscalYearId: $context['fiscal_year']->id,
+        customerId: $context['customer']->id,
+        receiptDate: $context['fiscal_year']->starts_on->toDateString(),
+        paymentMethod: PaymentMethod::Cash,
+        allocations: [],
+        approver: $context['manager'],
+        idempotencyKey: 'reversal-allocation-receipt',
+        treasuryAccountId: $cash->id,
+        advanceAmount: '300.00',
+    );
+    $batch = app(AdvanceAllocationService::class)->allocate(
+        $context['store'],
+        $context['branch'],
+        $context['fiscal_year'],
+        'customer',
+        $context['party']->id,
+        $context['fiscal_year']->starts_on->toDateString(),
+        [['source_id' => $receipt->id, 'invoice_id' => $invoice->id, 'amount' => '300.00']],
+        $context['manager'],
+        'reversal-allocation-1',
+    );
+
+    expect($receipt->refresh()->isAdvance())->toBeFalse();
+
+    app(TreasuryReversalService::class)->reverse(
+        $context['store'],
+        $context['branch'],
+        TreasuryReversalType::Allocation->value,
+        $batch->id,
+        'ابطال تخصیص آزمایشی',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $receipt->refresh();
+
+    expect($receipt->isAdvance())->toBeTrue()
+        ->and($receipt->allocatedAmount())->toBe('0.00')
+        ->and($receipt->unallocatedAmount())->toBe('300.00')
+        ->and($invoice->refresh()->status)->toBe(InvoiceStatus::Confirmed);
+});
+
 it('reverses netting and restores invoice settlement', function () {
     $context = reversalNettingContext();
     $sale = reversalSalesInvoice($context);
@@ -356,7 +413,7 @@ it('is idempotent and creates only one active reversal', function () {
         $transfer->id,
         'ابطال تکراری',
         $context['manager'],
-        $token,
+        (string) Str::uuid(),
     );
 
     expect($second->id)->toBe($first->id)

@@ -147,7 +147,7 @@ class Receipt extends Model
      */
     public function allocations(): HasMany
     {
-        return $this->hasMany(ReceiptAllocation::class);
+        return $this->hasMany(ReceiptAllocation::class)->where('amount', '>', 0);
     }
 
     /**

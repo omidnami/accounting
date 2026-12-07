@@ -147,7 +147,7 @@ class Payment extends Model
      */
     public function allocations(): HasMany
     {
-        return $this->hasMany(PaymentAllocation::class);
+        return $this->hasMany(PaymentAllocation::class)->where('amount', '>', 0);
     }
 
     /**
