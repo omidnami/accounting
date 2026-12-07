@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\CalendarType;
+use App\Enums\DocumentType;
 use App\Models\FiscalYear;
 use App\Models\Store;
 use App\Services\Accounting\FiscalYearSetupService;
@@ -30,7 +31,7 @@ it('creates twelve contiguous periods and default sequences', function () {
 
     expect($fiscalYear->calendar)->toBe(CalendarType::Jalali)
         ->and($fiscalYear->periods)->toHaveCount(12)
-        ->and($fiscalYear->documentSequences)->toHaveCount(11)
+        ->and($fiscalYear->documentSequences)->toHaveCount(count(DocumentType::cases()))
         ->and($fiscalYear->periods->first()->starts_on->toDateString())->toBe('2026-03-21')
         ->and($fiscalYear->periods->last()->ends_on->toDateString())->toBe('2027-03-20');
 

@@ -42,6 +42,7 @@ class CashFlowReportService
             $period = (clone $base)
                 ->whereDate('journal_entries.entry_date', '>=', $range->from)
                 ->whereDate('journal_entries.entry_date', '<=', $range->to);
+            $this->excludeInternalTransfers($period);
             $inflow = Decimal::normalize((string) (clone $period)->sum('journal_entry_lines.debit'), 2);
             $outflow = Decimal::normalize((string) (clone $period)->sum('journal_entry_lines.credit'), 2);
             $opening = Decimal::subtract($openingDebit, $openingCredit, 2);
@@ -125,5 +126,18 @@ class CashFlowReportService
             ->where('journal_entries.status', 'posted')
             ->where('journal_entries.store_id', $storeId)
             ->when($branchId !== null, fn (Builder $query) => $query->where('journal_entries.branch_id', $branchId));
+    }
+
+    private function excludeInternalTransfers(Builder $query): void
+    {
+        $query->where(function (Builder $query): void {
+            $query
+                ->whereNull('journal_entry_lines.cashflow_category')
+                ->orWhere(
+                    'journal_entry_lines.cashflow_category',
+                    '!=',
+                    'internal_transfer',
+                );
+        });
     }
 }

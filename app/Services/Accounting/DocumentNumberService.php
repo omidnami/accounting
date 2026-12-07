@@ -25,6 +25,7 @@ class DocumentNumberService
         'check' => ['checks', 'document_number'],
         'stock_count' => ['stock_counts', 'count_number'],
         'inventory_transfer' => ['inventory_transfers', 'transfer_number'],
+        'treasury_transfer' => ['treasury_transfers', 'transfer_number'],
     ];
 
     public function __construct(

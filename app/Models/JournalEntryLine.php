@@ -34,6 +34,7 @@ class JournalEntryLine extends Model
         'mapping_key_snapshot',
         'account_pack_version_snapshot',
         'description',
+        'cashflow_category',
         'sort_order',
     ];
 

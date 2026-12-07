@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\DocumentType;
 use App\Enums\FiscalYearStatus;
 use App\Enums\UserRole;
 use App\Models\FiscalYear;
@@ -54,7 +55,7 @@ it('creates a future fiscal year without replacing the current year', function (
 
     expect($future->is_current)->toBeFalse()
         ->and($future->periods)->toHaveCount(12)
-        ->and($future->documentSequences)->toHaveCount(11)
+        ->and($future->documentSequences)->toHaveCount(count(DocumentType::cases()))
         ->and($current->fresh()->is_current)->toBeTrue();
 });
 

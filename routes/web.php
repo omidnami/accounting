@@ -38,6 +38,7 @@ use App\Http\Controllers\TaxReportController;
 use App\Http\Controllers\TreasuryAccountController;
 use App\Http\Controllers\TreasuryAllocationController;
 use App\Http\Controllers\TreasuryNettingController;
+use App\Http\Controllers\TreasuryTransferController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\EnsureFirstRunSetup;
 use Illuminate\Support\Facades\Route;
@@ -190,6 +191,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/transfers', [TreasuryTransferController::class, 'index'])
+        ->name('treasury-transfers.index');
+    Route::post('treasury/transfers', [TreasuryTransferController::class, 'store'])
+        ->name('treasury-transfers.store');
+
     Route::get('treasury/nettings/options', [TreasuryNettingController::class, 'options'])
         ->name('treasury-nettings.options');
     Route::get('treasury/nettings', [TreasuryNettingController::class, 'index'])

@@ -28,6 +28,7 @@ class DocumentSequenceProvisioningService
         'check' => 'CK-',
         'stock_count' => 'STK-',
         'inventory_transfer' => 'TRF-',
+        'treasury_transfer' => 'TT-',
     ];
 
     public function ensure(

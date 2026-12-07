@@ -15,4 +15,5 @@ enum DocumentType: string
     case Check = 'check';
     case StockCount = 'stock_count';
     case InventoryTransfer = 'inventory_transfer';
+    case TreasuryTransfer = 'treasury_transfer';
 }
