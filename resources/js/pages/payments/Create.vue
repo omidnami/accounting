@@ -102,8 +102,10 @@ const form = useForm({
     treasury_account_id: '',
     reference: '',
     description: '',
+    amount: '',
     allocations: initialAllocations as Allocation[],
 });
+const isAdvance = ref(false);
 const selectedSupplier = ref<Supplier | null>(props.initial_supplier);
 const supplierSearch = ref('');
 const supplierResults = ref<Supplier[]>([]);
@@ -123,10 +125,12 @@ const date = new Intl.DateTimeFormat('fa-IR', {
     day: 'numeric',
 });
 const total = computed(() =>
-    form.allocations.reduce(
-        (sum, allocation) => sum + parseNumber(allocation.amount),
-        0,
-    ),
+    isAdvance.value
+        ? parseNumber(form.amount)
+        : form.allocations.reduce(
+              (sum, allocation) => sum + parseNumber(allocation.amount),
+              0,
+          ),
 );
 const eligibleAccounts = computed(() =>
     props.treasury_accounts.filter((account) => {
@@ -284,16 +288,25 @@ const submit = () => {
         clientError.value = 'ابتدا تأمین‌کننده را انتخاب کنید.';
         return;
     }
-    if (!form.allocations.length) {
+    if (isAdvance.value) {
+        if (parseNumber(form.amount) <= 0) {
+            clientError.value = 'مبلغ پیش‌پرداخت باید بزرگ‌تر از صفر باشد.';
+            return;
+        }
+    } else if (!form.allocations.length) {
         clientError.value = 'حداقل یک فاکتور را انتخاب کنید.';
         return;
     }
 
-    const invalid = form.allocations.find((allocation) => {
-        const amount = parseNumber(allocation.amount);
+    const invalid = isAdvance.value
+        ? undefined
+        : form.allocations.find((allocation) => {
+              const amount = parseNumber(allocation.amount);
 
-        return amount <= 0 || amount > parseNumber(allocation.outstanding);
-    });
+              return (
+                  amount <= 0 || amount > parseNumber(allocation.outstanding)
+              );
+          });
 
     if (invalid) {
         clientError.value = `مبلغ فاکتور ${invalid.invoice_number} از مانده بیشتر است.`;
@@ -324,10 +337,13 @@ const submit = () => {
             data.payment_method === 'check'
                 ? null
                 : data.treasury_account_id || null,
-        allocations: data.allocations.map((allocation) => ({
-            invoice_id: allocation.id,
-            amount: normalizeNumber(allocation.amount),
-        })),
+        amount: isAdvance.value ? normalizeNumber(data.amount) : null,
+        allocations: isAdvance.value
+            ? []
+            : data.allocations.map((allocation) => ({
+                  invoice_id: allocation.id,
+                  amount: normalizeNumber(allocation.amount),
+              })),
     })).post(storePayment().url, { preserveScroll: true });
 };
 
@@ -357,7 +373,7 @@ defineOptions({
                         >
                     </div>
                     <h1 class="text-2xl font-black sm:text-3xl">
-                        ثبت پرداخت و تسویه خرید
+                        ثبت پرداخت و پیش‌پرداخت
                     </h1>
                     <p class="mt-2 text-sm text-muted-foreground">
                         سال مالی {{ fiscal_year.title }} · پرداخت پس از ثبت،
@@ -470,6 +486,73 @@ defineOptions({
                 </section>
 
                 <section class="rounded-2xl border bg-card p-5">
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <button
+                            type="button"
+                            class="rounded-xl border px-4 py-3 text-right text-xs font-semibold transition"
+                            :class="
+                                !isAdvance
+                                    ? 'border-primary/30 bg-primary/[.06] text-primary'
+                                    : 'bg-background'
+                            "
+                            @click="isAdvance = false"
+                        >
+                            تسویه فاکتور
+                            <span
+                                class="mt-1 block text-[10px] font-normal text-muted-foreground"
+                            >
+                                پرداخت و تخصیص به فاکتورهای خرید
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-xl border px-4 py-3 text-right text-xs font-semibold transition"
+                            :class="
+                                isAdvance
+                                    ? 'border-primary/30 bg-primary/[.06] text-primary'
+                                    : 'bg-background'
+                            "
+                            @click="
+                                isAdvance = true;
+                                form.allocations = [];
+                            "
+                        >
+                            پیش‌پرداخت بدون فاکتور
+                            <span
+                                class="mt-1 block text-[10px] font-normal text-muted-foreground"
+                            >
+                                ثبت وجه روی حساب پیش‌پرداخت تأمین‌کننده
+                            </span>
+                        </button>
+                    </div>
+                </section>
+
+                <section
+                    v-if="isAdvance"
+                    class="rounded-2xl border bg-card p-5"
+                >
+                    <h2 class="text-sm font-bold">مبلغ پیش‌پرداخت</h2>
+                    <p class="mt-1 text-[10px] text-muted-foreground">
+                        این مبلغ بدون فاکتور روی حساب پیش‌پرداخت تأمین‌کننده ثبت
+                        و بعداً قابل تخصیص است.
+                    </p>
+                    <div class="mt-4 grid gap-2">
+                        <Label for="amount">مبلغ *</Label>
+                        <Input
+                            id="amount"
+                            v-model="form.amount"
+                            inputmode="decimal"
+                            dir="ltr"
+                            class="h-11 text-left"
+                        />
+                        <InputError :message="form.errors.amount" />
+                    </div>
+                </section>
+
+                <section
+                    v-if="!isAdvance"
+                    class="rounded-2xl border bg-card p-5"
+                >
                     <h2 class="text-sm font-bold">فاکتورهای پرداختنی</h2>
                     <div
                         v-if="invoiceLoading"
@@ -755,7 +838,11 @@ defineOptions({
                         >
                     </div>
                     <p class="mt-2 text-[10px] text-muted-foreground">
-                        {{ form.allocations.length }} فاکتور انتخاب شده است.
+                        {{
+                            isAdvance
+                                ? 'پیش‌پرداخت بدون فاکتور'
+                                : `${form.allocations.length} فاکتور انتخاب شده است.`
+                        }}
                     </p>
                     <div
                         v-if="clientError || fieldError('payment')"
@@ -771,15 +858,22 @@ defineOptions({
                     >
                         <Spinner v-if="form.processing" />
                         <HandCoins v-else class="size-4" />
-                        ثبت پرداخت
+                        {{ isAdvance ? 'ثبت پیش‌پرداخت' : 'ثبت پرداخت' }}
                     </Button>
                 </section>
                 <section
                     class="rounded-2xl border border-primary/15 bg-primary/[.045] p-4"
                 >
                     <p class="text-[10px] leading-6 text-muted-foreground">
-                        پرداخت پس از ثبت، بدهی تأمین‌کننده را کاهش می‌دهد و
-                        وضعیت فاکتورهای خرید را به‌روزرسانی می‌کند.
+                        <template v-if="isAdvance">
+                            ثبت پیش‌پرداخت، حساب پیش‌پرداخت تأمین‌کننده را
+                            بدهکار و منبع پرداخت را بستانکار می‌کند و بعداً قابل
+                            تخصیص است.
+                        </template>
+                        <template v-else>
+                            پرداخت پس از ثبت، بدهی تأمین‌کننده را کاهش می‌دهد و
+                            وضعیت فاکتورهای خرید را به‌روزرسانی می‌کند.
+                        </template>
                     </p>
                 </section>
             </aside>

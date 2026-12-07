@@ -32,6 +32,8 @@ const props = defineProps<{
             payment_method: Method;
             status: Status;
             allocations_count: number;
+            is_advance: boolean;
+            unallocated_amount: string;
             supplier: {
                 name: string;
                 code: string;
@@ -231,7 +233,11 @@ defineOptions({
                                 <p
                                     class="mt-1 text-[9px] text-muted-foreground"
                                 >
-                                    {{ payment.allocations_count }} فاکتور
+                                    {{
+                                        payment.is_advance
+                                            ? 'پیش‌دریافت'
+                                            : `${payment.allocations_count} فاکتور`
+                                    }}
                                 </p>
                             </td>
                             <td class="px-4 py-4">

@@ -83,6 +83,8 @@ class SupplierPaymentController extends Controller
                     'payment_method' => $payment->payment_method->value,
                     'status' => $payment->status->value,
                     'allocations_count' => $payment->allocations->count(),
+                    'is_advance' => $payment->allocations->isEmpty(),
+                    'unallocated_amount' => $payment->unallocatedAmount(),
                     'supplier' => [
                         'name' => $party['name'],
                         'code' => $party['code'],
@@ -269,7 +271,7 @@ class SupplierPaymentController extends Controller
                 supplierId: (int) $data['supplier_id'],
                 paymentDate: $data['payment_date'],
                 paymentMethod: PaymentMethod::from($data['payment_method']),
-                allocations: $data['allocations'],
+                allocations: $data['allocations'] ?? [],
                 approver: $request->user(),
                 idempotencyKey: $data['submission_token'],
                 treasuryAccountId: isset($data['treasury_account_id'])
@@ -280,6 +282,7 @@ class SupplierPaymentController extends Controller
                     : null,
                 reference: $data['reference'] ?? null,
                 description: $data['description'] ?? null,
+                advanceAmount: isset($data['amount']) ? (string) $data['amount'] : null,
             );
         } catch (DomainException $exception) {
             throw ValidationException::withMessages([
@@ -319,6 +322,8 @@ class SupplierPaymentController extends Controller
                 'amount' => $payment->amount,
                 'payment_method' => $payment->payment_method->value,
                 'status' => $payment->status->value,
+                'is_advance' => $payment->allocations->isEmpty(),
+                'unallocated_amount' => $payment->unallocatedAmount(),
                 'reference' => $payment->reference,
                 'description' => $payment->description,
                 'treasury_account' => $payment->treasuryAccount?->name,

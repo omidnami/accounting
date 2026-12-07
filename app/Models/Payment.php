@@ -7,6 +7,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\TreasuryDocumentStatus;
 use App\Services\Accounting\CurrencyService;
 use App\Services\Parties\PartySnapshotService;
+use App\Support\Decimal;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -155,6 +156,25 @@ class Payment extends Model
     public function partyIdentity(): array
     {
         return app(PartySnapshotService::class)->resolve($this->party_snapshot, $this->supplier?->party);
+    }
+
+    public function allocatedAmount(): string
+    {
+        $allocated = $this->relationLoaded('allocations')
+            ? $this->allocations->sum('amount')
+            : $this->allocations()->sum('amount');
+
+        return Decimal::normalize($allocated, Decimal::MONEY_SCALE);
+    }
+
+    public function unallocatedAmount(): string
+    {
+        return Decimal::subtract($this->amount, $this->allocatedAmount(), Decimal::MONEY_SCALE);
+    }
+
+    public function isAdvance(): bool
+    {
+        return $this->allocations()->doesntExist();
     }
 
     protected static function booted(): void

@@ -60,7 +60,8 @@ class CustomerReceiptRequest extends FormRequest
             'treasury_account_id' => ['nullable', 'integer', 'exists:treasury_accounts,id'],
             'reference' => ['nullable', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'allocations' => ['required', 'array', 'min:1', 'max:50'],
+            'amount' => ['nullable', 'numeric', 'gt:0', 'decimal:0,2'],
+            'allocations' => ['nullable', 'array', 'max:50'],
             'allocations.*.invoice_id' => ['required', 'integer', 'distinct', 'exists:invoices,id'],
             'allocations.*.amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
         ];
@@ -104,8 +105,7 @@ class CustomerReceiptRequest extends FormRequest
     {
         return [
             'customer_id.required' => 'مشتری دریافت را انتخاب کنید.',
-            'allocations.required' => 'حداقل یک فاکتور برای دریافت انتخاب کنید.',
-            'allocations.min' => 'حداقل یک فاکتور برای دریافت انتخاب کنید.',
+            'amount.gt' => 'مبلغ بدون فاکتور باید بزرگ‌تر از صفر باشد.',
             'allocations.*.invoice_id.distinct' => 'یک فاکتور نمی‌تواند دوبار در دریافت باشد.',
             'allocations.*.amount.gt' => 'مبلغ تخصیص باید بزرگ‌تر از صفر باشد.',
         ];

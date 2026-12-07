@@ -83,6 +83,8 @@ class CustomerReceiptController extends Controller
                     'payment_method' => $receipt->payment_method->value,
                     'status' => $receipt->status->value,
                     'allocations_count' => $receipt->allocations->count(),
+                    'is_advance' => $receipt->allocations->isEmpty(),
+                    'unallocated_amount' => $receipt->unallocatedAmount(),
                     'customer' => [
                         'name' => $party['name'],
                         'code' => $party['code'],
@@ -269,7 +271,7 @@ class CustomerReceiptController extends Controller
                 customerId: (int) $data['customer_id'],
                 receiptDate: $data['receipt_date'],
                 paymentMethod: PaymentMethod::from($data['payment_method']),
-                allocations: $data['allocations'],
+                allocations: $data['allocations'] ?? [],
                 approver: $request->user(),
                 idempotencyKey: $data['submission_token'],
                 treasuryAccountId: isset($data['treasury_account_id'])
@@ -280,6 +282,7 @@ class CustomerReceiptController extends Controller
                     : null,
                 reference: $data['reference'] ?? null,
                 description: $data['description'] ?? null,
+                advanceAmount: isset($data['amount']) ? (string) $data['amount'] : null,
             );
         } catch (DomainException $exception) {
             throw ValidationException::withMessages([
@@ -319,6 +322,8 @@ class CustomerReceiptController extends Controller
                 'amount' => $receipt->amount,
                 'payment_method' => $receipt->payment_method->value,
                 'status' => $receipt->status->value,
+                'is_advance' => $receipt->allocations->isEmpty(),
+                'unallocated_amount' => $receipt->unallocatedAmount(),
                 'reference' => $receipt->reference,
                 'description' => $receipt->description,
                 'treasury_account' => $receipt->treasuryAccount?->name,

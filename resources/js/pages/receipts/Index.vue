@@ -31,6 +31,8 @@ type ReceiptRow = {
     payment_method: PaymentMethod;
     status: ReceiptStatus;
     allocations_count: number;
+    is_advance: boolean;
+    unallocated_amount: string;
     customer: {
         name: string;
         code: string;
@@ -294,7 +296,11 @@ defineOptions({
                                 <p
                                     class="mt-1 text-[9px] text-muted-foreground"
                                 >
-                                    {{ receipt.allocations_count }} فاکتور
+                                    {{
+                                        receipt.is_advance
+                                            ? 'پیش‌دریافت'
+                                            : `${receipt.allocations_count} فاکتور`
+                                    }}
                                 </p>
                             </td>
                             <td class="px-4 py-4">

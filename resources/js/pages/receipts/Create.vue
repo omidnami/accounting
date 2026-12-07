@@ -118,8 +118,10 @@ const form = useForm({
     treasury_account_id: '',
     reference: '',
     description: '',
+    amount: '',
     allocations: initialAllocations as Allocation[],
 });
+const isAdvance = ref(false);
 const selectedCustomer = ref<CustomerOption | null>(props.initial_customer);
 const customerSearch = ref('');
 const customerResults = ref<CustomerOption[]>([]);
@@ -142,10 +144,12 @@ const date = new Intl.DateTimeFormat('fa-IR', {
     day: 'numeric',
 });
 const total = computed(() =>
-    form.allocations.reduce(
-        (sum, allocation) => sum + parseNumber(allocation.amount),
-        0,
-    ),
+    isAdvance.value
+        ? parseNumber(form.amount)
+        : form.allocations.reduce(
+              (sum, allocation) => sum + parseNumber(allocation.amount),
+              0,
+          ),
 );
 const eligibleAccounts = computed(() => {
     const type = {
@@ -330,16 +334,25 @@ const submit = () => {
         return;
     }
 
-    if (!form.allocations.length) {
+    if (isAdvance.value) {
+        if (parseNumber(form.amount) <= 0) {
+            clientError.value = 'مبلغ پیش‌دریافت باید بزرگ‌تر از صفر باشد.';
+            return;
+        }
+    } else if (!form.allocations.length) {
         clientError.value = 'حداقل یک فاکتور را برای دریافت انتخاب کنید.';
         return;
     }
 
-    const invalid = form.allocations.find((allocation) => {
-        const amount = parseNumber(allocation.amount);
+    const invalid = isAdvance.value
+        ? undefined
+        : form.allocations.find((allocation) => {
+              const amount = parseNumber(allocation.amount);
 
-        return amount <= 0 || amount > parseNumber(allocation.outstanding);
-    });
+              return (
+                  amount <= 0 || amount > parseNumber(allocation.outstanding)
+              );
+          });
 
     if (invalid) {
         clientError.value = `مبلغ فاکتور ${invalid.invoice_number} باید بیش از صفر و حداکثر ${money.format(parseNumber(invalid.outstanding))} باشد.`;
@@ -370,10 +383,13 @@ const submit = () => {
             data.payment_method === 'check'
                 ? null
                 : data.treasury_account_id || null,
-        allocations: data.allocations.map((allocation) => ({
-            invoice_id: allocation.id,
-            amount: normalizeNumber(allocation.amount),
-        })),
+        amount: isAdvance.value ? normalizeNumber(data.amount) : null,
+        allocations: isAdvance.value
+            ? []
+            : data.allocations.map((allocation) => ({
+                  invoice_id: allocation.id,
+                  amount: normalizeNumber(allocation.amount),
+              })),
     })).post(storeReceipt().url, {
         preserveScroll: true,
     });
@@ -411,7 +427,7 @@ defineOptions({
                         <span class="text-xs font-bold">دریافت از مشتری</span>
                     </div>
                     <h1 class="text-2xl font-black tracking-tight sm:text-3xl">
-                        ثبت دریافت و تسویه فاکتور
+                        ثبت دریافت و پیش‌دریافت
                     </h1>
                     <p class="mt-2 text-sm text-muted-foreground">
                         سال مالی {{ fiscal_year.title }} · دریافت پس از ثبت، سند
@@ -548,6 +564,73 @@ defineOptions({
                 </section>
 
                 <section
+                    class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm sm:p-6"
+                >
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <button
+                            type="button"
+                            class="rounded-xl border px-4 py-3 text-right text-xs font-semibold transition"
+                            :class="
+                                !isAdvance
+                                    ? 'border-primary/30 bg-primary/[.06] text-primary'
+                                    : 'bg-background'
+                            "
+                            @click="isAdvance = false"
+                        >
+                            تسویه فاکتور
+                            <span
+                                class="mt-1 block text-[10px] font-normal text-muted-foreground"
+                            >
+                                دریافت و تخصیص به فاکتورهای باز
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-xl border px-4 py-3 text-right text-xs font-semibold transition"
+                            :class="
+                                isAdvance
+                                    ? 'border-primary/30 bg-primary/[.06] text-primary'
+                                    : 'bg-background'
+                            "
+                            @click="
+                                isAdvance = true;
+                                form.allocations = [];
+                            "
+                        >
+                            پیش‌دریافت بدون فاکتور
+                            <span
+                                class="mt-1 block text-[10px] font-normal text-muted-foreground"
+                            >
+                                ثبت وجه روی حساب پیش‌دریافت مشتری
+                            </span>
+                        </button>
+                    </div>
+                </section>
+
+                <section
+                    v-if="isAdvance"
+                    class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm sm:p-6"
+                >
+                    <h2 class="text-sm font-bold">مبلغ پیش‌دریافت</h2>
+                    <p class="mt-1 text-[10px] text-muted-foreground">
+                        این مبلغ بدون فاکتور روی حساب پیش‌دریافت مشتری ثبت و
+                        بعداً قابل تخصیص است.
+                    </p>
+                    <div class="mt-4 grid gap-2">
+                        <Label for="amount">مبلغ *</Label>
+                        <Input
+                            id="amount"
+                            v-model="form.amount"
+                            inputmode="decimal"
+                            dir="ltr"
+                            class="h-11 rounded-xl text-left"
+                        />
+                        <InputError :message="form.errors.amount" />
+                    </div>
+                </section>
+
+                <section
+                    v-if="!isAdvance"
                     class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm sm:p-6"
                 >
                     <h2 class="text-sm font-bold">فاکتورهای باز</h2>
@@ -876,7 +959,11 @@ defineOptions({
                         >
                     </div>
                     <p class="mt-2 text-[10px] text-muted-foreground">
-                        {{ form.allocations.length }} فاکتور انتخاب شده است.
+                        {{
+                            isAdvance
+                                ? 'پیش‌دریافت بدون فاکتور'
+                                : `${form.allocations.length} فاکتور انتخاب شده است.`
+                        }}
                     </p>
 
                     <div
@@ -894,7 +981,9 @@ defineOptions({
                     >
                         <Spinner v-if="form.processing" />
                         <HandCoins v-else class="size-4" />
-                        ثبت دریافت و تسویه
+                        {{
+                            isAdvance ? 'ثبت پیش‌دریافت' : 'ثبت دریافت و تسویه'
+                        }}
                     </Button>
                 </section>
 
@@ -902,8 +991,16 @@ defineOptions({
                     class="rounded-2xl border border-primary/15 bg-primary/[.045] p-4"
                 >
                     <p class="text-[10px] leading-6 text-muted-foreground">
-                        ثبت دریافت، سند بدهکار حساب خزانه و بستانکار مطالبات را
-                        ایجاد می‌کند. دریافت پس از ثبت قابل ویرایش یا حذف نیست.
+                        <template v-if="isAdvance">
+                            ثبت پیش‌دریافت، سند بدهکار حساب خزانه و بستانکار
+                            پیش‌دریافت مشتری را ایجاد می‌کند و بعداً قابل تخصیص
+                            است.
+                        </template>
+                        <template v-else>
+                            ثبت دریافت، سند بدهکار حساب خزانه و بستانکار مطالبات
+                            را ایجاد می‌کند. دریافت پس از ثبت قابل ویرایش یا حذف
+                            نیست.
+                        </template>
                     </p>
                 </section>
             </aside>

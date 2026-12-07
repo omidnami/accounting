@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
@@ -13,7 +14,9 @@ use App\Models\User;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Accounting\JalaliDateService;
 use App\Services\Purchasing\PurchaseService;
+use App\Services\Purchasing\SupplierPaymentService;
 use Database\Seeders\AccountSeeder;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function supplierPaymentUiContext(UserRole $role = UserRole::Manager): array
@@ -282,4 +285,55 @@ it('allows a deactivated supplier to pay an existing historical purchase invoice
         ->assertRedirect();
 
     expect(Payment::query()->count())->toBe(1);
+});
+
+it('records a supplier advance without an invoice', function () {
+    $context = supplierPaymentUiContext();
+    $payment = app(SupplierPaymentService::class)->pay(
+        storeId: $context['store']->id,
+        branchId: $context['branch']->id,
+        fiscalYearId: $context['fiscalYear']->id,
+        supplierId: $context['supplier']->id,
+        paymentDate: $context['date'],
+        paymentMethod: PaymentMethod::Cash,
+        allocations: [],
+        approver: $context['user'],
+        idempotencyKey: 'payment-advance-1',
+        advanceAmount: '300',
+    );
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $payment->getMorphClass())
+        ->where('source_id', $payment->id)
+        ->with('lines.account')
+        ->firstOrFail();
+    $advanceLine = $entry->lines->first(
+        fn ($line): bool => $line->account->code === '1108',
+    );
+
+    expect($payment->amount)->toBe('300.00')
+        ->and($payment->allocations()->count())->toBe(0)
+        ->and($payment->unallocatedAmount())->toBe('300.00')
+        ->and($advanceLine?->debit)->toBe('300.00')
+        ->and($advanceLine?->party_id)->toBe($context['party']->id);
+});
+
+it('accepts an advance payment from the HTTP form', function () {
+    $context = supplierPaymentUiContext();
+
+    $this->actingAs($context['user'])
+        ->post(route('payments.store'), [
+            'submission_token' => (string) Str::uuid(),
+            'supplier_id' => $context['supplier']->id,
+            'payment_date' => $context['date'],
+            'payment_method' => 'cash',
+            'amount' => '250',
+            'allocations' => [],
+        ])
+        ->assertRedirect();
+
+    $payment = Payment::query()->latest('id')->firstOrFail();
+
+    expect($payment->amount)->toBe('250.00')
+        ->and($payment->allocations()->count())->toBe(0);
 });

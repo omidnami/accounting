@@ -32,6 +32,8 @@ const props = defineProps<{
         amount: string;
         payment_method: Method;
         status: Status;
+        is_advance: boolean;
+        unallocated_amount: string;
         reference: string | null;
         description: string | null;
         treasury_account: string | null;
@@ -213,6 +215,13 @@ defineOptions({
                 <p class="mt-2 text-xl font-black">
                     {{ money.format(Number(payment.amount)) }}
                     <small class="text-[9px]">ریال</small>
+                </p>
+                <p
+                    v-if="payment.is_advance"
+                    class="mt-1 text-[10px] text-amber-600"
+                >
+                    پیش‌پرداخت بدون فاکتور · تخصیص‌نیافته:
+                    {{ money.format(Number(payment.unallocated_amount)) }}
                 </p>
             </div>
         </section>

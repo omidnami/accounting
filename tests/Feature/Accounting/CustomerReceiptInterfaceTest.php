@@ -2,6 +2,7 @@
 
 use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\TreasuryAccountType;
 use App\Enums\UserRole;
 use App\Models\Customer;
@@ -17,10 +18,12 @@ use App\Models\User;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Accounting\JalaliDateService;
 use App\Services\Inventory\InventoryService;
+use App\Services\Sales\CustomerReceiptService;
 use App\Services\Sales\CustomerReceivableService;
 use App\Services\Sales\SalesService;
 use Database\Seeders\AccountSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function receiptUiContext(UserRole $role = UserRole::Manager): array
@@ -432,4 +435,55 @@ it('uses a card treasury account for card receipts', function () {
 
     expect(Receipt::query()->firstOrFail()->treasury_account_id)
         ->toBe($card->id);
+});
+
+it('records a customer advance without an invoice', function () {
+    $context = receiptUiContext();
+    $receipt = app(CustomerReceiptService::class)->receive(
+        storeId: $context['store']->id,
+        branchId: $context['branch']->id,
+        fiscalYearId: $context['fiscalYear']->id,
+        customerId: $context['customer']->id,
+        receiptDate: $context['date'],
+        paymentMethod: PaymentMethod::Cash,
+        allocations: [],
+        approver: $context['user'],
+        idempotencyKey: 'receipt-advance-1',
+        advanceAmount: '500',
+    );
+
+    $entry = JournalEntry::query()
+        ->where('source_type', $receipt->getMorphClass())
+        ->where('source_id', $receipt->id)
+        ->with('lines.account')
+        ->firstOrFail();
+    $advanceLine = $entry->lines->first(
+        fn ($line): bool => $line->account->code === '2105',
+    );
+
+    expect($receipt->amount)->toBe('500.00')
+        ->and($receipt->allocations()->count())->toBe(0)
+        ->and($receipt->unallocatedAmount())->toBe('500.00')
+        ->and($advanceLine?->credit)->toBe('500.00')
+        ->and($advanceLine?->party_id)->toBe($context['party']->id);
+});
+
+it('accepts an advance receipt from the HTTP form', function () {
+    $context = receiptUiContext();
+
+    $this->actingAs($context['user'])
+        ->post(route('receipts.store'), [
+            'submission_token' => (string) Str::uuid(),
+            'customer_id' => $context['customer']->id,
+            'receipt_date' => $context['date'],
+            'payment_method' => 'cash',
+            'amount' => '450',
+            'allocations' => [],
+        ])
+        ->assertRedirect();
+
+    $receipt = Receipt::query()->latest('id')->firstOrFail();
+
+    expect($receipt->amount)->toBe('450.00')
+        ->and($receipt->allocations()->count())->toBe(0);
 });

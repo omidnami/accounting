@@ -29,6 +29,7 @@ use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -59,28 +60,42 @@ class SupplierPaymentService
         ?int $checkId = null,
         ?string $reference = null,
         ?string $description = null,
+        ?string $advanceAmount = null,
     ): Payment {
-        if ($allocations === []) {
-            throw new DomainException('پرداخت باید حداقل به یک فاکتور تخصیص یابد.');
+        if (! $approver->canManagePayments()) {
+            throw new AuthorizationException;
         }
 
-        $canonicalAllocations = collect($allocations)
-            ->map(fn (array $allocation): array => [
-                'invoice_id' => (int) $allocation['invoice_id'],
-                'amount' => Decimal::normalize($allocation['amount'], 2),
-            ])
-            ->sortBy('invoice_id')
-            ->values()
-            ->all();
-        $requestedAmount = collect($canonicalAllocations)
-            ->reduce(
-                fn (string $total, array $allocation): string => Decimal::add(
-                    $total,
-                    $allocation['amount'],
-                    Decimal::MONEY_SCALE,
-                ),
-                '0.00',
-            );
+        $isAdvance = $allocations === [];
+
+        if ($isAdvance) {
+            $requestedAmount = Decimal::normalize($advanceAmount ?? 0, Decimal::MONEY_SCALE);
+
+            if (! Decimal::isPositive($requestedAmount)) {
+                throw new DomainException('برای پرداخت بدون فاکتور، مبلغ معتبر الزامی است.');
+            }
+
+            $canonicalAllocations = [];
+        } else {
+            $canonicalAllocations = collect($allocations)
+                ->map(fn (array $allocation): array => [
+                    'invoice_id' => (int) $allocation['invoice_id'],
+                    'amount' => Decimal::normalize($allocation['amount'], 2),
+                ])
+                ->sortBy('invoice_id')
+                ->values()
+                ->all();
+            $requestedAmount = collect($canonicalAllocations)
+                ->reduce(
+                    fn (string $total, array $allocation): string => Decimal::add(
+                        $total,
+                        $allocation['amount'],
+                        Decimal::MONEY_SCALE,
+                    ),
+                    '0.00',
+                );
+        }
+
         $requestPayload = $this->requestPayload(
             $storeId,
             $branchId,
@@ -116,6 +131,8 @@ class SupplierPaymentService
                 $requestHash,
                 $requestPayload,
                 $canonicalAllocations,
+                $isAdvance,
+                $requestedAmount,
             ): Payment {
                 $existing = Payment::query()
                     ->where('idempotency_key', $idempotencyKey)
@@ -174,7 +191,7 @@ class SupplierPaymentService
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
-                $paymentAmount = '0.00';
+                $paymentAmount = $isAdvance ? $requestedAmount : '0.00';
 
                 foreach ($allocations as $allocation) {
                     $invoice = $invoices->get((int) $allocation['invoice_id']);
@@ -299,11 +316,16 @@ class SupplierPaymentService
                     ],
                     [
                         [
-                            'account_id' => $this->settings->defaultAccountId('accounts_payable', $storeId),
+                            'account_id' => $this->settings->defaultAccountId(
+                                $isAdvance ? 'supplier_advances' : 'accounts_payable',
+                                $storeId,
+                            ),
                             'party_id' => $supplier->party_id,
                             'debit' => $paymentAmount,
                             'credit' => '0.00',
-                            'description' => 'کاهش بدهی تأمین‌کننده',
+                            'description' => $isAdvance
+                                ? 'ثبت پیش‌پرداخت تأمین‌کننده'
+                                : 'کاهش بدهی تأمین‌کننده',
                         ],
                         [
                             'account_id' => $treasuryAccount
@@ -381,6 +403,7 @@ class SupplierPaymentService
             'created_by' => $createdBy,
             'allocations' => $allocations,
             'source_invoice_ids' => $sourceInvoiceIds,
+            'is_advance' => $allocations === [],
         ];
     }
 
@@ -419,6 +442,7 @@ class SupplierPaymentService
             'created_by' => $payment->created_by === null ? null : (int) $payment->created_by,
             'allocations' => $allocations,
             'source_invoice_ids' => $sourceInvoiceIds,
+            'is_advance' => $allocations === [],
         ];
     }
 

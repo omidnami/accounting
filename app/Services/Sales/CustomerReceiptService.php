@@ -30,6 +30,7 @@ use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -63,28 +64,43 @@ class CustomerReceiptService
         ?string $description = null,
         ?PostingAuthorizationContext $posContext = null,
         ?int $posTenderId = null,
+        ?string $advanceAmount = null,
     ): Receipt {
-        if ($allocations === []) {
-            throw new DomainException('دریافت باید حداقل به یک فاکتور تخصیص یابد.');
+        if (! $approver->canManageReceipts()
+            && ! ($posContext !== null && $approver->canManageSales())) {
+            throw new AuthorizationException;
         }
 
-        $canonicalAllocations = collect($allocations)
-            ->map(fn (array $allocation): array => [
-                'invoice_id' => (int) $allocation['invoice_id'],
-                'amount' => Decimal::normalize($allocation['amount'], 2),
-            ])
-            ->sortBy('invoice_id')
-            ->values()
-            ->all();
-        $requestedAmount = collect($canonicalAllocations)
-            ->reduce(
-                fn (string $total, array $allocation): string => Decimal::add(
-                    $total,
-                    $allocation['amount'],
-                    Decimal::MONEY_SCALE,
-                ),
-                '0.00',
-            );
+        $isAdvance = $allocations === [];
+
+        if ($isAdvance) {
+            $requestedAmount = Decimal::normalize($advanceAmount ?? 0, Decimal::MONEY_SCALE);
+
+            if (! Decimal::isPositive($requestedAmount)) {
+                throw new DomainException('برای دریافت بدون فاکتور، مبلغ معتبر الزامی است.');
+            }
+
+            $canonicalAllocations = [];
+        } else {
+            $canonicalAllocations = collect($allocations)
+                ->map(fn (array $allocation): array => [
+                    'invoice_id' => (int) $allocation['invoice_id'],
+                    'amount' => Decimal::normalize($allocation['amount'], 2),
+                ])
+                ->sortBy('invoice_id')
+                ->values()
+                ->all();
+            $requestedAmount = collect($canonicalAllocations)
+                ->reduce(
+                    fn (string $total, array $allocation): string => Decimal::add(
+                        $total,
+                        $allocation['amount'],
+                        Decimal::MONEY_SCALE,
+                    ),
+                    '0.00',
+                );
+        }
+
         $requestPayload = $this->requestPayload(
             $storeId,
             $branchId,
@@ -123,6 +139,8 @@ class CustomerReceiptService
                 $canonicalAllocations,
                 $posContext,
                 $posTenderId,
+                $isAdvance,
+                $requestedAmount,
             ): Receipt {
                 $existing = Receipt::query()
                     ->where('idempotency_key', $idempotencyKey)
@@ -173,7 +191,7 @@ class CustomerReceiptService
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
-                $amountTotal = '0.00';
+                $amountTotal = $isAdvance ? $requestedAmount : '0.00';
 
                 foreach ($allocations as $allocation) {
                     $invoice = $invoices->get((int) $allocation['invoice_id']);
@@ -308,11 +326,16 @@ class CustomerReceiptService
                             'description' => 'منبع دریافت',
                         ],
                         [
-                            'account_id' => $this->settings->defaultAccountId('accounts_receivable', $storeId),
+                            'account_id' => $this->settings->defaultAccountId(
+                                $isAdvance ? 'customer_advances' : 'accounts_receivable',
+                                $storeId,
+                            ),
                             'party_id' => $customer->party_id,
                             'debit' => '0.00',
                             'credit' => $amountTotal,
-                            'description' => 'کاهش مطالبات مشتری',
+                            'description' => $isAdvance
+                                ? 'ثبت پیش‌دریافت مشتری'
+                                : 'کاهش مطالبات مشتری',
                         ],
                     ],
                     $approver,
@@ -384,6 +407,7 @@ class CustomerReceiptService
             'created_by' => $createdBy,
             'allocations' => $allocations,
             'source_invoice_ids' => $sourceInvoiceIds,
+            'is_advance' => $allocations === [],
             'pos_tender_id' => $posTenderId,
         ];
     }
@@ -427,6 +451,7 @@ class CustomerReceiptService
             'created_by' => $receipt->created_by === null ? null : (int) $receipt->created_by,
             'allocations' => $allocations,
             'source_invoice_ids' => $sourceInvoiceIds,
+            'is_advance' => $allocations === [],
             'pos_tender_id' => $posTenderId === null ? null : (int) $posTenderId,
         ];
     }
