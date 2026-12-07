@@ -46,6 +46,7 @@ import {
     analytics as analyticsReport,
     index as reports,
     operations as operationalReports,
+    tax as taxReport,
 } from '@/routes/reports';
 import { index as sales } from '@/routes/sales';
 import { index as stockCounts } from '@/routes/stock-counts';
@@ -249,6 +250,10 @@ export function useMainNavigation(
                         {
                             title: 'تحلیل کالا و سری ساخت',
                             href: analyticsReport(),
+                        },
+                        {
+                            title: 'گزارش مالیات',
+                            href: taxReport(),
                         },
                     ],
                 },

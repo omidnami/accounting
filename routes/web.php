@@ -34,6 +34,7 @@ use App\Http\Controllers\SalesInvoiceController;
 use App\Http\Controllers\SalesLookupController;
 use App\Http\Controllers\StockCountController;
 use App\Http\Controllers\SupplierPaymentController;
+use App\Http\Controllers\TaxReportController;
 use App\Http\Controllers\TreasuryAccountController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\EnsureFirstRunSetup;
@@ -79,6 +80,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('reports', FinancialReportsController::class)->name('reports.index');
     Route::get('reports/operations', OperationalReportsController::class)
         ->name('reports.operations');
+    Route::get('reports/tax', TaxReportController::class)->name('reports.tax');
     Route::get('reports/analytics', InventorySalesAnalyticsController::class)
         ->name('reports.analytics');
     Route::get('reports/export/financial', [ReportExportController::class, 'financial'])
