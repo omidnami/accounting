@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class TreasuryTransfer extends Model
 {
+    private bool $reversalAuthorized = false;
+
     protected $fillable = [
         'store_id',
         'branch_id',
@@ -89,6 +91,20 @@ class TreasuryTransfer extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function markReversed(): self
+    {
+        $this->reversalAuthorized = true;
+
+        try {
+            $this->status = 'reversed';
+            $this->save();
+        } finally {
+            $this->reversalAuthorized = false;
+        }
+
+        return $this;
+    }
+
     protected static function booted(): void
     {
         static::updating(function (TreasuryTransfer $transfer): void {
@@ -96,6 +112,13 @@ class TreasuryTransfer extends Model
             $onlyJournalEntry = array_diff($dirty, ['journal_entry_id', 'updated_at']) === [];
 
             if ($transfer->isDirty('journal_entry_id') && $onlyJournalEntry) {
+                return;
+            }
+
+            if ($transfer->reversalAuthorized
+                && $transfer->isDirty('status')
+                && $transfer->status === 'reversed'
+                && array_diff($dirty, ['status', 'updated_at']) === []) {
                 return;
             }
 

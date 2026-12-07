@@ -39,6 +39,7 @@ use App\Http\Controllers\TaxReportController;
 use App\Http\Controllers\TreasuryAccountController;
 use App\Http\Controllers\TreasuryAllocationController;
 use App\Http\Controllers\TreasuryNettingController;
+use App\Http\Controllers\TreasuryReversalController;
 use App\Http\Controllers\TreasuryTransferController;
 use App\Http\Controllers\TreasuryVoucherController;
 use App\Http\Controllers\UserManagementController;
@@ -193,6 +194,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/reversals', [TreasuryReversalController::class, 'index'])
+        ->name('treasury-reversals.index');
+    Route::post('treasury/reversals', [TreasuryReversalController::class, 'store'])
+        ->name('treasury-reversals.store');
+
     Route::get('treasury/capital', [CapitalTransactionController::class, 'index'])
         ->name('capital-transactions.index');
     Route::post('treasury/capital', [CapitalTransactionController::class, 'store'])

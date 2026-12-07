@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class TreasuryVoucher extends Model
 {
+    private bool $reversalAuthorized = false;
+
     protected $fillable = [
         'store_id',
         'branch_id',
@@ -110,6 +112,20 @@ class TreasuryVoucher extends Model
         return $this->hasMany(TreasuryVoucherLine::class, 'voucher_id')->orderBy('sort_order');
     }
 
+    public function markReversed(): self
+    {
+        $this->reversalAuthorized = true;
+
+        try {
+            $this->status = 'reversed';
+            $this->save();
+        } finally {
+            $this->reversalAuthorized = false;
+        }
+
+        return $this;
+    }
+
     protected static function booted(): void
     {
         static::updating(function (TreasuryVoucher $voucher): void {
@@ -117,6 +133,13 @@ class TreasuryVoucher extends Model
             $onlyJournalEntry = array_diff($dirty, ['journal_entry_id', 'updated_at']) === [];
 
             if ($voucher->isDirty('journal_entry_id') && $onlyJournalEntry) {
+                return;
+            }
+
+            if ($voucher->reversalAuthorized
+                && $voucher->isDirty('status')
+                && $voucher->status === 'reversed'
+                && array_diff($dirty, ['status', 'updated_at']) === []) {
                 return;
             }
 

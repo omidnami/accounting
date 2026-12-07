@@ -242,6 +242,11 @@ class Payment extends Model
         return $this->transitionTo(TreasuryDocumentStatus::Bounced);
     }
 
+    public function markReversed(): self
+    {
+        return $this->transitionTo(TreasuryDocumentStatus::Reversed);
+    }
+
     private function transitionTo(TreasuryDocumentStatus $status): self
     {
         $allowed = ($this->status === TreasuryDocumentStatus::Pending
@@ -250,7 +255,10 @@ class Payment extends Model
                     TreasuryDocumentStatus::Cancelled,
                 ], true))
             || ($this->status === TreasuryDocumentStatus::Confirmed
-                && $status === TreasuryDocumentStatus::Bounced);
+                && in_array($status, [
+                    TreasuryDocumentStatus::Bounced,
+                    TreasuryDocumentStatus::Reversed,
+                ], true));
 
         if (! $allowed) {
             throw new DomainException('گذار وضعیت پرداخت مجاز نیست.');

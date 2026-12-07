@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class CapitalTransaction extends Model
 {
+    private bool $reversalAuthorized = false;
+
     protected $fillable = [
         'store_id',
         'branch_id',
@@ -104,6 +106,20 @@ class CapitalTransaction extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function markReversed(): self
+    {
+        $this->reversalAuthorized = true;
+
+        try {
+            $this->status = 'reversed';
+            $this->save();
+        } finally {
+            $this->reversalAuthorized = false;
+        }
+
+        return $this;
+    }
+
     protected static function booted(): void
     {
         static::updating(function (CapitalTransaction $transaction): void {
@@ -111,6 +127,13 @@ class CapitalTransaction extends Model
             $onlyJournalEntry = array_diff($dirty, ['journal_entry_id', 'updated_at']) === [];
 
             if ($transaction->isDirty('journal_entry_id') && $onlyJournalEntry) {
+                return;
+            }
+
+            if ($transaction->reversalAuthorized
+                && $transaction->isDirty('status')
+                && $transaction->status === 'reversed'
+                && array_diff($dirty, ['status', 'updated_at']) === []) {
                 return;
             }
 

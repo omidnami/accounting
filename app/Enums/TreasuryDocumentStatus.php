@@ -8,4 +8,5 @@ enum TreasuryDocumentStatus: string
     case Confirmed = 'confirmed';
     case Bounced = 'bounced';
     case Cancelled = 'cancelled';
+    case Reversed = 'reversed';
 }
