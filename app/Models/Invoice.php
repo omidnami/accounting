@@ -277,6 +277,12 @@ class Invoice extends Model
         return $this->hasMany(ReceiptAllocation::class);
     }
 
+    /** @return HasMany<TreasuryNettingLine, $this> */
+    public function nettingLines(): HasMany
+    {
+        return $this->hasMany(TreasuryNettingLine::class);
+    }
+
     /** @return HasMany<ReturnRefund, $this> */
     public function customerRefunds(): HasMany
     {
@@ -417,14 +423,24 @@ class Invoice extends Model
             $returned = Decimal::add($returned, $return->total, Decimal::MONEY_SCALE);
         }
 
+        $netted = (string) TreasuryNettingLine::query()
+            ->where('invoice_id', $this->id)
+            ->where('side', $this->type === InvoiceType::Sales ? 'receivable' : 'payable')
+            ->whereHas('batch', fn ($query) => $query->where('status', 'posted'))
+            ->lockForUpdate()
+            ->sum('amount');
+
         $remaining = Decimal::subtract($this->total, $settled, 2);
         $remaining = Decimal::subtract($remaining, $returned, 2);
+        $remaining = Decimal::subtract($remaining, $netted, 2);
+
+        $hasSettlement = Decimal::isPositive($settled) || Decimal::isPositive($netted);
 
         $status = Decimal::compare($returned, $this->total, 2) >= 0
             ? InvoiceStatus::Reversed
             : (Decimal::compare($remaining, '0', 2) <= 0
                 ? InvoiceStatus::Paid
-                : (Decimal::isPositive($settled)
+                : ($hasSettlement
                     ? InvoiceStatus::PartiallyPaid
                     : InvoiceStatus::Confirmed));
         $this->transitionStatusTo($status);

@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\ReceiptAllocation;
 use App\Models\ReturnRefund;
+use App\Models\TreasuryNettingLine;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -27,6 +28,7 @@ class CustomerReceivableService
             ])
             ->with([
                 'receiptAllocations.receipt',
+                'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
             ])
@@ -73,8 +75,22 @@ class CustomerReceivableService
                 $returned = Decimal::add($returned, $return->total, Decimal::MONEY_SCALE);
             }
 
+            $netted = '0.00';
+
+            foreach (TreasuryNettingLine::query()
+                ->join('treasury_netting_batches', 'treasury_netting_batches.id', '=', 'treasury_netting_lines.batch_id')
+                ->where('treasury_netting_lines.invoice_id', $invoice->id)
+                ->where('treasury_netting_lines.side', 'receivable')
+                ->where('treasury_netting_batches.status', 'posted')
+                ->orderBy('treasury_netting_lines.id')
+                ->lockForUpdate()
+                ->get(['treasury_netting_lines.amount']) as $netting) {
+                $netted = Decimal::add($netted, $netting->amount, Decimal::MONEY_SCALE);
+            }
+
             $remaining = Decimal::subtract($invoice->total, $received, Decimal::MONEY_SCALE);
             $remaining = Decimal::subtract($remaining, $returned, Decimal::MONEY_SCALE);
+            $remaining = Decimal::subtract($remaining, $netted, Decimal::MONEY_SCALE);
             $refunded = (string) ReturnRefund::query()
                 ->where('original_invoice_id', $invoice->id)
                 ->where('direction', 'customer')
@@ -88,6 +104,7 @@ class CustomerReceivableService
 
         $invoice->load([
             'receiptAllocations.receipt',
+            'nettingLines.batch',
             'childInvoices',
             'customerRefunds',
         ]);
@@ -109,6 +126,7 @@ class CustomerReceivableService
             ])
             ->with([
                 'receiptAllocations.receipt',
+                'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
             ])
@@ -147,6 +165,7 @@ class CustomerReceivableService
             ])
             ->with([
                 'receiptAllocations.receipt',
+                'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
             ])
@@ -184,8 +203,17 @@ class CustomerReceivableService
             }
         }
 
+        $netted = '0.00';
+
+        foreach ($invoice->nettingLines as $netting) {
+            if ($netting->side === 'receivable' && $netting->batch?->status === 'posted') {
+                $netted = Decimal::add($netted, $netting->amount, Decimal::MONEY_SCALE);
+            }
+        }
+
         $remaining = Decimal::subtract($invoice->total, $received, Decimal::MONEY_SCALE);
         $remaining = Decimal::subtract($remaining, $returned, Decimal::MONEY_SCALE);
+        $remaining = Decimal::subtract($remaining, $netted, Decimal::MONEY_SCALE);
         $refunded = '0.00';
 
         foreach ($invoice->customerRefunds as $refund) {

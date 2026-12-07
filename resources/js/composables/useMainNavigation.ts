@@ -52,6 +52,7 @@ import { index as sales } from '@/routes/sales';
 import { index as stockCounts } from '@/routes/stock-counts';
 import { index as treasuryAccounts } from '@/routes/treasury-accounts';
 import { index as treasuryAllocations } from '@/routes/treasury-allocations';
+import { index as treasuryNettings } from '@/routes/treasury-nettings';
 import { index as users } from '@/routes/users';
 import { moduleIcon } from '@/lib/module-icons';
 import type { NavEntry, NavItem } from '@/types';
@@ -219,6 +220,10 @@ export function useMainNavigation(
                         {
                             title: 'تخصیص وجوه',
                             href: treasuryAllocations(),
+                        },
+                        {
+                            title: 'تهاتر حساب‌ها',
+                            href: treasuryNettings(),
                         },
                     ],
                 },
