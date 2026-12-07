@@ -17,11 +17,20 @@ class PaymentAllocation extends Model
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
 
+    private bool $allocationChangeAuthorized = false;
+
     protected $fillable = [
         'payment_id',
         'invoice_id',
         'amount',
     ];
+
+    public function authorizeChange(): self
+    {
+        $this->allocationChangeAuthorized = true;
+
+        return $this;
+    }
 
     protected function casts(): array
     {
@@ -51,7 +60,9 @@ class PaymentAllocation extends Model
         static::saving(function (PaymentAllocation $allocation): void {
             $payment = $allocation->payment()->first();
 
-            if ($payment && $payment->status !== TreasuryDocumentStatus::Pending) {
+            if (! $allocation->allocationChangeAuthorized
+                && $payment
+                && $payment->status !== TreasuryDocumentStatus::Pending) {
                 throw new DomainException('تخصیص پرداخت تأییدشده قابل ویرایش نیست.');
             }
         });

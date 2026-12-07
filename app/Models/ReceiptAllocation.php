@@ -17,7 +17,16 @@ class ReceiptAllocation extends Model
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
 
+    private bool $allocationChangeAuthorized = false;
+
     protected $fillable = ['receipt_id', 'invoice_id', 'amount'];
+
+    public function authorizeChange(): self
+    {
+        $this->allocationChangeAuthorized = true;
+
+        return $this;
+    }
 
     protected function casts(): array
     {
@@ -45,7 +54,9 @@ class ReceiptAllocation extends Model
         static::saving(function (ReceiptAllocation $allocation): void {
             $receipt = $allocation->receipt()->first();
 
-            if ($receipt && $receipt->status !== TreasuryDocumentStatus::Pending) {
+            if (! $allocation->allocationChangeAuthorized
+                && $receipt
+                && $receipt->status !== TreasuryDocumentStatus::Pending) {
                 throw new DomainException('تخصیص دریافت تأییدشده قابل ویرایش نیست.');
             }
         });

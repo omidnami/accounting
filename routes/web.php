@@ -36,6 +36,7 @@ use App\Http\Controllers\StockCountController;
 use App\Http\Controllers\SupplierPaymentController;
 use App\Http\Controllers\TaxReportController;
 use App\Http\Controllers\TreasuryAccountController;
+use App\Http\Controllers\TreasuryAllocationController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\EnsureFirstRunSetup;
 use Illuminate\Support\Facades\Route;
@@ -188,6 +189,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/allocations/options', [TreasuryAllocationController::class, 'options'])
+        ->name('treasury-allocations.options');
+    Route::get('treasury/allocations', [TreasuryAllocationController::class, 'index'])
+        ->name('treasury-allocations.index');
+    Route::post('treasury/allocations', [TreasuryAllocationController::class, 'store'])
+        ->name('treasury-allocations.store');
+
     Route::resource('treasury-accounts', TreasuryAccountController::class)
         ->parameters(['treasury-accounts' => 'treasuryAccount'])
         ->except(['show', 'destroy']);
