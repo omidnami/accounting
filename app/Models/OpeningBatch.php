@@ -25,6 +25,7 @@ class OpeningBatch extends Model
         'branch_id',
         'fiscal_year_id',
         'opening_scope',
+        'scope_key',
         'opening_date',
         'status',
         'journal_entry_id',

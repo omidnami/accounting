@@ -37,6 +37,8 @@ class PermissionSynchronizer
         if (Role::query()->count() === 0) {
             $this->seedSystemRoles();
         }
+
+        app(NavigationStateService::class)->touchAll('permission');
     }
 
     private function syncModulePermissions(Module $module, ModuleManifest $manifest): void

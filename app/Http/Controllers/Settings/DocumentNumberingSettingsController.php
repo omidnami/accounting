@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\DocumentSequence;
 use App\Models\FiscalYear;
 use App\Models\Store;
+use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\DocumentSequenceProvisioningService;
 use App\Services\Audit\AuditLogService;
 use Illuminate\Http\RedirectResponse;
@@ -112,6 +113,19 @@ class DocumentNumberingSettingsController extends Controller
 
         $pattern = trim((string) $validated['pattern']);
         $this->assertPattern($pattern);
+
+        $preview = $sequence->renderPattern(
+            trim((string) $validated['prefix']),
+            $pattern,
+            (int) $validated['padding'],
+            $sequence->next_number,
+        );
+
+        if (app(DocumentNumberService::class)->numberExists($sequence->document_type, $preview)) {
+            throw ValidationException::withMessages([
+                'pattern' => "شمارهٔ بعدی «{$preview}» قبلاً در اسناد استفاده شده است.",
+            ]);
+        }
 
         $old = [
             'prefix' => $sequence->prefix,

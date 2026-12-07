@@ -40,6 +40,8 @@ class NavigationSynchronizer
         MenuItem::query()
             ->whereNotIn('code', $this->manifestCodes())
             ->update(['is_active' => false]);
+
+        app(NavigationStateService::class)->touchAll('menu');
     }
 
     private function syncModuleMenu(Module $module, ModuleManifest $manifest): void

@@ -97,6 +97,7 @@ class OpeningBatchService
                 'branch_id' => $branch->id,
                 'fiscal_year_id' => $fiscalYear->id,
                 'opening_scope' => $scope,
+                'scope_key' => $this->scopeKey($fiscalYear, $scope, $lines),
                 'opening_date' => $openingDate,
                 'status' => 'draft',
                 'notes' => $notes,
@@ -409,6 +410,22 @@ class OpeningBatchService
             ->exists()) {
             throw new DomainException('موجودی افتتاحیهٔ انبار قبلاً ثبت شده است.');
         }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    private function scopeKey(FiscalYear $fiscalYear, string $scope, array $lines): string
+    {
+        return match ($scope) {
+            'branch_inception' => 'branch_inception',
+            'warehouse_inception' => 'warehouse:'.(int) collect($lines)
+                ->where('type', 'inventory')
+                ->pluck('warehouse_id')
+                ->filter()
+                ->first(),
+            default => 'fiscal_year:'.$fiscalYear->id,
+        };
     }
 
     private function periodId(Store $store, FiscalYear $fiscalYear, string $date): int

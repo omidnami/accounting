@@ -356,6 +356,8 @@ class ModuleLifecycleService
             'actor_id' => $actor?->id,
             'created_at' => now(),
         ]);
+
+        app(NavigationStateService::class)->touch($store, 'module');
     }
 
     private function markFailed(

@@ -3,13 +3,16 @@
 use App\Enums\UserRole;
 use App\Models\MenuItem;
 use App\Models\MenuItemPlacement;
+use App\Models\Module;
 use App\Models\Permission;
 use App\Models\Store;
 use App\Models\User;
 use App\Modules\ModuleCatalogSynchronizer;
 use App\Modules\ModuleLifecycleService;
 use App\Modules\NavigationService;
+use App\Modules\NavigationStateService;
 use App\Modules\PermissionSynchronizer;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\StoreSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Fixtures\Modules\TestModuleProvider;
@@ -194,4 +197,30 @@ it('rejects menu items that reference unknown permissions', function () {
 
     expect(fn () => app(ModuleCatalogSynchronizer::class)->sync())
         ->toThrow(DomainException::class, 'MENU_PERMISSION_UNKNOWN');
+});
+
+it('bootstraps modules permissions and navigation through the database seeder', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    expect(Module::query()->where('code', 'pos')->exists())->toBeTrue()
+        ->and(Permission::query()->where('code', 'pos.session.open')->exists())->toBeTrue()
+        ->and(MenuItem::query()->where('code', 'pos.quick')->exists())->toBeTrue();
+});
+
+it('tracks navigation versions and bumps module state on lifecycle changes', function () {
+    syncNavigationCatalog();
+    $store = navigationStore();
+    $manager = navigationUser(UserRole::Manager);
+    $state = app(NavigationStateService::class);
+
+    $before = $state->versions($store);
+
+    expect($before['menu_version'])->toBeGreaterThan(0)
+        ->and($before['permission_version'])->toBeGreaterThan(0);
+
+    app(ModuleLifecycleService::class)->disable($store, 'pos', $manager);
+
+    $after = $state->versions($store);
+
+    expect($after['module_state_version'])->toBeGreaterThan($before['module_state_version']);
 });

@@ -14,6 +14,7 @@ use App\Models\Warehouse;
 use App\Services\Accounting\OpeningBatchService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
@@ -281,4 +282,34 @@ it('audits unified opening posts', function () {
         ->where('auditable_id', $batch->id)
         ->where('event', 'opening_batch_posted')
         ->exists())->toBeTrue();
+});
+
+it('enforces one opening batch per logical scope', function () {
+    $context = openingBatchContext();
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            ['type' => 'treasury', 'treasury_account_id' => $context['cash']->id, 'debit' => '1000', 'credit' => '0'],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '1000'],
+        ],
+        $context['manager'],
+        'batch-scope-unique-1',
+    );
+
+    expect(fn () => OpeningBatch::query()->create([
+        'store_id' => $batch->store_id,
+        'branch_id' => $batch->branch_id,
+        'fiscal_year_id' => $batch->fiscal_year_id,
+        'opening_scope' => $batch->opening_scope,
+        'scope_key' => $batch->scope_key,
+        'opening_date' => $batch->opening_date,
+        'status' => 'draft',
+        'idempotency_key' => 'batch-scope-unique-2',
+        'request_hash' => str_repeat('a', 64),
+        'created_by' => $context['manager']->id,
+    ]))->toThrow(UniqueConstraintViolationException::class);
 });

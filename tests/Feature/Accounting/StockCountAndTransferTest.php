@@ -1,10 +1,12 @@
 <?php
 
 use App\Enums\AccountingPeriodStatus;
+use App\Enums\DocumentType;
 use App\Enums\InventoryMovementType;
 use App\Enums\StockCountStatus;
 use App\Enums\UserRole;
 use App\Models\AccountingPeriod;
+use App\Models\DocumentSequence;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
@@ -16,6 +18,7 @@ use App\Models\StockCount;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PeriodClosingService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\InventoryTransferService;
@@ -503,4 +506,38 @@ it('allocates stock count and transfer numbers from the document sequences', fun
 
     expect($count->count_number)->toMatch('/^STK-\d{4}-\d{6}$/')
         ->and($transfer->transfer_number)->toMatch('/^TRF-\d{4}-\d{6}$/');
+});
+
+it('skips a generated document number that already exists', function () {
+    $context = stockOperationsContext();
+    $manager = stockOperationsUser(UserRole::Manager);
+    $count = app(StockCountService::class)->createDraft(
+        $context['store'],
+        stockCountPayload($context, 1, '100'),
+        $manager,
+    );
+
+    $number = $count->count_number;
+    $prefix = substr($number, 0, -6);
+    $suffix = (int) substr($number, -6);
+
+    DocumentSequence::query()
+        ->where('store_id', $context['store']->id)
+        ->where('branch_id', $count->branch_id)
+        ->where('fiscal_year_id', $count->fiscal_year_id)
+        ->where('document_type', DocumentType::StockCount)
+        ->update([
+            'prefix' => $prefix,
+            'next_number' => $suffix,
+        ]);
+
+    $next = app(DocumentNumberService::class)->next(
+        $context['store']->id,
+        $count->branch_id,
+        $count->fiscal_year_id,
+        DocumentType::StockCount,
+    );
+
+    expect($next)->not->toBe($number)
+        ->and($next)->toBe($prefix.str_pad((string) ($suffix + 1), 6, '0', STR_PAD_LEFT));
 });

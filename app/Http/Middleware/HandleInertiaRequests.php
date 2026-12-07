@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Store;
 use App\Modules\ModuleManager;
 use App\Modules\NavigationService;
+use App\Modules\NavigationStateService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -65,6 +66,9 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'enabled_modules' => $enabledModules,
             'module_navigation' => $navigation,
+            'module_navigation_meta' => $store === null
+                ? ['menu_version' => 0, 'permission_version' => 0, 'module_state_version' => 0]
+                : app(NavigationStateService::class)->versions($store),
             'module_ui' => $moduleUi,
             'name' => config('app.name'),
             'auth' => [

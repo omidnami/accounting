@@ -125,11 +125,20 @@ class DocumentSequence extends Model
 
     public function renderNumber(int $number): string
     {
-        $pattern = $this->pattern ?: '{prefix}{number}';
-        $padding = max(1, min(12, (int) $this->padding));
+        return $this->renderPattern(
+            (string) $this->prefix,
+            $this->pattern ?: '{prefix}{number}',
+            (int) $this->padding,
+            $number,
+        );
+    }
 
-        return strtr($pattern, [
-            '{prefix}' => (string) $this->prefix,
+    public function renderPattern(string $prefix, string $pattern, int $padding, int $number): string
+    {
+        $padding = max(1, min(12, $padding));
+
+        return strtr($pattern ?: '{prefix}{number}', [
+            '{prefix}' => $prefix,
             '{number}' => str_pad((string) $number, $padding, '0', STR_PAD_LEFT),
             '{year}' => (string) $this->fiscalYear->title,
             '{branch}' => (string) $this->branch->code,
