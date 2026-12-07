@@ -106,6 +106,22 @@
 - شعبه بعد از خزانه و اسناد می‌آید، چون کنترل شعبه‌ای روی خزانهٔ ناقص و سند ناقص معنا ندارد.
 - `C14b` بعد از `B04` می‌آید تا انتخاب و قفل روش ارزش‌گذاری از داخل تنظیمات شعبه انجام شود.
 
+## بدهی‌های شناخته‌شدهٔ ممیزی C
+
+این موارد مسیر T01 را مسدود نمی‌کنند، اما قبل از `B05`، `O03` یا بهره‌برداری چندشعبه‌ای باید بسته شوند.
+
+| مورد | تسک | بدهی | زمان بستن |
+|---|---|---|---|
+| AUD-01 | C10 | fallback به `config('modules.enabled')` وقتی store row ندارد؛ باید fail-closed شود و hash خالی backfill شود | قبل از B03 |
+| AUD-02 | C10 | migration runner بدون tenant-level lock/upgrade-run و بدون rollback واقعی | قبل از B03 |
+| AUD-03 | C11 | `user_roles`، assignment/expiry و enforcement کامل scopeهای branch/own | قبل از B05 |
+| AUD-04 | C11 | service-layer authorization در StockCount/Transfer/User/Branch/Treasury | قبل از B05 |
+| AUD-05 | C12 | منوی core هنوز hard-code شده؛ override/visibility/version/cache ندارد | C12 hardening / قبل از B06 |
+| AUD-06 | C13 | Pack فقط برای MAIN ساخته می‌شود و از حساب‌های زنده به‌جای manifest کانونیکال ساخته می‌شود | قبل از O02 |
+| AUD-07 | C08 | یکتایی شمارهٔ شمارش/انتقال/چک هنوز در سطح store است، نه branch/FY/type | قبل از B06 |
+| AUD-08 | C09 | گزارش مالیات reconciliation با GL VAT ندارد | قبل از O03 |
+| AUD-09 | C06 | ابطال Opening بعد از حرکت انبار بعدی محدود است؛ UI inception شعبهٔ غیرپیش‌فرض ندارد | قبل از B03 |
+
 ## گره‌هایی که در این بازبینی باز شدند
 
 | گره | اصلاح |
@@ -317,15 +333,16 @@
 | ۲۰۲۶-۱۲-۰۷ | C12 | منوی پویای ماژول | جدول Menu/Placement/Permission، sync منوی manifest، ساخت درخت منو، فیلتر module/permission، اتصال sidebar/settings/quick actions و حذف اکشن‌های ثابت POS | `a3cdb38` |
 | ۲۰۲۶-۱۲-۰۷ | C13 | Account Pack v2 | مسیر ارتقای additive از ۳۸ به ۵۱ حساب، ۳۷ معین، ۳۸ mapping، self-healing در Seed، migration و فرمان dry-run؛ بدون renumber | `bbfc9b5` |
 | ۲۰۲۶-۱۲-۰۷ | C09 | گزارش مالیات | گزارش سطح سند/ردیف، مالیات فروش/خرید، برگشت منفی، تخفیف در مأخذ، تعدیل snapshot، تفکیک نرخ، فیلتر شعبه/تاریخ/نوع و صفحهٔ اختصاصی | `20f0fcf` |
+| ۲۰۲۶-۱۲-۰۷ | ممیزی C01–C13 | سخت‌سازی پیش از خزانه | قفل Opening، sync ماژول/مجوز/منو در First-Run، enforce scope مجوز، اصلاح برگشت کامل مراکز، حفظ واحد در ویرایش جزئی، گارد نسخه/منوی ماژول، hash بسته و چند تست منفی | `5bcd434` |
 
 ---
 
 # وضعیت پایهٔ فعلی
 
 - شاخه: `main`
-- آخرین کامیت: `20f0fcf`
-- SQLite: ۷۵۲ تست، ۷۴۳ موفق، ۹ skipped، ۶۰۰۷ assertion
+- آخرین کامیت: `5bcd434`
+- SQLite: ۷۶۱ تست، ۷۵۲ موفق، ۹ skipped، ۶۰۲۹ assertion
 - MariaDB Integration: ۹ تست هم‌زمانی، ۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript و `npm run check`: سبز
-- `composer test`: ۷۴۳/۷۴۳ موفق
+- `composer test`: ۷۵۲/۷۵۲ موفق
 - CI: پس از push این بازبینی ثبت می‌شود
