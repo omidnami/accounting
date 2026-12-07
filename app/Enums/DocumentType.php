@@ -16,4 +16,6 @@ enum DocumentType: string
     case StockCount = 'stock_count';
     case InventoryTransfer = 'inventory_transfer';
     case TreasuryTransfer = 'treasury_transfer';
+    case Expense = 'expense';
+    case OtherIncome = 'other_income';
 }

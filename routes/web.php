@@ -39,6 +39,7 @@ use App\Http\Controllers\TreasuryAccountController;
 use App\Http\Controllers\TreasuryAllocationController;
 use App\Http\Controllers\TreasuryNettingController;
 use App\Http\Controllers\TreasuryTransferController;
+use App\Http\Controllers\TreasuryVoucherController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\EnsureFirstRunSetup;
 use Illuminate\Support\Facades\Route;
@@ -191,6 +192,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/vouchers', [TreasuryVoucherController::class, 'index'])
+        ->name('treasury-vouchers.index');
+    Route::post('treasury/vouchers', [TreasuryVoucherController::class, 'store'])
+        ->name('treasury-vouchers.store');
+
     Route::get('treasury/transfers', [TreasuryTransferController::class, 'index'])
         ->name('treasury-transfers.index');
     Route::post('treasury/transfers', [TreasuryTransferController::class, 'store'])

@@ -32,6 +32,8 @@ class DocumentNumberingSettingsController extends Controller
         'stock_count' => 'شمارش انبار',
         'inventory_transfer' => 'انتقال انبار',
         'treasury_transfer' => 'انتقال وجه',
+        'expense' => 'هزینه',
+        'other_income' => 'سایر درآمد',
     ];
 
     public function __construct(
