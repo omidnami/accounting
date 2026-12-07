@@ -405,3 +405,20 @@ it('stores base purchase and sales units from the product form', function () {
         ->and($product->units()->where('unit_of_measure_id', $pack->id)->firstOrFail()->is_purchase)->toBeTrue()
         ->and($product->units()->where('unit_of_measure_id', $pack->id)->firstOrFail()->is_sales)->toBeTrue();
 });
+
+it('preserves purchase and sales unit configuration on a partial product update', function () {
+    $context = unitContext();
+    $pack = packUnit('PARTIAL');
+    $product = productWithPack('UNIT-PARTIAL', $pack);
+
+    $updated = app(ProductManagementService::class)->update($product, [
+        'version' => $product->refresh()->version,
+        'purchase_price' => $product->purchase_price,
+        'sale_price' => $product->sale_price,
+    ], $context['manager']);
+
+    expect($updated->units()->count())->toBe(2)
+        ->and($updated->units()->where('unit_of_measure_id', $pack->id)->firstOrFail()->is_purchase)->toBeTrue()
+        ->and($updated->units()->where('unit_of_measure_id', $pack->id)->firstOrFail()->is_sales)->toBeTrue()
+        ->and($updated->units()->where('unit_of_measure_id', $pack->id)->firstOrFail()->conversion_factor_to_base)->toBe('12.000000');
+});

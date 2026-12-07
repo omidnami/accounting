@@ -130,6 +130,11 @@ class ModuleLifecycleService
                     return;
                 }
 
+                if ($row->installed_module_version_id !== null
+                    && (int) $row->installed_module_version_id !== (int) $version->id) {
+                    throw new DomainException('VERSION_MISMATCH: run module upgrade before enable.');
+                }
+
                 $this->assertDependenciesEnabled($store, $manifest);
                 $context = $this->context($store, $manifest, $row, $actor, 'enable');
                 $this->registry->provider($module)?->enable($context);

@@ -7,6 +7,8 @@ use App\Models\Branch;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Modules\ModuleCatalogSynchronizer;
+use App\Modules\PermissionSynchronizer;
 use App\Services\Accounting\CurrencyService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
@@ -57,6 +59,8 @@ class FirstRunSetupService
                 );
                 app(AccountSeeder::class)->run();
                 app(AccountingSetupSeeder::class)->run();
+                app(ModuleCatalogSynchronizer::class)->sync();
+                app(PermissionSynchronizer::class)->seedSystemRoles();
                 $user = new User;
                 $user->forceFill([
                     'name' => trim($data['admin_name']),

@@ -262,16 +262,22 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role->canViewAuditLogs();
     }
 
-    public function canPermission(string $permission, ?Store $store = null): bool
-    {
-        return app(PermissionService::class)->allows($this, $permission, $store);
+    public function canPermission(
+        string $permission,
+        ?Store $store = null,
+        ?int $branchId = null,
+    ): bool {
+        return app(PermissionService::class)->allows($this, $permission, $store, $branchId);
     }
 
     /**
      * @param  array<int, string>  $permissions
      */
-    public function canAnyPermission(array $permissions, ?Store $store = null): bool
-    {
-        return app(PermissionService::class)->allowsAny($this, $permissions, $store);
+    public function canAnyPermission(
+        array $permissions,
+        ?Store $store = null,
+        ?int $branchId = null,
+    ): bool {
+        return app(PermissionService::class)->allowsAny($this, $permissions, $store, $branchId);
     }
 }

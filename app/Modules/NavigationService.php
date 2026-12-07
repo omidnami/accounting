@@ -36,10 +36,14 @@ class NavigationService
             ->get();
 
         foreach ($placements as $item) {
-            if ($item->module !== null
-                && ! $item->module->is_core
-                && ! $this->modules->enabled($item->module->code, $store)) {
-                continue;
+            if ($item->module !== null && ! $item->module->is_core) {
+                try {
+                    if (! $this->modules->enabled($item->module->code, $store)) {
+                        continue;
+                    }
+                } catch (\InvalidArgumentException) {
+                    continue;
+                }
             }
 
             $permissionCodes = $item->permissions
@@ -112,7 +116,7 @@ class NavigationService
                 ['code', 'asc'],
             ])
             ->filter(fn (array $item): bool => $item['parent_id'] === null
-                || ! $byId->has((int) $item['parent_id']))
+                || $byId->has((int) $item['parent_id']))
             ->map(function (array $item) use ($items): array {
                 $item['children'] = collect($items)
                     ->where('parent_id', $item['id'])

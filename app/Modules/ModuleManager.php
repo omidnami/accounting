@@ -48,6 +48,14 @@ class ModuleManager
                     return false;
                 }
 
+                if (Schema::hasTable('modules')) {
+                    $record = Module::query()->where('code', $code)->first();
+
+                    if ($record !== null && ! $record->is_active) {
+                        return false;
+                    }
+                }
+
                 return $this->dependenciesEnabled($manifest, $store);
             }
         }

@@ -5,6 +5,10 @@ use App\Models\Account;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\FiscalYear;
+use App\Models\MenuItem;
+use App\Models\Module;
+use App\Models\Permission;
+use App\Models\RolePermission;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Models\User;
@@ -64,7 +68,11 @@ it('sets up the first manager and accounting foundation directly and only once',
             'accounts' => 51,
             'treasury_accounts' => 3,
         ])
-        ->and(Auth::check())->toBeFalse();
+        ->and(Auth::check())->toBeFalse()
+        ->and(Module::query()->where('code', 'pos')->exists())->toBeTrue()
+        ->and(Permission::query()->where('code', 'pos.session.open')->exists())->toBeTrue()
+        ->and(MenuItem::query()->where('code', 'pos.quick')->exists())->toBeTrue()
+        ->and(RolePermission::query()->exists())->toBeTrue();
 
     expect(fn () => app(FirstRunSetupService::class)->setup(firstRunServicePayload([
         'email' => 'second@example.com',

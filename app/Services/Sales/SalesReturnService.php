@@ -138,6 +138,10 @@ class SalesReturnService
                     'party_snapshot' => $this->partySnapshots->capture($original->customer->party),
                     'cost_center_dimension_value_id' => $original->cost_center_dimension_value_id,
                     'profit_center_dimension_value_id' => $original->profit_center_dimension_value_id,
+                    'cost_center_code_snapshot' => $original->cost_center_code_snapshot,
+                    'cost_center_name_snapshot' => $original->cost_center_name_snapshot,
+                    'profit_center_code_snapshot' => $original->profit_center_code_snapshot,
+                    'profit_center_name_snapshot' => $original->profit_center_name_snapshot,
                     'subtotal' => '0.00',
                     'discount_total' => '0.00',
                     'tax_total' => '0.00',
@@ -706,7 +710,6 @@ class SalesReturnService
             }
 
             $return->captureCurrencySnapshot();
-            $return->captureCenterSnapshots();
 
             $this->posting->post(
                 [

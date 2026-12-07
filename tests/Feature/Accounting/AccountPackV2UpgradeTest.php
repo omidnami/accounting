@@ -89,3 +89,18 @@ it('exposes the upgrade as an idempotent artisan command', function () {
         ->expectsOutputToContain('0 missing account(s)')
         ->assertSuccessful();
 });
+
+it('refreshes the pack manifest hash when the item set changes', function () {
+    $this->seed(AccountSeeder::class);
+    $store = packV2Store();
+    $pack = AccountPack::query()
+        ->where('code', 'BASE_IR')
+        ->where('version', '2.0.0')
+        ->firstOrFail();
+
+    $pack->forceFill(['manifest_hash' => 'stale-hash'])->save();
+
+    $this->seed(AccountPackSeeder::class);
+
+    expect($pack->refresh()->manifest_hash)->not->toBe('stale-hash');
+});

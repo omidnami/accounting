@@ -69,10 +69,10 @@ class AccountPackSeeder extends Seeder
                 );
             }
 
-            if ($pack->manifest_hash === null) {
-                $pack->forceFill([
-                    'manifest_hash' => hash('sha256', json_encode($items, JSON_UNESCAPED_UNICODE) ?: ''),
-                ])->save();
+            $manifestHash = hash('sha256', json_encode($items, JSON_UNESCAPED_UNICODE) ?: '');
+
+            if ($pack->manifest_hash !== $manifestHash) {
+                $pack->forceFill(['manifest_hash' => $manifestHash])->save();
             }
 
             StoreAccountPack::query()->firstOrCreate(

@@ -2,6 +2,7 @@
 
 use App\Enums\UserRole;
 use App\Models\Account;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\InventoryMovement;
 use App\Models\OpeningBatch;
@@ -236,4 +237,48 @@ it('posts a warehouse inception batch', function () {
 
     expect($batch->status)->toBe('posted')
         ->and($batch->opening_scope)->toBe('warehouse_inception');
+});
+
+it('rejects posting inventory or treasury balances through a GL opening line', function () {
+    $context = openingBatchContext();
+    $inventory = Account::query()
+        ->where('store_id', $context['store']->id)
+        ->where('code', '1104')
+        ->firstOrFail();
+
+    expect(fn () => app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            ['type' => 'gl', 'account_id' => $inventory->id, 'debit' => '100', 'credit' => '0'],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '100'],
+        ],
+        $context['manager'],
+        'batch-gl-inventory-bypass',
+    ))->toThrow(DomainException::class);
+});
+
+it('audits unified opening posts', function () {
+    $context = openingBatchContext();
+
+    $batch = app(OpeningBatchService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            ['type' => 'treasury', 'treasury_account_id' => $context['cash']->id, 'debit' => '1000', 'credit' => '0'],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '1000'],
+        ],
+        $context['manager'],
+        'batch-audit-1',
+    );
+
+    expect(AuditLog::query()
+        ->where('auditable_type', $batch->getMorphClass())
+        ->where('auditable_id', $batch->id)
+        ->where('event', 'opening_batch_posted')
+        ->exists())->toBeTrue();
 });

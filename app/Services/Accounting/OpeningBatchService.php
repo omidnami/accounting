@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Enums\AccountType;
 use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryKind;
 use App\Models\Account;
@@ -15,6 +16,7 @@ use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Audit\AuditLogService;
 use App\Services\Inventory\InventoryService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
@@ -29,6 +31,7 @@ class OpeningBatchService
         private readonly InventoryService $inventory,
         private readonly SettingService $settings,
         private readonly DimensionService $dimensions,
+        private readonly AuditLogService $audit,
     ) {}
 
     /**
@@ -68,6 +71,10 @@ class OpeningBatchService
             $notes,
             $scope,
         ): OpeningBatch {
+            // Serialize opening posts per store so two concurrent requests
+            // cannot both pass the "no prior opening" check.
+            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+
             $existing = OpeningBatch::query()
                 ->where('store_id', $store->id)
                 ->where('idempotency_key', $idempotencyKey)
@@ -133,6 +140,12 @@ class OpeningBatchService
                 'posted_by' => $actor->id,
                 'posted_at' => now(),
             ])->save();
+
+            $this->audit->record('opening_batch_posted', $batch, [], [
+                'status' => 'posted',
+                'scope' => $scope,
+                'journal_entry_id' => $entry->id,
+            ], 'ثبت افتتاحیهٔ واحد');
 
             return $batch->refresh()->load('lines');
         }, attempts: 3);
@@ -244,6 +257,20 @@ class OpeningBatchService
 
             if (! $account || ! $account->isSubsidiary()) {
                 throw new DomainException('حساب ردیف افتتاحیه معتبر نیست.');
+            }
+
+            if (! in_array($account->type, [
+                AccountType::Asset,
+                AccountType::Liability,
+                AccountType::Equity,
+            ], true)) {
+                throw new DomainException('افتتاحیه فقط روی حساب‌های دارایی، بدهی و سرمایه مجاز است.');
+            }
+
+            $inventoryAccountId = $this->settings->defaultAccountId('inventory', $store->id);
+
+            if ((int) $account->id === (int) $inventoryAccountId) {
+                throw new DomainException('موجودی انبار باید از نوع inventory ثبت شود، نه ردیف GL.');
             }
 
             $model['account_id'] = $account->id;
@@ -445,6 +472,13 @@ class OpeningBatchService
                 'reversed_at' => now(),
                 'reversed_by' => $actor->id,
             ])->save();
+
+            $this->audit->record('opening_batch_reversed', $locked, [
+                'status' => 'posted',
+            ], [
+                'status' => 'reversed',
+                'reversal_entry_id' => $reversal->id,
+            ], 'ابطال افتتاحیهٔ واحد');
 
             return $locked->refresh()->load('lines');
         }, attempts: 3);

@@ -183,7 +183,6 @@ class DimensionService
             ->with('type')
             ->where('account_id', $line->account_id)
             ->where('store_id', $store->id)
-            ->where('required', true)
             ->where(function ($query) use ($entryDate): void {
                 $query->whereNull('effective_from')
                     ->orWhere('effective_from', '<=', $entryDate);
@@ -194,7 +193,9 @@ class DimensionService
             })
             ->orderByDesc('version')
             ->get()
-            ->unique('dimension_type_id');
+            ->unique('dimension_type_id')
+            ->filter(fn (AccountDimensionRequirement $requirement): bool => (bool) $requirement->required)
+            ->values();
 
         foreach ($requirements as $requirement) {
             $exists = JournalEntryLineDimension::query()

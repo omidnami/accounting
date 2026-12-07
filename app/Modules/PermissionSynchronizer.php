@@ -34,8 +34,8 @@ class PermissionSynchronizer
             $this->syncModulePermissions($record, $manifest);
         }
 
-        if ($module === null || $module === 'core' || $module === 'pos') {
-            $this->syncSystemRoles();
+        if (Role::query()->count() === 0) {
+            $this->seedSystemRoles();
         }
     }
 
@@ -97,7 +97,7 @@ class PermissionSynchronizer
             ->update(['is_active' => false]);
     }
 
-    private function syncSystemRoles(): void
+    public function seedSystemRoles(): void
     {
         $grantScope = (string) config('permissions.grant_scope', 'store');
 

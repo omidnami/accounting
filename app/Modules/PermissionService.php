@@ -15,8 +15,12 @@ class PermissionService
         private readonly ModuleManager $modules,
     ) {}
 
-    public function allows(User $user, string $code, ?Store $store = null): bool
-    {
+    public function allows(
+        User $user,
+        string $code,
+        ?Store $store = null,
+        ?int $branchId = null,
+    ): bool {
         if ($user->is_active === false) {
             return false;
         }
@@ -61,19 +65,39 @@ class PermissionService
             return false;
         }
 
-        return RolePermission::query()
+        $grant = RolePermission::query()
             ->where('role_id', $role->id)
             ->where('permission_id', $permission->id)
-            ->exists();
+            ->first();
+
+        if ($grant === null) {
+            return false;
+        }
+
+        $allowedScopes = $permission->scopes()->pluck('scope')->all();
+
+        if (! in_array($grant->scope, $allowedScopes, true)) {
+            return false;
+        }
+
+        return match ($grant->scope) {
+            'global', 'store' => true,
+            'branch' => $branchId !== null && (int) $user->branch_id === $branchId,
+            default => false,
+        };
     }
 
     /**
      * @param  array<int, string>  $permissions
      */
-    public function allowsAny(User $user, array $permissions, ?Store $store = null): bool
-    {
+    public function allowsAny(
+        User $user,
+        array $permissions,
+        ?Store $store = null,
+        ?int $branchId = null,
+    ): bool {
         foreach ($permissions as $permission) {
-            if ($this->allows($user, $permission, $store)) {
+            if ($this->allows($user, $permission, $store, $branchId)) {
                 return true;
             }
         }

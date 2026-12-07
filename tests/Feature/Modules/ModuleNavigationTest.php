@@ -3,14 +3,22 @@
 use App\Enums\UserRole;
 use App\Models\MenuItem;
 use App\Models\MenuItemPlacement;
+use App\Models\Permission;
 use App\Models\Store;
 use App\Models\User;
 use App\Modules\ModuleCatalogSynchronizer;
 use App\Modules\ModuleLifecycleService;
 use App\Modules\NavigationService;
+use App\Modules\PermissionSynchronizer;
 use Database\Seeders\StoreSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Fixtures\Modules\TestModuleProvider;
+
+function syncNavigationCatalog(): void
+{
+    app(ModuleCatalogSynchronizer::class)->sync();
+    app(PermissionSynchronizer::class)->seedSystemRoles();
+}
 
 function navigationStore(): Store
 {
@@ -29,7 +37,7 @@ function navigationUser(UserRole $role): User
 }
 
 it('syncs manifest menu items with placements and permissions', function () {
-    app(ModuleCatalogSynchronizer::class)->sync();
+    syncNavigationCatalog();
 
     $item = MenuItem::query()->where('code', 'pos.quick')->firstOrFail();
     $placement = MenuItemPlacement::query()
@@ -45,7 +53,7 @@ it('syncs manifest menu items with placements and permissions', function () {
 });
 
 it('builds permission-aware module navigation for each user', function () {
-    app(ModuleCatalogSynchronizer::class)->sync();
+    syncNavigationCatalog();
     $store = navigationStore();
     $cashier = navigationUser(UserRole::Cashier);
     $warehouse = navigationUser(UserRole::Warehouse);
@@ -61,7 +69,7 @@ it('builds permission-aware module navigation for each user', function () {
 });
 
 it('hides module navigation when the module is disabled', function () {
-    app(ModuleCatalogSynchronizer::class)->sync();
+    syncNavigationCatalog();
     $store = navigationStore();
     $cashier = navigationUser(UserRole::Cashier);
 
@@ -97,7 +105,7 @@ it('accepts sidebar contributions from a module manifest without frontend change
         'settings_schema' => [],
     ]);
 
-    app(ModuleCatalogSynchronizer::class)->sync();
+    syncNavigationCatalog();
     $store = navigationStore();
     $manager = navigationUser(UserRole::Manager);
     $menu = app(NavigationService::class)->forUser($store, $manager);
@@ -106,7 +114,7 @@ it('accepts sidebar contributions from a module manifest without frontend change
 });
 
 it('shares module navigation with inertia', function () {
-    app(ModuleCatalogSynchronizer::class)->sync();
+    syncNavigationCatalog();
     $cashier = navigationUser(UserRole::Cashier);
 
     $this->actingAs($cashier)
@@ -116,4 +124,74 @@ it('shares module navigation with inertia', function () {
             ->where('module_navigation.quick_actions', fn ($items): bool => collect($items)->contains(
                 fn (array $item): bool => $item['code'] === 'pos.quick',
             )));
+});
+
+it('drops a child when its parent is hidden by permissions', function () {
+    syncNavigationCatalog();
+    $store = navigationStore();
+    $cashier = navigationUser(UserRole::Cashier);
+    $parent = MenuItem::query()->create([
+        'code' => 'c12.hidden.parent',
+        'label' => 'والد مخفی',
+        'type' => 'item',
+        'route_name' => 'dashboard',
+        'is_active' => true,
+        'permission_logic' => 'any',
+    ]);
+    MenuItemPlacement::query()->create([
+        'menu_item_id' => $parent->id,
+        'surface' => 'sidebar',
+        'sort_order' => 1,
+        'is_active' => true,
+    ]);
+    $permission = Permission::query()->where('code', 'core.modules.lifecycle.manage')->firstOrFail();
+    $parent->permissions()->create(['permission_id' => $permission->id]);
+
+    $child = MenuItem::query()->create([
+        'code' => 'c12.hidden.child',
+        'label' => 'فرزند مخفی',
+        'type' => 'item',
+        'route_name' => 'dashboard',
+        'is_active' => true,
+        'permission_logic' => 'any',
+    ]);
+    MenuItemPlacement::query()->create([
+        'menu_item_id' => $child->id,
+        'surface' => 'sidebar',
+        'parent_menu_item_id' => $parent->id,
+        'sort_order' => 1,
+        'is_active' => true,
+    ]);
+
+    $menu = app(NavigationService::class)->forUser($store, $cashier);
+
+    expect(collect($menu['sidebar'])->pluck('code')->all())
+        ->not->toContain('c12.hidden.parent')
+        ->not->toContain('c12.hidden.child');
+});
+
+it('rejects menu items that reference unknown permissions', function () {
+    config()->set('modules.catalog.c12_bad_menu', [
+        'label' => 'ماژول منوی خراب',
+        'version' => '1.0.0',
+        'profiles' => [],
+        'provider' => TestModuleProvider::class,
+        'is_core' => false,
+        'dependencies' => [['code' => 'core', 'constraint' => '^1.0']],
+        'permissions' => [],
+        'ui' => [],
+        'menu_items' => [[
+            'code' => 'c12.bad.permission',
+            'label' => 'منوی خراب',
+            'surface' => 'sidebar',
+            'route' => 'dashboard',
+            'permissions' => ['missing.permission'],
+        ]],
+        'migrations' => [],
+        'events' => ['listeners' => [], 'jobs' => [], 'schedules' => []],
+        'settings_schema' => [],
+    ]);
+
+    expect(fn () => app(ModuleCatalogSynchronizer::class)->sync())
+        ->toThrow(DomainException::class, 'MENU_PERMISSION_UNKNOWN');
 });

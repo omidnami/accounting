@@ -81,7 +81,10 @@
             "@types:check",
             "@php artisan test --exclude-testsuite=Integration"
         ],
-        "test:integration": "@php scripts/test-mariadb.php",
+        "test:integration": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php scripts/test-mariadb.php"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

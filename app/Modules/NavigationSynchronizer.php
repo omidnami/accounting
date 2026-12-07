@@ -106,6 +106,10 @@ class NavigationSynchronizer
                 ->pluck('id')
                 ->all();
 
+            if (count($permissionIds) !== count(array_unique($permissionCodes))) {
+                throw new DomainException("MENU_PERMISSION_UNKNOWN: {$itemCode}");
+            }
+
             MenuItemPermission::query()
                 ->where('menu_item_id', $item->id)
                 ->whereNotIn('permission_id', $permissionIds)

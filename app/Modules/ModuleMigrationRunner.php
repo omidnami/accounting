@@ -56,10 +56,14 @@ class ModuleMigrationRunner
             ])->save();
 
             try {
-                Artisan::call('migrate', [
+                $exitCode = Artisan::call('migrate', [
                     '--path' => $path,
                     '--force' => true,
                 ]);
+
+                if ($exitCode !== 0) {
+                    throw new DomainException("MIGRATION_FAILED: {$name}");
+                }
             } catch (Throwable $exception) {
                 $record->forceFill([
                     'status' => 'failed',

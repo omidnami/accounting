@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Modules\ModuleCatalogSynchronizer;
 use App\Modules\ModuleLifecycleService;
 use App\Modules\ModuleManager;
+use App\Modules\PermissionSynchronizer;
 use App\Modules\Pos\Contracts\PosShiftInspector;
 use App\Modules\Pos\Services\DatabasePosShiftInspector;
 use Illuminate\Support\Facades\Schema;
@@ -83,6 +84,7 @@ it('blocks pos routes and ui contributions when the module is disabled', functio
     $manager = moduleManagerUser();
     $lifecycle = app(ModuleLifecycleService::class);
     app(ModuleCatalogSynchronizer::class)->sync();
+    app(PermissionSynchronizer::class)->seedSystemRoles();
 
     $this->actingAs($manager)
         ->get(route('dashboard'))

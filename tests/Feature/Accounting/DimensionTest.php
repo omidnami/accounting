@@ -754,3 +754,42 @@ it('excludes closing entries from dimension summaries', function () {
         ->and($report['unassigned'])->toBeNull()
         ->and($report['totals']['debit'])->toBe('0.00');
 });
+
+it('stops enforcing a dimension after the latest requirement version disables it', function () {
+    ['store' => $store, 'branch' => $branch, 'fiscalYear' => $fiscalYear, 'period' => $period] = dimensionContext();
+    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
+    $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
+
+    AccountDimensionRequirement::query()->create([
+        'account_id' => $sales->id,
+        'store_id' => $store->id,
+        'dimension_type_id' => $projectType->id,
+        'required' => true,
+        'version' => 1,
+        'effective_from' => '2026-01-01',
+    ]);
+    AccountDimensionRequirement::query()->create([
+        'account_id' => $sales->id,
+        'store_id' => $store->id,
+        'dimension_type_id' => $projectType->id,
+        'required' => false,
+        'version' => 2,
+        'effective_from' => '2026-01-02',
+    ]);
+
+    $entry = app(PostingService::class)->createDraft([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'fiscal_year_id' => $fiscalYear->id,
+        'accounting_period_id' => $period->id,
+        'entry_number' => 'JE-REQ-DISABLED-1',
+        'entry_date' => $period->starts_on->toDateString(),
+        'description' => 'سند بدون الزام تفصیلی',
+    ], [
+        ['account_id' => $cash->id, 'debit' => '100.00', 'credit' => '0.00'],
+        ['account_id' => $sales->id, 'debit' => '0.00', 'credit' => '100.00'],
+    ]);
+
+    expect($entry->exists)->toBeTrue();
+});

@@ -59,7 +59,7 @@ class CenterOperationsReportService
             ->where(function ($query) use ($type, $returnType): void {
                 $query->where(function ($query) use ($type): void {
                     $query->where('invoices.type', $type)
-                        ->whereIn('invoices.status', ['confirmed', 'partially_paid', 'paid']);
+                        ->whereIn('invoices.status', ['confirmed', 'partially_paid', 'paid', 'reversed']);
                 })->orWhere(function ($query) use ($returnType): void {
                     $query->where('invoices.type', $returnType)
                         ->where('invoices.status', 'confirmed');

@@ -131,3 +131,55 @@ it('keeps the center snapshot after renaming the dimension value', function () {
     expect($report['sales']['rows'][0]['code'])->toBe('OLD-PROFIT')
         ->and($report['sales']['rows'][0]['name'])->toBe('نام قدیمی');
 });
+
+it('nets a fully returned invoice to zero center total', function () {
+    app(AccountSeeder::class)->run();
+    app(AccountingSetupSeeder::class)->run();
+
+    $store = Store::query()->where('code', 'MAIN')->firstOrFail();
+    $branch = $store->defaultBranch()->firstOrFail();
+    $fiscalYear = $store->fiscalYears()->where('is_current', true)->firstOrFail();
+    $profitType = DimensionType::query()->where('code', 'profit_center')->firstOrFail();
+    $profit = DimensionValue::query()->create([
+        'dimension_type_id' => $profitType->id,
+        'store_id' => $store->id,
+        'branch_scope_id' => 0,
+        'source_kind' => 'custom',
+        'code' => 'FULL-RETURN',
+        'name' => 'مرکز برگشت کامل',
+        'is_active' => true,
+        'version' => 1,
+    ]);
+
+    foreach ([
+        ['CENTER-FULL-SALE', 'sales', 'reversed'],
+        ['CENTER-FULL-RETURN', 'sales_return', 'confirmed'],
+    ] as [$number, $type, $status]) {
+        DB::table('invoices')->insert([
+            'invoice_number' => $number,
+            'type' => $type,
+            'invoice_date' => '2026-04-01',
+            'status' => $status,
+            'store_id' => $store->id,
+            'branch_id' => $branch->id,
+            'fiscal_year_id' => $fiscalYear->id,
+            'subtotal' => '100.00',
+            'discount_total' => '0.00',
+            'tax_total' => '0.00',
+            'total' => '100.00',
+            'profit_center_dimension_value_id' => $profit->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    $report = app(CenterOperationsReportService::class)->report(
+        $store,
+        '2026-04-01',
+        '2026-04-30',
+        $branch->id,
+    );
+
+    expect($report['sales']['rows'][0]['total'])->toBe('0.00')
+        ->and($report['sales']['totals']['total'])->toBe('0.00');
+});

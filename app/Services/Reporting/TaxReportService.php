@@ -141,7 +141,7 @@ class TaxReportService
                 'line_count' => count($lineRows),
             ],
             'rates' => collect($rateBuckets)
-                ->sortBy('tax_rate')
+                ->sortBy(fn (array $bucket): float => (float) $bucket['tax_rate'])
                 ->values()
                 ->all(),
             'invoices' => $invoiceRows,

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Modules\ModuleCatalogSynchronizer;
 use App\Modules\ModuleLifecycleService;
 use App\Modules\PermissionService;
+use App\Modules\PermissionSynchronizer;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\StoreSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -34,6 +35,7 @@ function permissionUser(UserRole $role): User
 function syncPermissionCatalog(): void
 {
     app(ModuleCatalogSynchronizer::class)->sync();
+    app(PermissionSynchronizer::class)->seedSystemRoles();
 }
 
 it('registers module permissions and seeds system role grants', function () {
@@ -143,4 +145,30 @@ it('keeps the module catalog permission on core', function () {
     $permission = Permission::query()->where('code', 'core.modules.lifecycle.manage')->firstOrFail();
 
     expect((int) $permission->module_id)->toBe((int) $core->id);
+});
+
+it('enforces the granted scope and branch binding', function () {
+    app(StoreSeeder::class)->run();
+    syncPermissionCatalog();
+
+    $store = permissionStore();
+    $user = permissionUser(UserRole::Cashier);
+    $branch = Branch::query()->where('store_id', $store->id)->firstOrFail();
+    $permission = Permission::query()->where('code', 'pos.session.open')->firstOrFail();
+    $role = Role::query()->where('code', 'cashier')->firstOrFail();
+
+    RolePermission::query()
+        ->where('role_id', $role->id)
+        ->where('permission_id', $permission->id)
+        ->update(['scope' => 'branch']);
+
+    $service = app(PermissionService::class);
+
+    expect($service->allows($user, 'pos.session.open', $store))->toBeFalse()
+        ->and($service->allows($user, 'pos.session.open', $store, $branch->id))->toBeFalse();
+
+    $user->forceFill(['branch_id' => $branch->id])->save();
+
+    expect($service->allows($user->refresh(), 'pos.session.open', $store, $branch->id))->toBeTrue()
+        ->and($service->allows($user, 'pos.session.open', $store, $branch->id + 999))->toBeFalse();
 });

@@ -138,7 +138,10 @@ class ProductManagementService
                     ...$data,
                     'version' => (int) $locked->version + 1,
                 ]);
-                $this->units->sync($locked, $unitData);
+
+                if ($this->hasUnitConfiguration($unitData)) {
+                    $this->units->sync($locked, $unitData);
+                }
 
                 if (Decimal::compare($previousPurchase, $locked->purchase_price, 2) !== 0
                     || Decimal::compare($previousSale, $locked->sale_price, 2) !== 0) {
@@ -152,6 +155,27 @@ class ProductManagementService
                 return $locked->refresh();
             });
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function hasUnitConfiguration(array $data): bool
+    {
+        foreach ([
+            'base_unit_id',
+            'purchase_unit_id',
+            'purchase_conversion_factor',
+            'sales_unit_id',
+            'sales_conversion_factor',
+            'unit',
+        ] as $key) {
+            if (array_key_exists($key, $data)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
