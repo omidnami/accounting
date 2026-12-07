@@ -57,6 +57,7 @@ import { index as treasuryTransfers } from '@/routes/treasury-transfers';
 import { index as treasuryVouchers } from '@/routes/treasury-vouchers';
 import { index as capitalTransactions } from '@/routes/capital-transactions';
 import { index as treasuryReversals } from '@/routes/treasury-reversals';
+import { index as bankReconciliation } from '@/routes/bank-reconciliation';
 import { index as users } from '@/routes/users';
 import { moduleIcon } from '@/lib/module-icons';
 import type { NavEntry, NavItem } from '@/types';
@@ -244,6 +245,10 @@ export function useMainNavigation(
                         {
                             title: 'ابطال اسناد خزانه',
                             href: treasuryReversals(),
+                        },
+                        {
+                            title: 'مغایرت‌گیری بانکی',
+                            href: bankReconciliation(),
                         },
                     ],
                 },

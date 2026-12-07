@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ActiveBranchController;
 use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\BankReconciliationController;
 use App\Http\Controllers\BranchManagementController;
 use App\Http\Controllers\CapitalTransactionController;
 use App\Http\Controllers\CheckController;
@@ -194,6 +195,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/bank-reconciliation', [BankReconciliationController::class, 'index'])
+        ->name('bank-reconciliation.index');
+    Route::post('treasury/bank-reconciliation/import', [BankReconciliationController::class, 'import'])
+        ->name('bank-reconciliation.import');
+    Route::post('treasury/bank-reconciliation/imports/{bankStatementImport}/auto-match', [
+        BankReconciliationController::class,
+        'autoMatch',
+    ])->name('bank-reconciliation.auto-match');
+    Route::post('treasury/bank-reconciliation/match', [BankReconciliationController::class, 'match'])
+        ->name('bank-reconciliation.match');
+
     Route::get('treasury/reversals', [TreasuryReversalController::class, 'index'])
         ->name('treasury-reversals.index');
     Route::post('treasury/reversals', [TreasuryReversalController::class, 'store'])
