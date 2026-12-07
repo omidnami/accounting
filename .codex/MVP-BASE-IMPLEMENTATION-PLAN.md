@@ -115,12 +115,25 @@
 | AUD-01 | C10 | fallback به `config('modules.enabled')` وقتی store row ندارد؛ باید fail-closed شود و hash خالی backfill شود | قبل از B03 | جزئی — fallback همچنان باز است |
 | AUD-02 | C10 | migration runner بدون tenant-level lock/upgrade-run و بدون rollback واقعی | قبل از B03 | جزئی — exit code و نسخه اصلاح شد؛ lock/rollback باقی است |
 | AUD-03 | C11 | `user_roles`، assignment/expiry و enforcement کامل scopeهای branch/own | قبل از B05 | جزئی — scope enforce شد؛ user_roles/expiry باقی است |
-| AUD-04 | C11 | service-layer authorization در StockCount/Transfer/User/Branch/Treasury | قبل از B05 | باز |
+| AUD-04 | C11 | service-layer authorization در StockCount/Transfer/User/Branch/Treasury | هم‌زمان با T01 / قبل از B05 | باز |
 | AUD-05 | C12 | منوی core هنوز hard-code شده؛ override/visibility/version/cache ندارد | C12 hardening / قبل از B06 | جزئی — نسخه‌گذاری اضافه شد؛ منوی core/override باقی است |
 | AUD-06 | C13 | Pack فقط برای MAIN ساخته می‌شود و از حساب‌های زنده به‌جای manifest کانونیکال ساخته می‌شود | قبل از O02 | جزئی — hash اصلاح شد؛ canonical/multi-store باقی است |
 | AUD-07 | C08 | یکتایی شمارهٔ شمارش/انتقال/چک هنوز در سطح store است، نه branch/FY/type | قبل از B06 | باز — collision بسته شد؛ یکتایی branch-level باقی است |
 | AUD-08 | C09 | گزارش مالیات reconciliation با GL VAT ندارد | قبل از O03 | باز |
 | AUD-09 | C06 | ابطال Opening بعد از حرکت انبار بعدی محدود است؛ UI inception شعبهٔ غیرپیش‌فرض ندارد | قبل از B03 | جزئی — audit و منع GL انبار اضافه شد؛ reversal/UI باقی است |
+
+## دروازه‌های شروع فاز
+
+> **قانون حافظه:** قبل از شروع هر تسک، جدول بدهی‌های `AUD` و این دروازه‌ها دوباره خوانده می‌شوند. هیچ بدهی حذف نمی‌شود؛ فقط وضعیتش به ✅ تغییر می‌کند.
+
+| شروع | بدهی‌های اجباری | وضعیت فعلی |
+|---|---|---|
+| `T01` | `AUD-04` هم‌زمان با اولین سرویس خزانه | باز |
+| `B03` | `AUD-01`، `AUD-02`، `AUD-09` | جزئی |
+| `B05` | `AUD-03`، `AUD-04` | جزئی/باز |
+| `B06` | `AUD-05`، `AUD-07` | جزئی/باز |
+| `O02` | `AUD-06` | جزئی |
+| `O03` | `AUD-08` | باز |
 
 ## گره‌هایی که در این بازبینی باز شدند
 
