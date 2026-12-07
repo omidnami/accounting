@@ -55,6 +55,7 @@ import { index as treasuryAllocations } from '@/routes/treasury-allocations';
 import { index as treasuryNettings } from '@/routes/treasury-nettings';
 import { index as treasuryTransfers } from '@/routes/treasury-transfers';
 import { index as treasuryVouchers } from '@/routes/treasury-vouchers';
+import { index as capitalTransactions } from '@/routes/capital-transactions';
 import { index as users } from '@/routes/users';
 import { moduleIcon } from '@/lib/module-icons';
 import type { NavEntry, NavItem } from '@/types';
@@ -234,6 +235,10 @@ export function useMainNavigation(
                         {
                             title: 'هزینه و سایر درآمد',
                             href: treasuryVouchers(),
+                        },
+                        {
+                            title: 'آورده و برداشت سرمایه',
+                            href: capitalTransactions(),
                         },
                     ],
                 },

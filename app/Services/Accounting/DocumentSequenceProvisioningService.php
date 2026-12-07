@@ -31,6 +31,8 @@ class DocumentSequenceProvisioningService
         'treasury_transfer' => 'TT-',
         'expense' => 'EXP-',
         'other_income' => 'OI-',
+        'capital_contribution' => 'CAP-',
+        'capital_withdrawal' => 'WDR-',
     ];
 
     public function ensure(

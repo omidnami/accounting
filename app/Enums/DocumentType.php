@@ -18,4 +18,6 @@ enum DocumentType: string
     case TreasuryTransfer = 'treasury_transfer';
     case Expense = 'expense';
     case OtherIncome = 'other_income';
+    case CapitalContribution = 'capital_contribution';
+    case CapitalWithdrawal = 'capital_withdrawal';
 }

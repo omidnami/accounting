@@ -34,6 +34,8 @@ class DocumentNumberingSettingsController extends Controller
         'treasury_transfer' => 'انتقال وجه',
         'expense' => 'هزینه',
         'other_income' => 'سایر درآمد',
+        'capital_contribution' => 'آورده سرمایه',
+        'capital_withdrawal' => 'برداشت سرمایه',
     ];
 
     public function __construct(

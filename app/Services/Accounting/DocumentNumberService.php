@@ -28,6 +28,8 @@ class DocumentNumberService
         'treasury_transfer' => ['treasury_transfers', 'transfer_number'],
         'expense' => ['treasury_vouchers', 'document_number'],
         'other_income' => ['treasury_vouchers', 'document_number'],
+        'capital_contribution' => ['capital_transactions', 'document_number'],
+        'capital_withdrawal' => ['capital_transactions', 'document_number'],
     ];
 
     public function __construct(

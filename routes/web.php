@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ActiveBranchController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BranchManagementController;
+use App\Http\Controllers\CapitalTransactionController;
 use App\Http\Controllers\CheckController;
 use App\Http\Controllers\CustomerReceiptController;
 use App\Http\Controllers\DashboardController;
@@ -192,6 +193,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-openings.store');
     Route::resource('users', UserManagementController::class)
         ->except(['show', 'destroy']);
+    Route::get('treasury/capital', [CapitalTransactionController::class, 'index'])
+        ->name('capital-transactions.index');
+    Route::post('treasury/capital', [CapitalTransactionController::class, 'store'])
+        ->name('capital-transactions.store');
+
     Route::get('treasury/vouchers', [TreasuryVoucherController::class, 'index'])
         ->name('treasury-vouchers.index');
     Route::post('treasury/vouchers', [TreasuryVoucherController::class, 'store'])
