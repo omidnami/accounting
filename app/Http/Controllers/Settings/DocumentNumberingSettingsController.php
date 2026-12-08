@@ -36,6 +36,7 @@ class DocumentNumberingSettingsController extends Controller
         'other_income' => 'سایر درآمد',
         'capital_contribution' => 'آورده سرمایه',
         'capital_withdrawal' => 'برداشت سرمایه',
+        'party_adjustment' => 'تعدیل طرف‌حساب',
     ];
 
     public function __construct(

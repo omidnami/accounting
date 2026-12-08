@@ -9,6 +9,7 @@ import {
     Mail,
     PencilLine,
     Phone,
+    Scale,
     Search,
     ShoppingBag,
     Truck,
@@ -19,6 +20,7 @@ import {
 import { reactive } from 'vue';
 import { Button } from '@/components/ui/button';
 import { create as importParties } from '@/routes/party-import';
+import { index as partyAdjustments } from '@/routes/party-adjustments';
 import {
     create as createParty,
     edit as editParty,
@@ -161,6 +163,16 @@ defineOptions({
                     </p>
                 </div>
                 <div class="flex flex-wrap gap-2">
+                    <Button
+                        as-child
+                        variant="outline"
+                        class="h-11 rounded-xl px-5"
+                    >
+                        <Link :href="partyAdjustments()">
+                            <Scale class="size-4" />
+                            تعدیل طرف‌حساب
+                        </Link>
+                    </Button>
                     <Button
                         as-child
                         variant="outline"

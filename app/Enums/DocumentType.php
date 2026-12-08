@@ -20,4 +20,5 @@ enum DocumentType: string
     case OtherIncome = 'other_income';
     case CapitalContribution = 'capital_contribution';
     case CapitalWithdrawal = 'capital_withdrawal';
+    case PartyAdjustment = 'party_adjustment';
 }

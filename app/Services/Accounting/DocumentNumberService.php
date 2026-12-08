@@ -30,6 +30,7 @@ class DocumentNumberService
         'other_income' => ['treasury_vouchers', 'document_number'],
         'capital_contribution' => ['capital_transactions', 'document_number'],
         'capital_withdrawal' => ['capital_transactions', 'document_number'],
+        'party_adjustment' => ['party_adjustments', 'document_number'],
     ];
 
     public function __construct(

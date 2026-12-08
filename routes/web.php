@@ -22,6 +22,7 @@ use App\Http\Controllers\ManualJournalController;
 use App\Http\Controllers\OpeningBatchController;
 use App\Http\Controllers\OpeningInventoryController;
 use App\Http\Controllers\OperationalReportsController;
+use App\Http\Controllers\PartyAdjustmentController;
 use App\Http\Controllers\PartyController;
 use App\Http\Controllers\PartyImportController;
 use App\Http\Controllers\PosController;
@@ -248,6 +249,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         TreasuryAccountController::class,
         'status',
     ])->name('treasury-accounts.status');
+    Route::get('parties/adjustments', [PartyAdjustmentController::class, 'index'])
+        ->name('party-adjustments.index');
+    Route::post('parties/adjustments', [PartyAdjustmentController::class, 'store'])
+        ->name('party-adjustments.store');
+    Route::post('parties/adjustments/{partyAdjustment}/reverse', [
+        PartyAdjustmentController::class,
+        'reverse',
+    ])->name('party-adjustments.reverse');
+
     Route::get('parties/import', [PartyImportController::class, 'create'])
         ->name('party-import.create');
     Route::post('parties/import/preview', [PartyImportController::class, 'preview'])

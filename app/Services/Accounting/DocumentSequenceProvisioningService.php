@@ -33,6 +33,7 @@ class DocumentSequenceProvisioningService
         'other_income' => 'OI-',
         'capital_contribution' => 'CAP-',
         'capital_withdrawal' => 'WDR-',
+        'party_adjustment' => 'ADJ-',
     ];
 
     public function ensure(
