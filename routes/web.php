@@ -31,6 +31,7 @@ use App\Http\Controllers\PrintJobController;
 use App\Http\Controllers\ProductCategoryController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductImportController;
+use App\Http\Controllers\ProductPriceUpdateController;
 use App\Http\Controllers\ProductTrackingController;
 use App\Http\Controllers\PurchaseInvoiceController;
 use App\Http\Controllers\PurchaseLookupController;
@@ -275,6 +276,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('parties', PartyController::class)
         ->except(['show', 'destroy']);
+    Route::get('products/price-update', [ProductPriceUpdateController::class, 'create'])
+        ->name('product-price-import.create');
+    Route::post('products/price-update/preview', [ProductPriceUpdateController::class, 'preview'])
+        ->name('product-price-import.preview');
+    Route::post('products/price-update', [ProductPriceUpdateController::class, 'store'])
+        ->name('product-price-import.store');
+
     Route::get('products/import', [ProductImportController::class, 'create'])
         ->name('product-import.create');
     Route::post('products/import/preview', [ProductImportController::class, 'preview'])

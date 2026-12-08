@@ -2,6 +2,7 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import {
     AlertTriangle,
+    BadgeDollarSign,
     Boxes,
     ChevronLeft,
     ChevronRight,
@@ -26,6 +27,7 @@ import {
 } from '@/routes/products';
 import { cardex as inventoryCardex } from '@/routes/inventory';
 import { create as importProducts } from '@/routes/product-import';
+import { create as updateProductPrices } from '@/routes/product-price-import';
 
 type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
 
@@ -245,6 +247,16 @@ defineOptions({
                         <Link :href="importProducts()">
                             <Upload class="size-4" />
                             ورود گروهی
+                        </Link>
+                    </Button>
+                    <Button
+                        as-child
+                        variant="outline"
+                        class="h-11 rounded-xl px-5"
+                    >
+                        <Link :href="updateProductPrices()">
+                            <BadgeDollarSign class="size-4" />
+                            تغییر گروهی قیمت
                         </Link>
                     </Button>
                     <Button as-child class="h-11 rounded-xl px-5 shadow-md">
