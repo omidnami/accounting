@@ -18,6 +18,7 @@ use App\Http\Controllers\InventoryProductLookupController;
 use App\Http\Controllers\InventorySalesAnalyticsController;
 use App\Http\Controllers\InventoryTransferController;
 use App\Http\Controllers\InvoiceReturnController;
+use App\Http\Controllers\InvoiceVoidController;
 use App\Http\Controllers\ManualJournalController;
 use App\Http\Controllers\OpeningBatchController;
 use App\Http\Controllers\OpeningInventoryController;
@@ -315,6 +316,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('purchases/lookups/products', [PurchaseLookupController::class, 'products'])
         ->name('purchases.lookups.products');
     Route::get('purchases', [PurchaseInvoiceController::class, 'index'])->name('purchases.index');
+    Route::post('invoices/{invoice}/void', [InvoiceVoidController::class, 'store'])
+        ->name('invoices.void');
+
     Route::get('purchases/create', [PurchaseInvoiceController::class, 'create'])->name('purchases.create');
     Route::post('purchases', [PurchaseInvoiceController::class, 'store'])->name('purchases.store');
     Route::get('purchases/{invoice}/edit', [PurchaseInvoiceController::class, 'edit'])

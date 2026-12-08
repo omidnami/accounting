@@ -31,6 +31,7 @@ class CustomerReceivableService
                 'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
+                'voidRecord',
             ])
             ->orderBy('id')
             ->when($lockForUpdate, fn ($query) => $query->lockForUpdate())
@@ -50,6 +51,10 @@ class CustomerReceivableService
         Invoice $invoice,
         bool $lockForUpdate = false,
     ): string {
+        if ($this->isVoided($invoice)) {
+            return '0.00';
+        }
+
         if ($lockForUpdate) {
             $received = '0.00';
 
@@ -107,6 +112,7 @@ class CustomerReceivableService
             'nettingLines.batch',
             'childInvoices',
             'customerRefunds',
+            'voidRecord',
         ]);
 
         return $this->outstandingFromLoadedRelations($invoice);
@@ -129,6 +135,7 @@ class CustomerReceivableService
                 'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
+                'voidRecord',
             ])
             ->get();
         $total = '0.00';
@@ -168,6 +175,7 @@ class CustomerReceivableService
                 'nettingLines.batch',
                 'childInvoices',
                 'customerRefunds',
+                'voidRecord',
             ])
             ->when($focusInvoiceId !== null, function ($query) use ($focusInvoiceId): void {
                 $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$focusInvoiceId]);
@@ -184,8 +192,23 @@ class CustomerReceivableService
             ->values();
     }
 
+    private function isVoided(Invoice $invoice): bool
+    {
+        if ($invoice->status !== InvoiceStatus::Reversed) {
+            return false;
+        }
+
+        return $invoice->relationLoaded('voidRecord')
+            ? $invoice->voidRecord !== null
+            : $invoice->voidRecord()->exists();
+    }
+
     private function outstandingFromLoadedRelations(Invoice $invoice): string
     {
+        if ($this->isVoided($invoice)) {
+            return '0.00';
+        }
+
         $received = '0.00';
 
         foreach ($invoice->receiptAllocations as $allocation) {

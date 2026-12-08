@@ -89,6 +89,7 @@ class InventoryService
         ?string $description = null,
         array $serialIds = [],
         array $batchAllocations = [],
+        string|int|float|null $exactTotalCost = null,
     ): InventoryMovement {
         return DB::transaction(fn (): InventoryMovement => $this->move(
             warehouseId: $warehouseId,
@@ -103,7 +104,7 @@ class InventoryService
             createdBy: $createdBy,
             reference: $reference,
             description: $description,
-            exactTotalCost: null,
+            exactTotalCost: $exactTotalCost,
             productBatchId: null,
             serialNumbers: [],
             batchAllocations: $batchAllocations,
@@ -331,15 +332,21 @@ class InventoryService
             ->lockForUpdate()
             ->firstOrFail();
 
-        [$movementQuantity, $movementUnitCost, $movementTotalCost, $quantityAfter, $averageCostAfter, $valueAfter] =
-            $direction === InventoryDirection::In
-                ? $this->calculateInbound(
-                    $balance,
-                    $normalizedQuantity,
-                    $unitCost,
-                    $exactTotalCost,
-                )
-                : $this->calculateOutbound($balance, $normalizedQuantity);
+        $movementValues = match (true) {
+            $direction === InventoryDirection::In => $this->calculateInbound(
+                $balance,
+                $normalizedQuantity,
+                $unitCost,
+                $exactTotalCost,
+            ),
+            $exactTotalCost !== null => $this->calculateExactOutbound(
+                $balance,
+                $normalizedQuantity,
+                $exactTotalCost,
+            ),
+            default => $this->calculateOutbound($balance, $normalizedQuantity),
+        };
+        [$movementQuantity, $movementUnitCost, $movementTotalCost, $quantityAfter, $averageCostAfter, $valueAfter] = $movementValues;
 
         $balance->forceFill([
             'quantity' => $quantityAfter,
@@ -1125,6 +1132,66 @@ class InventoryService
         return [
             $quantity,
             $effectiveUnitCost,
+            $totalCost,
+            $quantityAfter,
+            $averageCostAfter,
+            $valueAfter,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}
+     */
+    private function calculateExactOutbound(
+        InventoryBalance $balance,
+        string $quantity,
+        string|int|float $exactTotalCost,
+    ): array {
+        if (! $balance->isAvailable($quantity)) {
+            if (Decimal::compare($balance->quantity, '0', Decimal::QUANTITY_SCALE) <= 0) {
+                throw new DomainException('کالا در انبار موجود نیست.');
+            }
+
+            throw new DomainException(
+                'موجودی کافی نیست؛ موجودی قابل استفاده: '.Decimal::normalize($balance->quantity, Decimal::QUANTITY_SCALE).'.',
+            );
+        }
+
+        $totalCost = Decimal::normalize($exactTotalCost, Decimal::MONEY_SCALE);
+
+        if (! Decimal::isPositive($totalCost)) {
+            throw new DomainException('بهای خروج ابطال باید بزرگ‌تر از صفر باشد.');
+        }
+
+        if (Decimal::compare($totalCost, $balance->inventory_value, Decimal::MONEY_SCALE) > 0) {
+            throw new DomainException('بهای خروج ابطال از ارزش موجودی بیشتر است.');
+        }
+
+        $quantityAfter = Decimal::subtract(
+            $balance->quantity,
+            $quantity,
+            Decimal::QUANTITY_SCALE,
+        );
+        $valueAfter = Decimal::subtract(
+            $balance->inventory_value,
+            $totalCost,
+            Decimal::MONEY_SCALE,
+        );
+
+        if (Decimal::compare($valueAfter, '0', Decimal::MONEY_SCALE) < 0) {
+            throw new DomainException('ارزش باقی‌ماندهٔ انبار پس از ابطال منفی می‌شود.');
+        }
+
+        if (Decimal::isZero($quantityAfter)) {
+            $valueAfter = '0.00';
+            $averageCostAfter = '0.0000';
+        } else {
+            $averageCostAfter = Decimal::divide($valueAfter, $quantityAfter, Decimal::UNIT_COST_SCALE);
+        }
+
+        return [
+            $quantity,
+            Decimal::divide($totalCost, $quantity, Decimal::UNIT_COST_SCALE),
             $totalCost,
             $quantityAfter,
             $averageCostAfter,

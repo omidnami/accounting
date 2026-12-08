@@ -244,6 +244,12 @@ class PurchaseInvoiceController extends Controller
 
         return Inertia::render('purchases/Show', [
             'can_pay' => $request->user()->canManagePayments(),
+            'can_void' => $request->user()->canApproveJournalEntries()
+                && in_array($invoice->status, [
+                    InvoiceStatus::Confirmed,
+                    InvoiceStatus::PartiallyPaid,
+                    InvoiceStatus::Paid,
+                ], true),
             'can_return' => $returns->returnableItems($invoice) !== [],
             'payable' => $payables->outstandingForInvoice($invoice),
             'returns' => $invoice->childInvoices->map(fn (Invoice $return): array => [

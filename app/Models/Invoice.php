@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property InvoiceType $type
@@ -295,6 +296,12 @@ class Invoice extends Model
         return $this->hasMany(ReturnRefund::class, 'original_invoice_id')->where('direction', 'supplier');
     }
 
+    /** @return HasOne<InvoiceVoid, $this> */
+    public function voidRecord(): HasOne
+    {
+        return $this->hasOne(InvoiceVoid::class);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -375,6 +382,13 @@ class Invoice extends Model
         }
 
         $this->transitionStatusTo(InvoiceStatus::Confirmed);
+
+        return $this;
+    }
+
+    public function markReversed(): self
+    {
+        $this->transitionStatusTo(InvoiceStatus::Reversed);
 
         return $this;
     }

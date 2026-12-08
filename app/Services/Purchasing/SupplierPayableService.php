@@ -31,6 +31,7 @@ class SupplierPayableService
                 'nettingLines.batch',
                 'childInvoices',
                 'supplierRefunds',
+                'voidRecord',
             ])
             ->orderBy('id')
             ->get();
@@ -49,6 +50,10 @@ class SupplierPayableService
         Invoice $invoice,
         bool $lockForUpdate = false,
     ): string {
+        if ($this->isVoided($invoice)) {
+            return '0.00';
+        }
+
         if ($lockForUpdate) {
             $paid = '0.00';
 
@@ -106,6 +111,7 @@ class SupplierPayableService
             'nettingLines.batch',
             'childInvoices',
             'supplierRefunds',
+            'voidRecord',
         ]);
 
         return $this->outstandingFromLoadedRelations($invoice);
@@ -128,6 +134,7 @@ class SupplierPayableService
                 'nettingLines.batch',
                 'childInvoices',
                 'supplierRefunds',
+                'voidRecord',
             ])
             ->get();
         $total = '0.00';
@@ -166,6 +173,7 @@ class SupplierPayableService
                 'nettingLines.batch',
                 'childInvoices',
                 'supplierRefunds',
+                'voidRecord',
             ])
             ->when($focusInvoiceId !== null, function ($query) use ($focusInvoiceId): void {
                 $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$focusInvoiceId]);
@@ -179,8 +187,23 @@ class SupplierPayableService
             ->values();
     }
 
+    private function isVoided(Invoice $invoice): bool
+    {
+        if ($invoice->status !== InvoiceStatus::Reversed) {
+            return false;
+        }
+
+        return $invoice->relationLoaded('voidRecord')
+            ? $invoice->voidRecord !== null
+            : $invoice->voidRecord()->exists();
+    }
+
     private function outstandingFromLoadedRelations(Invoice $invoice): string
     {
+        if ($this->isVoided($invoice)) {
+            return '0.00';
+        }
+
         $paid = '0.00';
 
         foreach ($invoice->paymentAllocations as $allocation) {

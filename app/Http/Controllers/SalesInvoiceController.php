@@ -249,6 +249,13 @@ class SalesInvoiceController extends Controller
         return Inertia::render('sales/Show', [
             'can_confirm' => $request->user()->canConfirmSales(),
             'can_receive' => $request->user()->canManageReceipts(),
+            'can_void' => $request->user()->canConfirmSales()
+                && $request->user()->canApproveJournalEntries()
+                && in_array($invoice->status, [
+                    InvoiceStatus::Confirmed,
+                    InvoiceStatus::PartiallyPaid,
+                    InvoiceStatus::Paid,
+                ], true),
             'can_return' => $request->user()->canConfirmSales()
                 && $returns->returnableItems($invoice) !== [],
             'has_print_station' => PrintStation::query()

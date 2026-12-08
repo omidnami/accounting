@@ -15,6 +15,8 @@ import {
 import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import {
     confirm as confirmPurchase,
@@ -29,6 +31,7 @@ import {
     show as showPurchaseReturn,
 } from '@/routes/purchases/returns';
 import { create as createRefund } from '@/routes/returns/refund';
+import { voidMethod as voidInvoiceRoute } from '@/routes/invoices';
 
 type Status =
     | 'draft'
@@ -41,6 +44,7 @@ type Status =
 const props = defineProps<{
     can_pay: boolean;
     can_return: boolean;
+    can_void: boolean;
     payable: string;
     returns: Array<{
         id: number;
@@ -120,6 +124,16 @@ const statusLabel: Record<Status, string> = {
 };
 const fieldError = (key: string) =>
     (form.errors as Record<string, string>)[key];
+const voidForm = useForm({ reason: '' });
+const voidInvoice = () => {
+    if (voidForm.reason.trim().length < 3) {
+        return;
+    }
+
+    voidForm.post(voidInvoiceRoute(props.invoice.id).url, {
+        preserveScroll: true,
+    });
+};
 const isDraft = computed(() => props.invoice.status === 'draft');
 const canPay = computed(
     () => props.can_pay && !isDraft.value && Number(props.payable) > 0,
@@ -487,6 +501,43 @@ defineOptions({
                         >
                             ثبت پرداخت به تأمین‌کننده
                         </Link>
+                    </Button>
+                </section>
+
+                <section
+                    v-if="can_void && !isDraft"
+                    class="rounded-2xl border border-red-500/20 bg-red-500/[.055] p-5"
+                >
+                    <div class="flex items-center gap-2">
+                        <Trash2 class="size-5 text-red-600" />
+                        <h2 class="text-sm font-bold">ابطال فاکتور قطعی</h2>
+                    </div>
+                    <p class="mt-2 text-[10px] leading-6 text-muted-foreground">
+                        ابطال فقط برای فاکتور بدون پرداخت، برگشت، تهاتر یا تخصیص
+                        فعال مجاز است و موجودی و سند حسابداری را برمی‌گرداند.
+                    </p>
+                    <div class="mt-3 grid gap-1.5">
+                        <Label for="void_reason_purchase">دلیل ابطال</Label>
+                        <Input
+                            id="void_reason_purchase"
+                            v-model="voidForm.reason"
+                            placeholder="دلیل ابطال را وارد کنید"
+                        />
+                        <InputError
+                            :message="
+                                (voidForm.errors as Record<string, string>).void
+                            "
+                        />
+                    </div>
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        class="mt-3 h-10 w-full rounded-xl"
+                        :disabled="voidForm.processing"
+                        @click="voidInvoice"
+                    >
+                        <Trash2 class="size-4" />
+                        ثبت ابطال فاکتور
                     </Button>
                 </section>
 
