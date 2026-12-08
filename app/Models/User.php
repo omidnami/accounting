@@ -177,6 +177,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role->canTransferInventory();
     }
 
+    public function canManageWarehouses(): bool
+    {
+        return $this->role->canManageWarehouses();
+    }
+
     public function canManageSales(): bool
     {
         return $this->role->canManageSales();

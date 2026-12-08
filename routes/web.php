@@ -46,6 +46,7 @@ use App\Http\Controllers\TreasuryReversalController;
 use App\Http\Controllers\TreasuryTransferController;
 use App\Http\Controllers\TreasuryVoucherController;
 use App\Http\Controllers\UserManagementController;
+use App\Http\Controllers\WarehouseController;
 use App\Http\Middleware\EnsureFirstRunSetup;
 use Illuminate\Support\Facades\Route;
 
@@ -165,6 +166,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-transfers.store');
     Route::patch('active-branch', [ActiveBranchController::class, 'update'])
         ->name('branches.switch');
+    Route::resource('warehouses', WarehouseController::class)
+        ->except(['show']);
+    Route::patch('warehouses/{warehouse}/status', [WarehouseController::class, 'status'])
+        ->name('warehouses.status');
+
     Route::resource('branches', BranchManagementController::class)
         ->except(['show', 'destroy']);
     Route::patch('branches/{branch}/default', [

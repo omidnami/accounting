@@ -50,6 +50,7 @@ import {
 } from '@/routes/reports';
 import { index as sales } from '@/routes/sales';
 import { index as stockCounts } from '@/routes/stock-counts';
+import { index as warehouses } from '@/routes/warehouses';
 import { index as treasuryAccounts } from '@/routes/treasury-accounts';
 import { index as treasuryAllocations } from '@/routes/treasury-allocations';
 import { index as treasuryNettings } from '@/routes/treasury-nettings';
@@ -141,6 +142,10 @@ export function useMainNavigation(
                 {
                     title: 'کالا و موجودی',
                     href: products(),
+                },
+                {
+                    title: 'انبارها',
+                    href: warehouses(),
                 },
                 {
                     title: 'دسته‌بندی کالا',

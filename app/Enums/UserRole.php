@@ -55,6 +55,11 @@ enum UserRole: string
         return in_array($this, [self::Manager, self::Accountant, self::Warehouse], true);
     }
 
+    public function canManageWarehouses(): bool
+    {
+        return in_array($this, [self::Manager, self::Accountant], true);
+    }
+
     public function canManageSales(): bool
     {
         return in_array($this, [self::Manager, self::Accountant, self::Cashier], true);
