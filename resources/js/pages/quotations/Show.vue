@@ -2,6 +2,7 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import {
     ArrowRight,
+    Ban,
     CalendarDays,
     FileText,
     LockKeyhole,
@@ -15,6 +16,7 @@ import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
 import { index as quotationsIndex } from '@/routes/quotations';
 import {
+    cancel as cancelQuotation,
     convert as convertQuotation,
     destroy as destroyQuotation,
     edit as editQuotation,
@@ -71,6 +73,7 @@ const props = defineProps<{
     } | null;
     can_edit: boolean;
     can_convert: boolean;
+    can_cancel: boolean;
     can_delete: boolean;
 }>();
 
@@ -117,6 +120,14 @@ const convert = () => {
     router.post(convertQuotation(props.quotation.id).url, undefined, {
         preserveScroll: true,
     });
+};
+
+const cancel = () => {
+    if (!window.confirm('این پیش‌فاکتور لغو و رزرو موجودی آن آزاد شود؟')) {
+        return;
+    }
+
+    router.post(cancelQuotation(props.quotation.id).url);
 };
 
 const destroy = () => {
@@ -183,6 +194,16 @@ defineOptions({
                             <PencilLine class="size-4" />
                             ویرایش
                         </Link>
+                    </Button>
+                    <Button
+                        v-if="can_cancel"
+                        type="button"
+                        variant="outline"
+                        class="rounded-xl text-amber-700"
+                        @click="cancel"
+                    >
+                        <Ban class="size-4" />
+                        لغو پیش‌فاکتور
                     </Button>
                     <Button
                         v-if="can_delete"

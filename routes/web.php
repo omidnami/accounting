@@ -365,6 +365,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('quotations/{quotation}', [QuotationController::class, 'show'])->name('quotations.show');
     Route::post('quotations/{quotation}/convert', [QuotationController::class, 'convert'])
         ->name('quotations.convert');
+    Route::post('quotations/{quotation}/cancel', [QuotationController::class, 'cancel'])
+        ->name('quotations.cancel');
     Route::delete('quotations/{quotation}', [QuotationController::class, 'destroy'])
         ->name('quotations.destroy');
 

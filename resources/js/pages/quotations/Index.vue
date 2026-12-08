@@ -254,6 +254,12 @@ defineOptions({
                                     تبدیل‌شده
                                 </span>
                                 <span
+                                    v-else-if="quotation.status === 'cancelled'"
+                                    class="rounded-lg bg-slate-500/10 px-2 py-1 text-slate-600"
+                                >
+                                    لغوشده
+                                </span>
+                                <span
                                     v-else
                                     class="rounded-lg bg-amber-500/10 px-2 py-1 text-amber-700"
                                 >

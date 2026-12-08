@@ -158,6 +158,20 @@ it('updates the reservation when the quotation is edited', function () {
         ->toBe(1);
 });
 
+it('cancels a quotation and releases its reservation without deleting the document', function () {
+    $context = quotationContext();
+    $quotation = createQuotation($context, 3);
+    $sales = app(SalesService::class);
+    $cancelled = $sales->cancelQuotation($quotation, $context['manager']);
+
+    expect($cancelled->status)->toBe(InvoiceStatus::Cancelled)
+        ->and(Invoice::query()->whereKey($quotation->id)->exists())->toBeTrue()
+        ->and(InventoryReservation::query()->where('status', InventoryReservationStatus::Active)->count())->toBe(0)
+        ->and(InventoryReservation::query()->where('status', InventoryReservationStatus::Released)->count())->toBe(1)
+        ->and(fn () => $sales->convertQuotation($cancelled, $context['manager']))
+        ->toThrow(DomainException::class);
+});
+
 it('releases the reservation when a quotation is deleted', function () {
     $context = quotationContext();
     $quotation = createQuotation($context, 4);
@@ -289,6 +303,14 @@ it('renders quotation pages and supports create, convert and delete over HTTP', 
 
     expect(Invoice::query()->whereKey($second->id)->exists())->toBeFalse()
         ->and(InventoryReservation::query()->where('source_id', $second->id)->where('status', InventoryReservationStatus::Active)->exists())->toBeFalse();
+
+    $third = createQuotation($context, 1, '2026-05-05');
+    $this->actingAs($context['manager'])
+        ->post(route('quotations.cancel', $third))
+        ->assertRedirect(route('quotations.show', $third));
+
+    expect($third->refresh()->status)->toBe(InvoiceStatus::Cancelled)
+        ->and(InventoryReservation::query()->where('source_id', $third->id)->where('status', InventoryReservationStatus::Active)->exists())->toBeFalse();
 });
 
 it('protects quotations from roles without sales access', function () {

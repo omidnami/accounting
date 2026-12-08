@@ -296,6 +296,30 @@ class SalesService
         }, attempts: 3);
     }
 
+    public function cancelQuotation(Invoice $quotation, User $actor): Invoice
+    {
+        return DB::transaction(function () use ($quotation): Invoice {
+            $locked = Invoice::query()
+                ->whereKey($quotation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->type !== InvoiceType::Quotation
+                || $locked->status !== InvoiceStatus::Draft) {
+                throw new DomainException('فقط پیش‌فاکتور پیش‌نویس قابل لغو است.');
+            }
+
+            if ($locked->convertedInvoices()->exists()) {
+                throw new DomainException('پیش‌فاکتور تبدیل‌شده قابل لغو نیست.');
+            }
+
+            $this->reservations->releaseForSource($locked);
+            $locked->cancelDraft();
+
+            return $locked->refresh();
+        }, attempts: 3);
+    }
+
     public function convertQuotation(Invoice $quotation, User $actor): Invoice
     {
         return DB::transaction(function () use ($quotation, $actor): Invoice {

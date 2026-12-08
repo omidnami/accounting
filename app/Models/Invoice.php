@@ -381,6 +381,17 @@ class Invoice extends Model
         });
     }
 
+    public function cancelDraft(): self
+    {
+        if (! $this->exists || $this->status !== InvoiceStatus::Draft) {
+            throw new DomainException('فقط سند پیش‌نویس قابل لغو است.');
+        }
+
+        $this->transitionStatusTo(InvoiceStatus::Cancelled);
+
+        return $this;
+    }
+
     public function confirmDocument(): self
     {
         if (! $this->exists || $this->status !== InvoiceStatus::Draft) {

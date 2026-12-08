@@ -267,6 +267,7 @@ class QuotationController extends Controller
             ],
             'can_edit' => $quotation->status === InvoiceStatus::Draft && $converted === null,
             'can_convert' => $quotation->status === InvoiceStatus::Draft && $converted === null,
+            'can_cancel' => $quotation->status === InvoiceStatus::Draft && $converted === null,
             'can_delete' => $quotation->status === InvoiceStatus::Draft && $converted === null,
         ]);
     }
@@ -293,6 +294,30 @@ class QuotationController extends Controller
         ]);
 
         return to_route('sales.show', $invoice);
+    }
+
+    public function cancel(
+        Request $request,
+        Invoice $quotation,
+        SalesService $sales,
+    ): RedirectResponse {
+        abort_unless($request->user()?->canManageSales(), 403);
+        $this->assertQuotation($quotation);
+
+        try {
+            $sales->cancelQuotation($quotation, $request->user());
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages([
+                'quotation' => $exception->getMessage(),
+            ]);
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "پیش‌فاکتور {$quotation->invoice_number} لغو و رزرو آن آزاد شد.",
+        ]);
+
+        return to_route('quotations.show', $quotation);
     }
 
     public function destroy(
