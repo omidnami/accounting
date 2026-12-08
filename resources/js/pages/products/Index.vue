@@ -13,6 +13,7 @@ import {
     PencilLine,
     Search,
     ScanLine,
+    Upload,
     Warehouse,
 } from '@lucide/vue';
 import { reactive } from 'vue';
@@ -24,6 +25,7 @@ import {
     tracking as productTracking,
 } from '@/routes/products';
 import { cardex as inventoryCardex } from '@/routes/inventory';
+import { create as importProducts } from '@/routes/product-import';
 
 type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
 
@@ -234,12 +236,24 @@ defineOptions({
                         دفتر حرکات انبار ببینید.
                     </p>
                 </div>
-                <Button as-child class="h-11 rounded-xl px-5 shadow-md">
-                    <Link :href="createProduct()">
-                        <PackagePlus class="size-4" />
-                        کالای جدید
-                    </Link>
-                </Button>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        as-child
+                        variant="outline"
+                        class="h-11 rounded-xl px-5"
+                    >
+                        <Link :href="importProducts()">
+                            <Upload class="size-4" />
+                            ورود گروهی
+                        </Link>
+                    </Button>
+                    <Button as-child class="h-11 rounded-xl px-5 shadow-md">
+                        <Link :href="createProduct()">
+                            <PackagePlus class="size-4" />
+                            کالای جدید
+                        </Link>
+                    </Button>
+                </div>
             </div>
         </section>
 
