@@ -102,19 +102,22 @@ class ManualJournalService
             ->where('status', FiscalYearStatus::Open)
             ->first();
         $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
+        $controlCodes = $this->manualControlCodeMap($store);
         $accounts = Account::query()
             ->where('store_id', $store->id)
             ->where('level', AccountLevel::Subsidiary)
             ->where('is_active', true)
             ->orderBy('code')
             ->get()
-            ->map(function (Account $account) use ($inventoryCode): array {
-                $isManualAllowed = $account->code !== $inventoryCode;
-                $isOpeningAllowed = $isManualAllowed && in_array($account->type, [
-                    AccountType::Asset,
-                    AccountType::Liability,
-                    AccountType::Equity,
-                ], true);
+            ->map(function (Account $account) use ($inventoryCode, $controlCodes): array {
+                $controlKey = $controlCodes[$account->code] ?? null;
+                $isManualAllowed = $controlKey === null;
+                $isOpeningAllowed = $account->code !== $inventoryCode
+                    && in_array($account->type, [
+                        AccountType::Asset,
+                        AccountType::Liability,
+                        AccountType::Equity,
+                    ], true);
 
                 return [
                     'id' => $account->id,
@@ -124,6 +127,9 @@ class ManualJournalService
                     'normal_balance' => $account->normal_balance->value,
                     'requires_party' => $account->requires_party,
                     'can_use_manual' => $isManualAllowed,
+                    'manual_block_reason' => $controlKey === null
+                        ? null
+                        : $this->manualControlMessage($controlKey),
                     'can_use_opening' => $isOpeningAllowed,
                 ];
             })
@@ -579,6 +585,9 @@ class ManualJournalService
         }
 
         $inventoryCode = $this->settings->defaultAccountCode('inventory', $store->id);
+        $controlCodes = $kind === JournalEntryKind::Manual
+            ? $this->manualControlCodeMap($store)
+            : [];
         $dimensionTypeIds = collect($lines)
             ->flatMap(function (array $line): array {
                 $dimensions = $line['dimensions'] ?? [];
@@ -642,6 +651,14 @@ class ManualJournalService
 
             if (! $account) {
                 throw new DomainException('حساب یکی از ردیف‌های سند معتبر نیست.');
+            }
+
+            if ($kind === JournalEntryKind::Manual) {
+                $controlKey = $controlCodes[$account->code] ?? null;
+
+                if ($controlKey !== null) {
+                    throw new DomainException($this->manualControlMessage($controlKey));
+                }
             }
 
             if ($account->code === $inventoryCode) {
@@ -745,6 +762,57 @@ class ManualJournalService
         if ($postedActivity) {
             throw new DomainException('پس از ثبت گردش مالی، ایجاد مانده افتتاحیه مجاز نیست.');
         }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function manualControlCodeMap(Store $store): array
+    {
+        $keys = [
+            'cash',
+            'bank',
+            'card',
+            'accounts_receivable',
+            'accounts_payable',
+            'customer_advances',
+            'supplier_advances',
+            'inventory',
+            'goods_in_transit',
+            'vat_receivable',
+            'vat_payable',
+            'checks_receivable',
+            'checks_payable',
+            'opening_balance_equity',
+        ];
+        $map = [];
+
+        foreach ($keys as $key) {
+            try {
+                $code = $this->settings->defaultAccountCode($key, $store->id);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            if ($code !== '' && ! isset($map[$code])) {
+                $map[$code] = $key;
+            }
+        }
+
+        return $map;
+    }
+
+    private function manualControlMessage(string $key): string
+    {
+        return match ($key) {
+            'cash', 'bank', 'card' => 'حساب خزانه در سند دستی مجاز نیست؛ از دریافت/پرداخت، هزینه/سایر درآمد یا انتقال وجه استفاده کنید.',
+            'accounts_receivable', 'accounts_payable', 'customer_advances', 'supplier_advances' => 'حساب طرف‌حساب یا Advance در سند دستی مجاز نیست؛ از برگشت، تخصیص، تهاتر یا سند تعدیل طرف‌حساب استفاده کنید.',
+            'inventory', 'goods_in_transit' => 'حساب انبار یا کالای در راه در سند دستی مجاز نیست؛ از شمارش، تعدیل انبار، افتتاحیه یا انتقال استفاده کنید.',
+            'vat_receivable', 'vat_payable' => 'حساب مالیات در سند دستی مجاز نیست؛ از فاکتور خرید/فروش، برگشت یا گزارش مالیات استفاده کنید.',
+            'checks_receivable', 'checks_payable' => 'حساب چک در سند دستی مجاز نیست؛ از مسیر ثبت، تسویه یا برگشت چک استفاده کنید.',
+            'opening_balance_equity' => 'حساب افتتاحیه در سند دستی مجاز نیست؛ از سند مانده افتتاحیه استفاده کنید.',
+            default => 'این حساب کنترلی در سند دستی مجاز نیست؛ از سند تخصصی همان دامنه استفاده کنید.',
+        };
     }
 
     /**

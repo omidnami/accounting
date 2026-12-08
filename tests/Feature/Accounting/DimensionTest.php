@@ -158,7 +158,7 @@ it('stores dimensions submitted through a manual journal', function () {
     ['store' => $store, 'branch' => $branch, 'period' => $period] = dimensionContext();
     $user = User::factory()->create();
     $user->forceFill(['role' => 'manager'])->save();
-    $cash = Account::query()->where('store_id', $store->id)->where('code', '1101')->firstOrFail();
+    $prepaid = Account::query()->where('store_id', $store->id)->where('code', '1105')->firstOrFail();
     $sales = Account::query()->where('store_id', $store->id)->where('code', '4101')->firstOrFail();
     $projectType = DimensionType::query()->where('code', 'project')->firstOrFail();
     $project = DimensionValue::query()->create([
@@ -178,7 +178,7 @@ it('stores dimensions submitted through a manual journal', function () {
         'description' => 'سند دستی با تفصیلی',
         'lines' => [
             [
-                'account_id' => $cash->id,
+                'account_id' => $prepaid->id,
                 'debit' => '50',
                 'credit' => '0',
                 'dimensions' => [
@@ -189,7 +189,7 @@ it('stores dimensions submitted through a manual journal', function () {
         ],
     ], $user, $branch);
 
-    $line = $entry->lines()->where('account_id', $cash->id)->firstOrFail();
+    $line = $entry->lines()->where('account_id', $prepaid->id)->firstOrFail();
 
     expect($line->dimensions()->where('dimension_type_id', $projectType->id)->exists())->toBeTrue();
 });

@@ -35,6 +35,17 @@ class ManualJournalRequest extends FormRequest
             'lines.*.debit' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'lines.*.credit' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'lines.*.description' => ['nullable', 'string', 'max:500'],
+            'lines.*.dimensions' => ['nullable', 'array', 'max:10'],
+            'lines.*.dimensions.*.dimension_type_id' => [
+                'required',
+                'integer',
+                'exists:dimension_types,id',
+            ],
+            'lines.*.dimensions.*.dimension_value_id' => [
+                'required',
+                'integer',
+                'exists:dimension_values,id',
+            ],
         ];
     }
 

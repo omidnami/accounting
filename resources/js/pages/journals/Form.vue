@@ -30,6 +30,7 @@ type AccountOption = {
     normal_balance: 'debit' | 'credit';
     requires_party: boolean;
     can_use_manual: boolean;
+    manual_block_reason: string | null;
     can_use_opening: boolean;
 };
 type PartyOption = { id: number; code: string; name: string };
@@ -367,6 +368,14 @@ defineOptions({
                         </h2>
                         <p class="mt-1 text-[10px] text-muted-foreground">
                             هر ردیف فقط بدهکار یا بستانکار دارد.
+                        </p>
+                        <p
+                            v-if="!isOpening"
+                            class="mt-2 max-w-3xl rounded-lg bg-amber-500/10 px-3 py-2 text-[10px] leading-5 text-amber-800"
+                        >
+                            حساب‌های خزانه، دریافتنی/پرداختنی، Advance، انبار،
+                            مالیات و چک در سند دستی مجاز نیستند؛ برای این
+                            حساب‌ها از سند تخصصی همان دامنه استفاده کنید.
                         </p>
                     </div>
                     <Button

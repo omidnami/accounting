@@ -45,6 +45,7 @@ function manualJournalContext(): array
         'store' => $store,
         'fiscal_year' => $fiscalYear,
         'cash' => $settings->defaultAccount('cash', $store->id),
+        'manual_account' => $settings->defaultAccount('prepaid_expenses', $store->id),
         'capital' => $capital,
         'sales' => $settings->defaultAccount('sales', $store->id),
         'inventory' => $settings->defaultAccount('inventory', $store->id),
@@ -85,7 +86,7 @@ it('creates and posts a balanced manual journal through the official path', func
         $context['store'],
         manualJournalPayload($context['fiscal_year'], JournalEntryKind::Manual->value, [
             [
-                'account_id' => $context['cash']->id,
+                'account_id' => $context['manual_account']->id,
                 'debit' => 1_250_000,
                 'credit' => 0,
             ],
@@ -110,6 +111,42 @@ it('creates and posts a balanced manual journal through the official path', func
         ->and($posted->posted_at)->not->toBeNull();
 });
 
+it('rejects control accounts in manual journals and exposes the guidance', function () {
+    $context = manualJournalContext();
+    $manager = manualJournalUser(UserRole::Manager);
+    $service = app(ManualJournalService::class);
+    $account = fn (string $code): Account => Account::query()
+        ->where('store_id', $context['store']->id)
+        ->where('code', $code)
+        ->firstOrFail();
+    $controlAccounts = [
+        $context['cash'],
+        $context['inventory'],
+        $account('1103'),
+        $account('1106'),
+        $account('1107'),
+        $account('2101'),
+    ];
+
+    foreach ($controlAccounts as $controlAccount) {
+        expect(fn () => $service->createDraft(
+            $context['store'],
+            manualJournalPayload($context['fiscal_year'], JournalEntryKind::Manual->value, [
+                ['account_id' => $controlAccount->id, 'debit' => 100, 'credit' => 0],
+                ['account_id' => $context['capital']->id, 'debit' => 0, 'credit' => 100],
+            ]),
+            $manager,
+        ))->toThrow(DomainException::class);
+    }
+
+    $options = $service->formOptions($context['store']);
+    $cash = collect($options['accounts'])->firstWhere('id', $context['cash']->id);
+
+    expect($cash['can_use_manual'])->toBeFalse()
+        ->and($cash['manual_block_reason'])->toContain('خزانه')
+        ->and($cash['can_use_opening'])->toBeTrue();
+});
+
 it('updates and deletes a manual journal draft', function () {
     $context = manualJournalContext();
     $manager = manualJournalUser(UserRole::Manager);
@@ -117,7 +154,7 @@ it('updates and deletes a manual journal draft', function () {
     $draft = $service->createDraft(
         $context['store'],
         manualJournalPayload($context['fiscal_year'], JournalEntryKind::Manual->value, [
-            ['account_id' => $context['cash']->id, 'debit' => 100, 'credit' => 0],
+            ['account_id' => $context['manual_account']->id, 'debit' => 100, 'credit' => 0],
             ['account_id' => $context['capital']->id, 'debit' => 0, 'credit' => 100],
         ]),
         $manager,
@@ -130,7 +167,7 @@ it('updates and deletes a manual journal draft', function () {
             $context['fiscal_year'],
             JournalEntryKind::Manual->value,
             [
-                ['account_id' => $context['cash']->id, 'debit' => 250, 'credit' => 0],
+                ['account_id' => $context['manual_account']->id, 'debit' => 250, 'credit' => 0],
                 ['account_id' => $context['capital']->id, 'debit' => 0, 'credit' => 250],
             ],
         ),
@@ -150,7 +187,7 @@ it('keeps the journal kind immutable after creation', function () {
     $draft = app(ManualJournalService::class)->createDraft(
         $context['store'],
         manualJournalPayload($context['fiscal_year'], JournalEntryKind::Manual->value, [
-            ['account_id' => $context['cash']->id, 'debit' => 100, 'credit' => 0],
+            ['account_id' => $context['manual_account']->id, 'debit' => 100, 'credit' => 0],
             ['account_id' => $context['capital']->id, 'debit' => 0, 'credit' => 100],
         ]),
         $manager,
@@ -256,7 +293,7 @@ it('blocks an opening balance after posted activity', function () {
     $manual = $service->createDraft(
         $context['store'],
         manualJournalPayload($context['fiscal_year'], JournalEntryKind::Manual->value, [
-            ['account_id' => $context['cash']->id, 'debit' => 100, 'credit' => 0],
+            ['account_id' => $context['manual_account']->id, 'debit' => 100, 'credit' => 0],
             ['account_id' => $context['capital']->id, 'debit' => 0, 'credit' => 100],
         ]),
         $manager,
@@ -285,7 +322,7 @@ it('renders the manual journal interface and stores Persian amounts', function (
         JournalEntryKind::Manual->value,
         [
             [
-                'account_id' => $context['cash']->id,
+                'account_id' => $context['manual_account']->id,
                 'debit' => '۱۲٬۵۰۰٫۰۰',
                 'credit' => '۰',
             ],
