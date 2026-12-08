@@ -91,6 +91,7 @@ type Props = {
         id: number;
         invoice_number: string;
         type: string;
+        warehouse_id: number | null;
         invoice_date: string;
         due_date: string | null;
         status: SaleStatus;
@@ -134,6 +135,7 @@ type Props = {
 const props = defineProps<Props>();
 const form = useForm({
     warehouse_id:
+        props.invoice.warehouse_id?.toString() ??
         props.warehouses
             .find((warehouse) => warehouse.is_default)
             ?.id.toString() ??

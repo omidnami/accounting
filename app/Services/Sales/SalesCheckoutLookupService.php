@@ -2,9 +2,11 @@
 
 namespace App\Services\Sales;
 
+use App\Enums\InventoryReservationStatus;
 use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\InventoryBatchBalance;
+use App\Models\InventoryReservation;
 use App\Models\Product;
 use App\Services\Inventory\UnitConversionService;
 use App\Support\BusinessClock;
@@ -85,6 +87,12 @@ class SalesCheckoutLookupService
             ->whereColumn('inventory_balances.product_id', 'products.id')
             ->where('inventory_balances.store_id', $storeId)
             ->where('inventory_balances.warehouse_id', $warehouseId);
+        $reserved = InventoryReservation::query()
+            ->selectRaw('COALESCE(SUM(inventory_reservations.quantity), 0)')
+            ->whereColumn('inventory_reservations.product_id', 'products.id')
+            ->where('inventory_reservations.store_id', $storeId)
+            ->where('inventory_reservations.warehouse_id', $warehouseId)
+            ->where('inventory_reservations.status', InventoryReservationStatus::Active);
         $expired = InventoryBatchBalance::query()
             ->join('product_batches', 'product_batches.id', '=', 'inventory_batch_balances.product_batch_id')
             ->selectRaw('COALESCE(SUM(inventory_batch_balances.quantity), 0)')
@@ -96,6 +104,7 @@ class SalesCheckoutLookupService
         return Product::query()
             ->select('products.*')
             ->selectSub($stock, 'stock_quantity')
+            ->selectSub($reserved, 'reserved_quantity')
             ->selectSub($expired, 'expired_quantity')
             ->where('is_active', true)
             ->whereDoesntHave('variants')
@@ -129,8 +138,24 @@ class SalesCheckoutLookupService
                 'item_type' => $product->item_type,
                 'stock_quantity' => Decimal::normalize(
                     Decimal::subtract(
-                        $product->getAttribute('stock_quantity') ?? 0,
-                        $product->getAttribute('expired_quantity') ?? 0,
+                        Decimal::subtract(
+                            $product->getAttribute('stock_quantity') ?? 0,
+                            $product->getAttribute('expired_quantity') ?? 0,
+                            Decimal::QUANTITY_SCALE,
+                        ),
+                        $product->getAttribute('reserved_quantity') ?? 0,
+                        Decimal::QUANTITY_SCALE,
+                    ),
+                    Decimal::QUANTITY_SCALE,
+                ),
+                'available_quantity' => Decimal::normalize(
+                    Decimal::subtract(
+                        Decimal::subtract(
+                            $product->getAttribute('stock_quantity') ?? 0,
+                            $product->getAttribute('expired_quantity') ?? 0,
+                            Decimal::QUANTITY_SCALE,
+                        ),
+                        $product->getAttribute('reserved_quantity') ?? 0,
                         Decimal::QUANTITY_SCALE,
                     ),
                     Decimal::QUANTITY_SCALE,

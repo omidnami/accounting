@@ -29,6 +29,11 @@ import {
     store as storeSale,
     update as updateSale,
 } from '@/routes/sales';
+import {
+    index as quotationsIndex,
+    store as storeQuotation,
+    update as updateQuotation,
+} from '@/routes/quotations';
 
 type CustomerOption = {
     id: number;
@@ -58,6 +63,7 @@ type ProductOption = {
     tax_rate: string;
     item_type: 'stock' | 'non_stock' | 'service';
     stock_quantity: string;
+    available_quantity?: string;
 };
 
 type SaleLine = {
@@ -71,6 +77,7 @@ type SaleLine = {
     unit_factor: string;
     base_unit: string;
     stock_quantity: string;
+    available_quantity: string;
     quantity: string;
     unit_price: string;
     discount_amount: string;
@@ -90,6 +97,7 @@ type SaleInvoiceItem = {
     base_quantity: string;
     base_unit: string;
     stock_quantity: string;
+    available_quantity?: string;
     quantity: string;
     unit_price: string;
     discount_amount: string;
@@ -112,6 +120,7 @@ type SaleInvoice = {
 };
 
 const props = defineProps<{
+    document_type?: 'sales' | 'quotation';
     invoice: SaleInvoice | null;
     defaults: {
         invoice_date: string;
@@ -136,6 +145,7 @@ const props = defineProps<{
 }>();
 
 const isEditing = computed(() => props.invoice !== null);
+const isQuotation = computed(() => props.document_type === 'quotation');
 const lineFromInvoice = (item: SaleInvoiceItem): SaleLine => ({
     row_id: `invoice-item-${item.id}`,
     product_id: item.product_id,
@@ -147,6 +157,7 @@ const lineFromInvoice = (item: SaleInvoiceItem): SaleLine => ({
     unit_factor: item.conversion_factor_snapshot ?? '1',
     base_unit: item.base_unit ?? item.unit,
     stock_quantity: item.stock_quantity,
+    available_quantity: item.available_quantity ?? item.stock_quantity,
     quantity: item.quantity,
     unit_price: item.unit_price,
     discount_amount: item.discount_amount,
@@ -254,7 +265,7 @@ const invalidStockLine = computed(() =>
     form.items.find(
         (line) =>
             line.item_type === 'stock' &&
-            lineBaseQuantity(line) > parseNumber(line.stock_quantity),
+            lineBaseQuantity(line) > parseNumber(line.available_quantity),
     ),
 );
 
@@ -399,6 +410,8 @@ const addProduct = (product: ProductOption) => {
         unit_factor: defaultUnit?.conversion_factor_to_base ?? '1',
         base_unit: product.unit,
         stock_quantity: product.stock_quantity,
+        available_quantity:
+            product.available_quantity ?? product.stock_quantity,
         item_type: product.item_type,
         quantity: '1',
         unit_price: product.sale_price,
@@ -463,13 +476,13 @@ const submit = () => {
     const invalid = invalidStockLine.value;
 
     if (invalid) {
+        const available = parseNumber(invalid.available_quantity);
         const maxInLineUnit =
-            parseNumber(invalid.stock_quantity) /
-            parseNumber(invalid.unit_factor || '1');
+            available / parseNumber(invalid.unit_factor || '1');
         clientError.value =
-            parseNumber(invalid.stock_quantity) <= 0
-                ? `کالای «${invalid.name}» در انبار موجود نیست.`
-                : `موجودی «${invalid.name}» کافی نیست؛ حداکثر ${quantity.format(maxInLineUnit)} ${invalid.unit}.`;
+            available <= 0
+                ? `کالای «${invalid.name}» موجودی قابل فروش ندارد.`
+                : `موجودی قابل فروش «${invalid.name}» کافی نیست؛ حداکثر ${quantity.format(maxInLineUnit)} ${invalid.unit}.`;
         return;
     }
 
@@ -487,11 +500,15 @@ const submit = () => {
     }));
 
     if (props.invoice) {
-        form.put(updateSale(props.invoice.id).url, {
-            preserveScroll: true,
-        });
+        form.put(
+            (isQuotation.value
+                ? updateQuotation(props.invoice.id)
+                : updateSale(props.invoice.id)
+            ).url,
+            { preserveScroll: true },
+        );
     } else {
-        form.post(storeSale().url, {
+        form.post((isQuotation.value ? storeQuotation() : storeSale()).url, {
             preserveScroll: true,
         });
     }
@@ -516,7 +533,11 @@ defineOptions({
 <template>
     <Head
         :title="
-            invoice ? `ویرایش پیش‌نویس ${invoice.invoice_number}` : 'فروش جدید'
+            invoice
+                ? `${isQuotation ? 'ویرایش پیش‌فاکتور' : 'ویرایش پیش‌نویس'} ${invoice.invoice_number}`
+                : isQuotation
+                  ? 'پیش‌فاکتور جدید'
+                  : 'فروش جدید'
         "
     />
 
@@ -530,13 +551,19 @@ defineOptions({
                 <div>
                     <div class="mb-3 flex items-center gap-2 text-primary">
                         <ShoppingCart class="size-5" />
-                        <span class="text-xs font-bold">صندوق فروش</span>
+                        <span class="text-xs font-bold">{{
+                            isQuotation ? 'پیش‌فاکتور' : 'صندوق فروش'
+                        }}</span>
                     </div>
                     <h1 class="text-2xl font-black tracking-tight sm:text-3xl">
                         {{
-                            isEditing
-                                ? 'ویرایش پیش‌نویس فاکتور فروش'
-                                : 'ساخت پیش‌نویس فاکتور فروش'
+                            isQuotation
+                                ? isEditing
+                                    ? 'ویرایش پیش‌فاکتور'
+                                    : 'ساخت پیش‌فاکتور'
+                                : isEditing
+                                  ? 'ویرایش پیش‌نویس فاکتور فروش'
+                                  : 'ساخت پیش‌نویس فاکتور فروش'
                         }}
                     </h1>
                     <p
@@ -549,12 +576,23 @@ defineOptions({
                     <p
                         class="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground"
                     >
-                        سال مالی {{ defaults.fiscal_year.title }} · تأیید نهایی
-                        موجودی، اعتبار مشتری و سند در صفحه فاکتور انجام می‌شود.
+                        <template v-if="isQuotation">
+                            سال مالی {{ defaults.fiscal_year.title }} · با ثبت
+                            پیش‌فاکتور، موجودی کالا رزرو می‌شود؛ خروج انبار و
+                            سند حسابداری فقط هنگام تأیید فاکتور تبدیل‌شده ثبت
+                            می‌شود.
+                        </template>
+                        <template v-else>
+                            سال مالی {{ defaults.fiscal_year.title }} · تأیید
+                            نهایی موجودی، اعتبار مشتری و سند در صفحه فاکتور
+                            انجام می‌شود.
+                        </template>
                     </p>
                 </div>
                 <Button as-child variant="outline" class="w-fit rounded-xl">
-                    <Link :href="salesIndex()">
+                    <Link
+                        :href="isQuotation ? quotationsIndex() : salesIndex()"
+                    >
                         <ArrowRight class="size-4" />
                         بازگشت
                     </Link>
@@ -905,11 +943,13 @@ defineOptions({
                                         <span dir="ltr" class="font-mono">{{
                                             line.code
                                         }}</span>
-                                        <span>موجودی:</span>
+                                        <span>قابل فروش:</span>
                                         <span class="font-semibold">
                                             {{
                                                 quantity.format(
-                                                    Number(line.stock_quantity),
+                                                    Number(
+                                                        line.available_quantity,
+                                                    ),
                                                 )
                                             }}
                                             {{ line.base_unit }}
@@ -1191,10 +1231,18 @@ defineOptions({
                     </div>
 
                     <div
-                        v-if="clientError || fieldError('sale')"
+                        v-if="
+                            clientError ||
+                            fieldError('sale') ||
+                            fieldError('quotation')
+                        "
                         class="mt-4 rounded-xl bg-red-500/10 px-3 py-2.5 text-[10px] leading-5 text-red-700 dark:text-red-300"
                     >
-                        {{ clientError || fieldError('sale') }}
+                        {{
+                            clientError ||
+                            fieldError('sale') ||
+                            fieldError('quotation')
+                        }}
                     </div>
 
                     <Button
@@ -1205,9 +1253,13 @@ defineOptions({
                         <Spinner v-if="form.processing" />
                         <ShoppingCart v-else class="size-4" />
                         {{
-                            isEditing
-                                ? 'ذخیره تغییرات فروش'
-                                : 'ثبت پیش‌نویس فروش'
+                            isQuotation
+                                ? isEditing
+                                    ? 'ذخیره تغییرات پیش‌فاکتور'
+                                    : 'ثبت پیش‌فاکتور و رزرو موجودی'
+                                : isEditing
+                                  ? 'ذخیره تغییرات فروش'
+                                  : 'ثبت پیش‌نویس فروش'
                         }}
                     </Button>
                 </section>
@@ -1216,9 +1268,16 @@ defineOptions({
                     class="rounded-2xl border border-primary/15 bg-primary/[.045] p-4"
                 >
                     <p class="text-[10px] leading-6 text-muted-foreground">
-                        این مرحله فقط پیش‌نویس می‌سازد. خروج انبار، بهای
-                        تمام‌شدهٔ کالای فروش‌رفته، مطالبات و سند حسابداری هنگام
-                        تأیید نهایی و به‌صورت یکپارچه ثبت می‌شوند.
+                        <template v-if="isQuotation">
+                            این مرحله پیش‌فاکتور می‌سازد و موجودی قابل فروش را
+                            رزرو می‌کند؛ بدون سند حسابداری و بدون خروج انبار.
+                            حذف یا لغو پیش‌فاکتور، رزرو را آزاد می‌کند.
+                        </template>
+                        <template v-else>
+                            این مرحله فقط پیش‌نویس می‌سازد. خروج انبار، بهای
+                            تمام‌شدهٔ کالای فروش‌رفته، مطالبات و سند حسابداری
+                            هنگام تأیید نهایی و به‌صورت یکپارچه ثبت می‌شوند.
+                        </template>
                     </p>
                 </section>
             </aside>

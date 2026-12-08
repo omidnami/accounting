@@ -50,6 +50,8 @@ class Invoice extends Model
         'customer_id',
         'supplier_id',
         'parent_invoice_id',
+        'source_quotation_id',
+        'warehouse_id',
         'currency_id',
         'cost_center_dimension_value_id',
         'profit_center_dimension_value_id',
@@ -219,6 +221,24 @@ class Invoice extends Model
     public function childInvoices(): HasMany
     {
         return $this->hasMany(self::class, 'parent_invoice_id');
+    }
+
+    /** @return BelongsTo<self, $this> */
+    public function sourceQuotation(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'source_quotation_id');
+    }
+
+    /** @return HasMany<self, $this> */
+    public function convertedInvoices(): HasMany
+    {
+        return $this->hasMany(self::class, 'source_quotation_id');
+    }
+
+    /** @return BelongsTo<Warehouse, $this> */
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class);
     }
 
     /**

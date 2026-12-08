@@ -35,6 +35,7 @@ use App\Http\Controllers\ProductPriceUpdateController;
 use App\Http\Controllers\ProductTrackingController;
 use App\Http\Controllers\PurchaseInvoiceController;
 use App\Http\Controllers\PurchaseLookupController;
+use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\ReportExportController;
 use App\Http\Controllers\ReturnRefundController;
 use App\Http\Controllers\SalesInvoiceController;
@@ -354,6 +355,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('payments/create', [SupplierPaymentController::class, 'create'])->name('payments.create');
     Route::post('payments', [SupplierPaymentController::class, 'store'])->name('payments.store');
     Route::get('payments/{payment}', [SupplierPaymentController::class, 'show'])->name('payments.show');
+    Route::get('quotations', [QuotationController::class, 'index'])->name('quotations.index');
+    Route::get('quotations/create', [QuotationController::class, 'create'])->name('quotations.create');
+    Route::post('quotations', [QuotationController::class, 'store'])->name('quotations.store');
+    Route::get('quotations/{quotation}/edit', [QuotationController::class, 'edit'])
+        ->name('quotations.edit');
+    Route::put('quotations/{quotation}', [QuotationController::class, 'update'])
+        ->name('quotations.update');
+    Route::get('quotations/{quotation}', [QuotationController::class, 'show'])->name('quotations.show');
+    Route::post('quotations/{quotation}/convert', [QuotationController::class, 'convert'])
+        ->name('quotations.convert');
+    Route::delete('quotations/{quotation}', [QuotationController::class, 'destroy'])
+        ->name('quotations.destroy');
+
     Route::get('sales', [SalesInvoiceController::class, 'index'])->name('sales.index');
     Route::get('sales/create', [SalesInvoiceController::class, 'create'])->name('sales.create');
     Route::post('sales', [SalesInvoiceController::class, 'store'])->name('sales.store');

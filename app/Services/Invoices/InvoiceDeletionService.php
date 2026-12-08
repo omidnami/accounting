@@ -7,11 +7,16 @@ use App\Enums\InvoiceType;
 use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Services\Inventory\InventoryReservationService;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
 class InvoiceDeletionService
 {
+    public function __construct(
+        private readonly InventoryReservationService $reservations,
+    ) {}
+
     public function deleteDraft(
         Invoice $invoice,
         InvoiceType $type,
@@ -34,6 +39,11 @@ class InvoiceDeletionService
                 throw new DomainException('فقط پیش‌نویس فاکتور قابل حذف است.');
             }
 
+            if ($locked->type === InvoiceType::Quotation
+                && Invoice::query()->where('source_quotation_id', $locked->id)->exists()) {
+                throw new DomainException('این پیش‌فاکتور به فاکتور تبدیل شده و قابل حذف نیست.');
+            }
+
             $hasDependencies = JournalEntry::query()
                 ->where('source_type', $locked->getMorphClass())
                 ->where('source_id', $locked->id)
@@ -50,6 +60,21 @@ class InvoiceDeletionService
                 throw new DomainException(
                     'این فاکتور سابقهٔ مالی یا انباری دارد و حذف پیش‌نویس آن مجاز نیست.',
                 );
+            }
+
+            if ($locked->source_quotation_id !== null) {
+                $quotation = Invoice::query()
+                    ->whereKey($locked->source_quotation_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($quotation !== null && $quotation->status === InvoiceStatus::Draft) {
+                    $this->reservations->reassignSource($locked, $quotation);
+                } else {
+                    $this->reservations->releaseForSource($locked);
+                }
+            } else {
+                $this->reservations->releaseForSource($locked);
             }
 
             $locked->delete();

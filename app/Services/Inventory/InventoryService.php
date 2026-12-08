@@ -26,6 +26,7 @@ class InventoryService
 {
     public function __construct(
         private readonly UnitConversionService $units,
+        private readonly InventoryReservationService $reservations,
     ) {}
 
     /**
@@ -69,6 +70,7 @@ class InventoryService
             serialNumbers: $serialNumbers,
             batchAllocations: $batchAllocations,
             serialIds: $serialIds,
+            reservationSource: null,
         ), attempts: 3);
     }
 
@@ -90,6 +92,7 @@ class InventoryService
         array $serialIds = [],
         array $batchAllocations = [],
         string|int|float|null $exactTotalCost = null,
+        ?Model $reservationSource = null,
     ): InventoryMovement {
         return DB::transaction(fn (): InventoryMovement => $this->move(
             warehouseId: $warehouseId,
@@ -109,6 +112,7 @@ class InventoryService
             serialNumbers: [],
             batchAllocations: $batchAllocations,
             serialIds: $serialIds,
+            reservationSource: $reservationSource,
         ), attempts: 3);
     }
 
@@ -167,6 +171,7 @@ class InventoryService
                 serialNumbers: [],
                 batchAllocations: [],
                 serialIds: [],
+                reservationSource: null,
             );
 
             $batchAllocations = InventoryMovementBatch::query()
@@ -202,6 +207,7 @@ class InventoryService
                 serialNumbers: [],
                 batchAllocations: $batchAllocations,
                 serialIds: $serialIds,
+                reservationSource: null,
             );
 
             return ['out' => $out, 'in' => $in];
@@ -231,6 +237,7 @@ class InventoryService
         array $serialNumbers,
         array $batchAllocations,
         array $serialIds,
+        ?Model $reservationSource,
     ): InventoryMovement {
         $normalizedQuantity = Decimal::normalize($quantity, Decimal::QUANTITY_SCALE);
         $normalizedMovementDate = CarbonImmutable::parse($movementDate)->toDateString();
@@ -331,6 +338,29 @@ class InventoryService
             ->where('product_id', $product->id)
             ->lockForUpdate()
             ->firstOrFail();
+
+        if ($direction === InventoryDirection::Out) {
+            $reserved = $this->reservations->activeQuantity(
+                $warehouse->id,
+                $product->id,
+                $reservationSource,
+            );
+            $available = Decimal::subtract(
+                $balance->quantity,
+                $reserved,
+                Decimal::QUANTITY_SCALE,
+            );
+
+            if (Decimal::compare($available, $normalizedQuantity, Decimal::QUANTITY_SCALE) < 0) {
+                if (Decimal::compare($balance->quantity, '0', Decimal::QUANTITY_SCALE) <= 0) {
+                    throw new DomainException('کالا در انبار موجود نیست.');
+                }
+
+                throw new DomainException(
+                    'موجودی کافی نیست؛ موجودی قابل استفاده: '.$available.'.',
+                );
+            }
+        }
 
         $movementValues = match (true) {
             $direction === InventoryDirection::In => $this->calculateInbound(

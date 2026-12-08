@@ -20,6 +20,7 @@ use App\Services\Accounting\Contracts\PostingAuthorizationContext;
 use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
+use App\Services\Inventory\InventoryReservationService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\UnitConversionService;
 use App\Services\Parties\DocumentPartyRoleService;
@@ -43,6 +44,7 @@ class SalesService
         private readonly PartySnapshotService $partySnapshots,
         private readonly DocumentPartyRoleService $documentRoles,
         private readonly UnitConversionService $units,
+        private readonly InventoryReservationService $reservations,
     ) {}
 
     /**
@@ -54,9 +56,17 @@ class SalesService
         array $items,
         ?string $idempotencyKey = null,
         bool $forceProductTaxRate = false,
+        InvoiceType $type = InvoiceType::Sales,
     ): Invoice {
+        if (! in_array($type, [InvoiceType::Sales, InvoiceType::Quotation], true)) {
+            throw new DomainException('فقط فاکتور فروش یا پیش‌فاکتور قابل ایجاد است.');
+        }
+
         $requestPayload = $this->draftRequestPayload($attributes, $items, ignoreProductTaxRate: $forceProductTaxRate);
-        $requestHash = IdempotencyHasher::hash('sales.draft', $requestPayload);
+        $requestHash = IdempotencyHasher::hash(
+            $type === InvoiceType::Quotation ? 'quotation.draft' : 'sales.draft',
+            $requestPayload,
+        );
 
         try {
             return DB::transaction(function () use (
@@ -66,6 +76,7 @@ class SalesService
                 $requestHash,
                 $requestPayload,
                 $forceProductTaxRate,
+                $type,
             ): Invoice {
                 unset($attributes['status']);
 
@@ -81,7 +92,11 @@ class SalesService
                 }
 
                 if ($items === []) {
-                    throw new DomainException('فاکتور فروش باید حداقل یک قلم داشته باشد.');
+                    throw new DomainException(
+                        $type === InvoiceType::Quotation
+                            ? 'پیش‌فاکتور باید حداقل یک قلم داشته باشد.'
+                            : 'فاکتور فروش باید حداقل یک قلم داشته باشد.',
+                    );
                 }
 
                 if ($forceProductTaxRate) {
@@ -112,7 +127,9 @@ class SalesService
                         (int) $attributes['store_id'],
                         (int) $attributes['branch_id'],
                         (int) $attributes['fiscal_year_id'],
-                        DocumentType::SalesInvoice,
+                        $type === InvoiceType::Quotation
+                            ? DocumentType::Quotation
+                            : DocumentType::SalesInvoice,
                     );
                 }
 
@@ -121,7 +138,7 @@ class SalesService
                     'idempotency_key' => $idempotencyKey,
                     'idempotency_request_hash' => $requestHash,
                     'party_snapshot' => $this->partySnapshots->capture($customer->party),
-                    'type' => InvoiceType::Sales,
+                    'type' => $type,
                     'supplier_id' => null,
                     'customer_id' => $customer->id,
                     'subtotal' => '0.00',
@@ -133,6 +150,20 @@ class SalesService
                 $invoice->forceFill(
                     $this->replaceDraftItems($invoice, $items),
                 )->save();
+
+                if ($type === InvoiceType::Quotation) {
+                    $warehouseId = (int) ($attributes['warehouse_id'] ?? 0);
+
+                    if ($warehouseId <= 0) {
+                        throw new DomainException('برای پیش‌فاکتور، انبار رزرو الزامی است.');
+                    }
+
+                    $this->reservations->sync(
+                        $invoice,
+                        $warehouseId,
+                        $attributes['created_by'] ?? null,
+                    );
+                }
 
                 return $invoice->refresh()->load('items');
             }, attempts: 3);
@@ -176,8 +207,9 @@ class SalesService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($invoice->type !== InvoiceType::Sales || $invoice->status !== InvoiceStatus::Draft) {
-                throw new DomainException('فقط پیش‌نویس فاکتور فروش قابل ویرایش است.');
+            if (! in_array($invoice->type, [InvoiceType::Sales, InvoiceType::Quotation], true)
+                || $invoice->status !== InvoiceStatus::Draft) {
+                throw new DomainException('فقط پیش‌نویس فاکتور فروش یا پیش‌فاکتور قابل ویرایش است.');
             }
 
             foreach (['store_id', 'branch_id', 'fiscal_year_id'] as $scopeField) {
@@ -227,6 +259,10 @@ class SalesService
                 'customer_id' => $customer->id,
                 'invoice_number' => $invoice->invoice_number,
                 'parent_invoice_id' => $invoice->parent_invoice_id,
+                'source_quotation_id' => $invoice->source_quotation_id,
+                'warehouse_id' => array_key_exists('warehouse_id', $attributes)
+                    ? ($attributes['warehouse_id'] === null ? null : (int) $attributes['warehouse_id'])
+                    : $invoice->warehouse_id,
                 'invoice_date' => (string) $attributes['invoice_date'],
                 'due_date' => $attributes['due_date'] ?? null,
                 'notes' => $attributes['notes'] ?? null,
@@ -246,7 +282,76 @@ class SalesService
                 'idempotency_request_hash' => $requestHash,
             ])->save();
 
+            $reservationWarehouseId = $invoice->type === InvoiceType::Quotation
+                ? (int) ($updatedAttributes['warehouse_id'] ?? 0)
+                : ($this->reservations->hasActiveForSource($invoice)
+                    ? (int) $invoice->warehouse_id
+                    : 0);
+
+            if ($reservationWarehouseId > 0) {
+                $this->reservations->sync($invoice, $reservationWarehouseId, $invoice->created_by);
+            }
+
             return $invoice->refresh()->load('items');
+        }, attempts: 3);
+    }
+
+    public function convertQuotation(Invoice $quotation, User $actor): Invoice
+    {
+        return DB::transaction(function () use ($quotation, $actor): Invoice {
+            $locked = Invoice::query()
+                ->whereKey($quotation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->type !== InvoiceType::Quotation
+                || $locked->status !== InvoiceStatus::Draft) {
+                throw new DomainException('فقط پیش‌فاکتور پیش‌نویس قابل تبدیل به فاکتور است.');
+            }
+
+            $existing = Invoice::query()
+                ->where('source_quotation_id', $locked->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing !== null) {
+                return $existing->load(['items', 'customer.party']);
+            }
+
+            $locked->load('items');
+            $items = $locked->items->map(fn (InvoiceItem $item): array => [
+                'product_id' => (int) $item->product_id,
+                'unit_of_measure_id' => $item->unit_of_measure_id,
+                'quantity' => $item->quantity,
+                'unit_price' => $item->unit_price,
+                'discount_amount' => $item->discount_amount,
+                'tax_rate' => $item->tax_rate,
+            ])->values()->all();
+
+            $invoice = $this->createDraft(
+                [
+                    'store_id' => (int) $locked->store_id,
+                    'branch_id' => (int) $locked->branch_id,
+                    'fiscal_year_id' => (int) $locked->fiscal_year_id,
+                    'customer_id' => (int) $locked->customer_id,
+                    'invoice_date' => $locked->invoice_date->toDateString(),
+                    'due_date' => $locked->due_date?->toDateString(),
+                    'notes' => $locked->notes,
+                    'currency_id' => $locked->currency_id,
+                    'exchange_rate_snapshot' => $locked->exchange_rate_snapshot ?? 1,
+                    'cost_center_dimension_value_id' => $locked->cost_center_dimension_value_id,
+                    'profit_center_dimension_value_id' => $locked->profit_center_dimension_value_id,
+                    'created_by' => $actor->id,
+                    'warehouse_id' => $locked->warehouse_id,
+                    'source_quotation_id' => $locked->id,
+                ],
+                $items,
+                "quotation-convert:{$locked->id}",
+            );
+
+            $this->reservations->reassignSource($locked, $invoice);
+
+            return $invoice->refresh()->load(['items', 'customer.party']);
         }, attempts: 3);
     }
 
@@ -300,6 +405,16 @@ class SalesService
                 throw new DomainException('انبار باید متعلق به فروشگاه و شعبه فاکتور باشد.');
             }
 
+            $reservedWarehouseId = $this->reservations->activeWarehouseForSource($locked);
+
+            if ($reservedWarehouseId !== null && $reservedWarehouseId !== (int) $warehouse->id) {
+                throw new DomainException('انبار تأیید فاکتور باید با انبار رزروشده یکسان باشد.');
+            }
+
+            if ($locked->warehouse_id === null) {
+                $locked->forceFill(['warehouse_id' => $warehouse->id])->save();
+            }
+
             $period = AccountingPeriod::query()
                 ->where('store_id', $locked->store_id)
                 ->where('fiscal_year_id', $locked->fiscal_year_id)
@@ -328,6 +443,7 @@ class SalesService
                         createdBy: $approver->id,
                         reference: $locked->invoice_number,
                         description: 'خروج انبار برای فروش',
+                        reservationSource: $locked,
                     );
 
                     $item->forceFill([
@@ -342,6 +458,8 @@ class SalesService
                     ])->save();
                 }
             }
+
+            $this->reservations->consumeForSource($locked);
 
             $taxTotal = Decimal::normalize($locked->tax_total, Decimal::MONEY_SCALE);
             $salesRevenue = Decimal::subtract($locked->total, $taxTotal, Decimal::MONEY_SCALE);

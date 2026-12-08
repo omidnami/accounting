@@ -20,6 +20,7 @@ import {
     index as salesIndex,
     show as showSale,
 } from '@/routes/sales';
+import { index as quotationsIndex } from '@/routes/quotations';
 
 type SaleStatus =
     | 'draft'
@@ -192,12 +193,24 @@ defineOptions({
                         فاکتور را به‌صورت اتمیک ثبت کنید.
                     </p>
                 </div>
-                <Button as-child class="h-11 rounded-xl px-5 shadow-md">
-                    <Link :href="createSale()">
-                        <Plus class="size-4" />
-                        فروش جدید
-                    </Link>
-                </Button>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        as-child
+                        variant="outline"
+                        class="h-11 rounded-xl px-5"
+                    >
+                        <Link :href="quotationsIndex()">
+                            <FileText class="size-4" />
+                            پیش‌فاکتورها
+                        </Link>
+                    </Button>
+                    <Button as-child class="h-11 rounded-xl px-5 shadow-md">
+                        <Link :href="createSale()">
+                            <Plus class="size-4" />
+                            فروش جدید
+                        </Link>
+                    </Button>
+                </div>
             </div>
         </section>
 
