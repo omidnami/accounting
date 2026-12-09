@@ -398,6 +398,8 @@ class SalesService
     private function assertPhysicalStockAvailable(Invoice $invoice, int $warehouseId): void
     {
         $shortages = [];
+        $required = [];
+        $products = [];
 
         foreach ($invoice->items as $item) {
             $product = Product::query()->find($item->product_id);
@@ -406,15 +408,21 @@ class SalesService
                 continue;
             }
 
+            $products[$product->id] = $product;
+            $required[$product->id] = Decimal::add(
+                $required[$product->id] ?? '0.000',
+                $item->base_quantity ?? $item->quantity,
+                Decimal::QUANTITY_SCALE,
+            );
+        }
+
+        foreach ($required as $productId => $needed) {
+            $product = $products[$productId];
             $onHand = Decimal::normalize(
                 InventoryBalance::query()
                     ->where('warehouse_id', $warehouseId)
-                    ->where('product_id', $product->id)
+                    ->where('product_id', $productId)
                     ->value('quantity') ?? '0',
-                Decimal::QUANTITY_SCALE,
-            );
-            $needed = Decimal::normalize(
-                $item->base_quantity ?? $item->quantity,
                 Decimal::QUANTITY_SCALE,
             );
 
@@ -525,13 +533,7 @@ class SalesService
                 throw new DomainException('انبار باید متعلق به فروشگاه و شعبه فاکتور باشد.');
             }
 
-            $reservedWarehouseId = $this->reservations->activeWarehouseForSource($locked);
-
-            if ($reservedWarehouseId !== null && $reservedWarehouseId !== (int) $warehouse->id) {
-                throw new DomainException('انبار تأیید فاکتور باید با انبار رزروشده یکسان باشد.');
-            }
-
-            if ($locked->warehouse_id === null) {
+            if ((int) $locked->warehouse_id !== (int) $warehouse->id) {
                 $locked->forceFill(['warehouse_id' => $warehouse->id])->save();
             }
 

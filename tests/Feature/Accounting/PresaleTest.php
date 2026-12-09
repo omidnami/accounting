@@ -255,6 +255,45 @@ it('confirms the supplied order from physical stock and leaves the other order r
         ->and($maryamReservation->refresh()->status)->toBe(InventoryReservationStatus::Consumed);
 });
 
+it('confirms from any warehouse of the branch that holds the physical stock', function () {
+    $context = presaleContext(stock: 0);
+    $sales = createPresaleDraft($context, [[
+        'product_id' => $context['product']->id,
+        'quantity' => 5,
+        'unit_price' => 200,
+    ]]);
+    $secondWarehouse = Warehouse::query()->create([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'code' => 'SECOND',
+        'name' => 'انبار تأمین',
+        'is_default' => false,
+        'is_active' => true,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $secondWarehouse->id,
+        productId: $context['product']->id,
+        quantity: 5,
+        unitCost: 100,
+        movementDate: '2026-05-02',
+        idempotencyKey: 'presale-second-warehouse-stock',
+        movementType: InventoryMovementType::Purchase,
+    );
+
+    $confirmed = app(SalesService::class)->confirm(
+        $sales,
+        $secondWarehouse->id,
+        $context['manager'],
+    );
+
+    expect($confirmed->status)->toBe(InvoiceStatus::Confirmed)
+        ->and($confirmed->warehouse_id)->toBe($secondWarehouse->id)
+        ->and(InventoryBalance::query()
+            ->where('warehouse_id', $secondWarehouse->id)
+            ->where('product_id', $context['product']->id)
+            ->value('quantity'))->toBe('0.000');
+});
+
 it('rejects a shortage sale when presale is disabled', function () {
     $context = presaleContext(allowPresale: false, stock: 2);
 
