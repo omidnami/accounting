@@ -120,6 +120,20 @@ it('uploads, serves and removes the company logo', function () {
     $this->actingAs($context['manager'])
         ->post(route('company-settings.update'), companySettingsPayload([
             '_method' => 'put',
+            'logo' => companyLogoUpload('replacement.png'),
+        ]))
+        ->assertRedirect(route('company-settings.edit'))
+        ->assertSessionHasNoErrors();
+
+    $store->refresh();
+    expect($store->logo_path)->not->toBe($logoPath);
+    Storage::disk('local')->assertExists($store->logo_path);
+    Storage::disk('local')->assertMissing($logoPath);
+    $logoPath = $store->logo_path;
+
+    $this->actingAs($context['manager'])
+        ->post(route('company-settings.update'), companySettingsPayload([
+            '_method' => 'put',
             'remove_logo' => '1',
         ]))
         ->assertRedirect(route('company-settings.edit'))

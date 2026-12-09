@@ -4,7 +4,6 @@ import {
     Building2,
     Coins,
     Contact,
-    FileText,
     Hash,
     ImagePlus,
     Printer,
@@ -92,11 +91,24 @@ const removeLogo = () => {
     }
 };
 
+const toggleRemoveLogo = () => {
+    if (form.remove_logo) {
+        removeLogo();
+
+        return;
+    }
+
+    logoPreview.value = previewUrl.value ?? props.store.logo_url;
+};
+
 const submit = () => {
-    form.put(updateCompanySettings().url, {
-        forceFormData: true,
-        preserveScroll: true,
-    });
+    form.transform((data) => ({ ...data, _method: 'put' })).post(
+        updateCompanySettings().url,
+        {
+            forceFormData: true,
+            preserveScroll: true,
+        },
+    );
 };
 
 onBeforeUnmount(() => {
@@ -272,9 +284,7 @@ defineOptions({
                                     v-model="form.remove_logo"
                                     type="checkbox"
                                     class="size-4 rounded border-input"
-                                    @change="
-                                        form.remove_logo ? removeLogo() : null
-                                    "
+                                    @change="toggleRemoveLogo"
                                 />
                                 حذف لوگوی فعلی
                             </label>
