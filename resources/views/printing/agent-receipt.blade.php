@@ -15,6 +15,11 @@
 <body>
 @for ($copy = 0; $copy < $copies; $copy++)
     <section @class(['copy' => $copy < $copies - 1])>
+        @if (! empty($payload['seller']['logo_data_uri']))
+            <div style="text-align:center;margin-bottom:2mm">
+                <img src="{{ $payload['seller']['logo_data_uri'] }}" alt="" style="max-height:12mm;max-width:35mm;object-fit:contain">
+            </div>
+        @endif
         <h1>{{ $payload['seller']['name'] ?? 'حساب‌یار' }}</h1>
         <p>شعبه: {{ $payload['seller']['branch'] ?? '—' }}</p>
         <p>فاکتور: <span dir="ltr">{{ $payload['invoice_number'] ?? '—' }}</span></p>

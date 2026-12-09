@@ -53,7 +53,9 @@ it('shows company settings to managers and protects them from cashiers', functio
             ->component('settings/Company')
             ->where('store.id', $context['store']->id)
             ->where('store.name', $context['store']->name)
-            ->has('timezones'));
+            ->has('timezones')
+            ->has('currencies')
+            ->where('can_change_base', true));
 
     $cashier = User::factory()->create(['role' => UserRole::Cashier]);
 
@@ -141,4 +143,39 @@ it('uploads, serves and removes the company logo', function () {
 
     expect($store->refresh()->logo_path)->toBeNull();
     Storage::disk('local')->assertMissing($logoPath);
+});
+
+it('restricts logo access to users who can view sales or manage the store', function () {
+    Storage::fake('local');
+    $context = companySettingsContext();
+
+    Storage::disk('local')->put('store-logos/logo.png', base64_decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+    ));
+    $context['store']->update(['logo_path' => 'store-logos/logo.png']);
+    $logoUrl = $context['store']->logoUrl();
+
+    $cashier = User::factory()->create(['role' => UserRole::Cashier]);
+    $warehouseUser = User::factory()->create(['role' => UserRole::Warehouse]);
+
+    $this->actingAs($cashier)->get($logoUrl)->assertOk();
+    $this->actingAs($warehouseUser)->get($logoUrl)->assertForbidden();
+});
+
+it('rejects invalid logo files without changing the current logo', function () {
+    Storage::fake('local');
+    $context = companySettingsContext();
+
+    $this->actingAs($context['manager'])
+        ->post(route('company-settings.update'), companySettingsPayload([
+            '_method' => 'put',
+            'logo' => UploadedFile::fake()->createWithContent(
+                'unsafe.svg',
+                '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            ),
+        ]))
+        ->assertSessionHasErrors('logo');
+
+    expect($context['store']->refresh()->logo_path)->toBeNull()
+        ->and(Storage::disk('local')->allFiles('store-logos'))->toBe([]);
 });

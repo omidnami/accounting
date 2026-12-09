@@ -19,6 +19,7 @@ use App\Services\Printing\PrintStationService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Support\SessionKey;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -356,6 +357,22 @@ it('prints the snapshotted customer identity instead of the current party name',
     expect($job->payload['customer']['name'])->toBe('نام تاریخی چاپ')
         ->and($job->payload['customer']['phone'])->toBe('02100000000')
         ->and($job->print_station_id)->toBe($station->id);
+});
+
+it('embeds the company logo as a data uri in the print payload', function () {
+    Storage::fake('local');
+    $context = printStationLifecycleContext();
+    lifecyclePrintStation($context, null, ['last_seen_at' => now()]);
+    $invoice = lifecycleSalesInvoice($context);
+    Storage::disk('local')->put('store-logos/logo.png', base64_decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+    ));
+    $context['store']->update(['logo_path' => 'store-logos/logo.png']);
+
+    $job = app(PrintJobService::class)->queueSalesInvoice($invoice->refresh());
+
+    expect($job->payload['seller']['logo_data_uri'])
+        ->toStartWith('data:image/png;base64,');
 });
 
 it('uses the configured online threshold and treats never-seen stations as offline', function () {

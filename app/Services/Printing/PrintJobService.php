@@ -9,6 +9,7 @@ use App\Models\PrintJob;
 use App\Models\PrintStation;
 use App\Services\Parties\PartySnapshotService;
 use DomainException;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class PrintJobService
@@ -66,6 +67,7 @@ class PrintJobService
                 'invoice_date' => $invoice->invoice_date->toDateString(),
                 'seller' => [
                     'name' => $invoice->store?->legal_name ?: $invoice->store?->name,
+                    'logo_data_uri' => $this->logoDataUri($invoice->store?->logo_path),
                     'phone' => $invoice->store?->phone,
                     'address' => $invoice->store?->address,
                     'branch' => $invoice->branch?->name,
@@ -96,5 +98,17 @@ class PrintJobService
             'status' => 'queued',
             'expires_at' => now()->addMinutes(10),
         ]);
+    }
+
+    private function logoDataUri(?string $path): ?string
+    {
+        if ($path === null || ! Storage::disk('local')->exists($path)) {
+            return null;
+        }
+
+        $contents = Storage::disk('local')->get($path);
+        $mime = Storage::disk('local')->mimeType($path) ?: 'image/png';
+
+        return 'data:'.$mime.';base64,'.base64_encode($contents);
     }
 }

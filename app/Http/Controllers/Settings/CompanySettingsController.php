@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Services\Accounting\CurrencySettingsService;
 use App\Services\Settings\StoreSettingsService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CompanySettingsController extends Controller
@@ -19,10 +21,20 @@ class CompanySettingsController extends Controller
     public function edit(
         Request $request,
         StoreSettingsService $settings,
+        CurrencySettingsService $currencies,
     ): Response {
         abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $store = $this->mainStore();
+        $currencyOverview = $currencies->overview($store);
 
-        return Inertia::render('settings/Company', $settings->overview($this->mainStore()));
+        return Inertia::render('settings/Company', [
+            ...$settings->overview($store),
+            'can_change_base' => $currencyOverview['can_change_base'],
+            'currencies' => array_values(array_filter(
+                $currencyOverview['currencies'],
+                fn (array $currency): bool => (bool) $currency['is_active'],
+            )),
+        ]);
     }
 
     public function update(
@@ -46,7 +58,7 @@ class CompanySettingsController extends Controller
 
         try {
             $settings->update($this->mainStore(), $validated);
-        } catch (DomainException $exception) {
+        } catch (DomainException|RuntimeException $exception) {
             throw ValidationException::withMessages(['company' => $exception->getMessage()]);
         }
 
@@ -60,7 +72,11 @@ class CompanySettingsController extends Controller
 
     public function logo(Request $request): StreamedResponse
     {
-        abort_unless($request->user() !== null, 403);
+        abort_unless(
+            $request->user()?->canManageStoreSettings()
+            || $request->user()?->canManageSales(),
+            403,
+        );
 
         $store = $this->mainStore();
         abort_if(

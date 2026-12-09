@@ -22,7 +22,10 @@ import {
     update as updateCompanySettings,
 } from '@/routes/company-settings';
 import { index as branchesIndex } from '@/routes/branches';
-import { edit as currencySettings } from '@/routes/currency-settings';
+import {
+    base as updateBaseCurrency,
+    edit as currencySettings,
+} from '@/routes/currency-settings';
 import { edit as documentNumberingSettings } from '@/routes/document-numbering-settings';
 import { edit as printSettings } from '@/routes/print-settings';
 
@@ -45,6 +48,13 @@ const props = defineProps<{
         branch: string | null;
         warehouse: string | null;
     };
+    currencies: Array<{
+        id: number;
+        code: string;
+        name: string;
+        is_base: boolean;
+    }>;
+    can_change_base: boolean;
     timezones: string[];
 }>();
 
@@ -60,6 +70,16 @@ const form = useForm({
     logo: null as File | null,
     remove_logo: false,
 });
+
+const baseForm = useForm({
+    base_currency_id: props.store.base_currency.id,
+});
+
+const saveBaseCurrency = () => {
+    baseForm.patch(updateBaseCurrency().url, {
+        preserveScroll: true,
+    });
+};
 
 const logoPreview = ref<string | null>(props.store.logo_url);
 const previewUrl = ref<string | null>(null);
