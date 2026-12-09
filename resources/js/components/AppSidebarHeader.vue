@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AccountMenu from '@/components/AccountMenu.vue';
+import BranchSwitcher from '@/components/BranchSwitcher.vue';
 import QuickAccessBar from '@/components/QuickAccessBar.vue';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem } from '@/types';
@@ -26,6 +27,7 @@ withDefaults(
             <QuickAccessBar class="w-full" />
         </div>
 
+        <BranchSwitcher />
         <AccountMenu />
     </header>
 </template>

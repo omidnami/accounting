@@ -2,6 +2,8 @@
 
 namespace App\Services\Branches;
 
+use App\Enums\BranchOpeningStatus;
+use App\Enums\BranchStatus;
 use App\Enums\UserRole;
 use App\Models\Branch;
 use App\Models\Store;
@@ -18,6 +20,7 @@ class BranchContextService
             $sessionBranch = Branch::query()
                 ->where('store_id', $store->id)
                 ->where('is_active', true)
+                ->where('lifecycle_status', BranchStatus::Active)
                 ->find((int) session('active_branch_id'));
 
             if ($sessionBranch !== null) {
@@ -27,15 +30,21 @@ class BranchContextService
 
         $query = Branch::query()
             ->where('store_id', $store->id)
-            ->where('is_active', true);
+            ->where('is_active', true)
+            ->where('lifecycle_status', BranchStatus::Active);
 
         if ($user->branch_id !== null) {
-            $query->whereKey($user->branch_id);
-        } else {
-            $query->where('is_default', true);
+            $assigned = (clone $query)->whereKey($user->branch_id)->first();
+
+            if ($assigned !== null) {
+                return $assigned;
+            }
         }
 
-        return $query->first()
+        return (clone $query)
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first()
             ?? throw new DomainException('شعبهٔ فعالی برای این کاربر وجود ندارد.');
     }
 
@@ -45,8 +54,12 @@ class BranchContextService
             throw new DomainException('سوئیچ شعبه برای این کاربر مجاز نیست.');
         }
 
-        if (! $branch->is_active) {
+        if (! $branch->is_active || $branch->lifecycle_status !== BranchStatus::Active) {
             throw new DomainException('شعبهٔ غیرفعال قابل انتخاب نیست.');
+        }
+
+        if ($branch->opening_status === BranchOpeningStatus::Pending) {
+            throw new DomainException('شعبهٔ در انتظار Opening قابل انتخاب نیست.');
         }
 
         session(['active_branch_id' => $branch->id]);

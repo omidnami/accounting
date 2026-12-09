@@ -153,7 +153,8 @@ it('uses the employee assigned active branch instead of stale session data', fun
         ->get(route('dashboard'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->missing('branch_context')
+            ->where('branch_context.current.id', $second->id)
+            ->where('branch_context.can_switch', true)
             ->where('auth.user.id', $context['manager']->id));
 
     $this->actingAs($context['manager'])

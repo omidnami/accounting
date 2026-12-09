@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import AccountMenu from '@/components/AccountMenu.vue';
+import BranchSwitcher from '@/components/BranchSwitcher.vue';
 import AppLogo from '@/components/AppLogo.vue';
 import TopbarMobileNavigation from '@/components/TopbarMobileNavigation.vue';
 import TopNavigation from '@/components/TopNavigation.vue';
@@ -35,6 +36,9 @@ const mainNavItems = useMainNavigation({ groupAccountOperations: true });
 
         <TopNavigation :items="mainNavItems" />
 
+        <div class="hidden sm:block">
+            <BranchSwitcher />
+        </div>
         <AccountMenu />
     </header>
 </template>

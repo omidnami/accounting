@@ -18,6 +18,7 @@ use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Inertia\Testing\AssertableInertia;
 
 function branchScopeContext(): array
 {
@@ -82,7 +83,7 @@ it('allows the same document number in different branches but not within one bra
     Invoice::query()->create([...$attributes, 'branch_id' => $context['second']->id]);
 })->throws(UniqueConstraintViolationException::class);
 
-it('resolves only the assigned active branch for a user', function () {
+it('falls back to the default branch when the assigned branch is inactive', function () {
     $context = branchScopeContext();
     $user = User::factory()->create([
         'role' => UserRole::Warehouse,
@@ -94,5 +95,67 @@ it('resolves only the assigned active branch for a user', function () {
 
     $context['second']->update(['is_active' => false]);
 
-    app(BranchContextService::class)->active($user, $context['store']);
-})->throws(DomainException::class, 'شعبهٔ فعالی');
+    expect(app(BranchContextService::class)->active($user, $context['store'])->id)
+        ->toBe($context['store']->defaultBranch()->firstOrFail()->id);
+});
+
+it('switches the active branch in session and falls back to the default when stale', function () {
+    $context = branchScopeContext();
+    $service = app(BranchContextService::class);
+
+    $service->switch($context['manager'], $context['second']);
+
+    expect(session('active_branch_id'))->toBe($context['second']->id)
+        ->and($service->active($context['manager'], $context['store'])->id)
+        ->toBe($context['second']->id);
+
+    $context['second']->update([
+        'is_active' => false,
+        'lifecycle_status' => 'inactive',
+    ]);
+
+    expect($service->active($context['manager'], $context['store'])->id)
+        ->toBe($context['store']->defaultBranch()->firstOrFail()->id);
+});
+
+it('prevents regular users from switching branches', function () {
+    $context = branchScopeContext();
+    $cashier = User::factory()->create([
+        'role' => UserRole::Cashier,
+        'branch_id' => $context['second']->id,
+    ]);
+
+    expect(fn () => app(BranchContextService::class)->switch(
+        $cashier,
+        $context['second'],
+    ))->toThrow(DomainException::class, 'مجاز نیست');
+
+    $this->actingAs($cashier)
+        ->patch(route('branches.switch'), ['branch_id' => $context['second']->id])
+        ->assertForbidden();
+});
+
+it('shares the active branch and the switchable branch list with the frontend', function () {
+    $context = branchScopeContext();
+
+    $this->actingAs($context['manager'])
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('branch_context.current.id', $context['store']->defaultBranch->id)
+            ->where('branch_context.can_switch', true)
+            ->has('branch_context.branches', 2));
+
+    $cashier = User::factory()->create([
+        'role' => UserRole::Cashier,
+        'branch_id' => $context['second']->id,
+    ]);
+
+    $this->actingAs($cashier)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('branch_context.current.id', $context['second']->id)
+            ->where('branch_context.can_switch', false)
+            ->has('branch_context.branches', 0));
+});
