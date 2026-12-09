@@ -176,7 +176,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('warehouses.status');
 
     Route::resource('branches', BranchManagementController::class)
-        ->except(['show', 'destroy']);
+        ->except(['show']);
     Route::patch('branches/{branch}/default', [
         BranchManagementController::class,
         'setDefault',

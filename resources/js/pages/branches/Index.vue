@@ -9,12 +9,14 @@ import {
     Plus,
     Power,
     Star,
+    Trash2,
     UsersRound,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import {
     create as createBranch,
     defaultMethod as setDefaultBranch,
+    destroy as destroyBranch,
     edit as editBranch,
     index as branchesIndex,
     status as updateBranchStatus,
@@ -28,9 +30,12 @@ type BranchRow = {
     address: string | null;
     is_default: boolean;
     is_active: boolean;
+    status: 'draft' | 'active' | 'inactive';
+    status_label: string;
     users_count: number;
     warehouses_count: number;
     is_current: boolean;
+    activated_on: string | null;
 };
 
 defineProps<{ branches: BranchRow[] }>();
@@ -39,18 +44,29 @@ const setDefault = (branch: BranchRow) => {
     router.patch(setDefaultBranch(branch.id).url, {}, { preserveScroll: true });
 };
 const toggleStatus = (branch: BranchRow) => {
-    if (
-        branch.is_active &&
-        !window.confirm(`شعبه «${branch.name}» غیرفعال شود؟`)
-    ) {
+    const nextActive = branch.status !== 'active';
+
+    if (!nextActive && !window.confirm(`شعبه «${branch.name}» غیرفعال شود؟`)) {
         return;
     }
 
     router.patch(
         updateBranchStatus(branch.id).url,
-        { is_active: !branch.is_active },
+        { is_active: nextActive },
         { preserveScroll: true },
     );
+};
+
+const removeBranch = (branch: BranchRow) => {
+    if (
+        !window.confirm(
+            `شعبه «${branch.name}» برای همیشه حذف شود؟ این عملیات برگشت‌پذیر نیست.`,
+        )
+    ) {
+        return;
+    }
+
+    router.delete(destroyBranch(branch.id).url, { preserveScroll: true });
 };
 
 defineOptions({
@@ -112,16 +128,22 @@ defineOptions({
                                 پیش‌فرض
                             </span>
                             <span
-                                v-if="branch.is_current"
-                                class="rounded-full bg-emerald-500/10 px-2 py-1 text-[9px] font-bold text-emerald-700"
+                                class="rounded-full px-2 py-1 text-[9px] font-bold"
+                                :class="
+                                    branch.status === 'active'
+                                        ? 'bg-emerald-500/10 text-emerald-700'
+                                        : branch.status === 'draft'
+                                          ? 'bg-amber-500/10 text-amber-700'
+                                          : 'bg-red-500/10 text-red-700'
+                                "
                             >
-                                فعال
+                                {{ branch.status_label }}
                             </span>
                             <span
-                                v-if="!branch.is_active"
-                                class="rounded-full bg-red-500/10 px-2 py-1 text-[9px] font-bold text-red-700"
+                                v-if="branch.is_current"
+                                class="rounded-full bg-primary/10 px-2 py-1 text-[9px] font-bold text-primary"
                             >
-                                غیرفعال
+                                شعبهٔ جاری
                             </span>
                         </div>
                         <p class="mt-1 font-mono text-xs text-muted-foreground">
@@ -143,6 +165,12 @@ defineOptions({
                 </div>
 
                 <p
+                    v-if="branch.activated_on"
+                    class="mt-3 text-[10px] text-muted-foreground"
+                >
+                    تاریخ فعال‌سازی: {{ branch.activated_on }}
+                </p>
+                <p
                     v-if="branch.address"
                     class="mt-3 flex items-start gap-2 text-[10px] leading-5 text-muted-foreground"
                 >
@@ -157,7 +185,7 @@ defineOptions({
                         </Link>
                     </Button>
                     <Button
-                        v-if="!branch.is_default && branch.is_active"
+                        v-if="!branch.is_default && branch.status === 'active'"
                         type="button"
                         variant="outline"
                         size="sm"
@@ -167,13 +195,29 @@ defineOptions({
                     </Button>
                     <Button
                         type="button"
-                        :variant="branch.is_active ? 'ghost' : 'outline'"
+                        :variant="
+                            branch.status === 'active' ? 'ghost' : 'outline'
+                        "
                         size="sm"
-                        :class="branch.is_active ? 'text-red-600' : ''"
+                        :class="
+                            branch.status === 'active' ? 'text-red-600' : ''
+                        "
                         @click="toggleStatus(branch)"
                     >
                         <Power class="size-3.5" />
-                        {{ branch.is_active ? 'غیرفعال' : 'فعال‌سازی' }}
+                        {{
+                            branch.status === 'active' ? 'غیرفعال' : 'فعال‌سازی'
+                        }}
+                    </Button>
+                    <Button
+                        v-if="branch.status !== 'active'"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="text-red-600"
+                        @click="removeBranch(branch)"
+                    >
+                        <Trash2 class="size-3.5" /> حذف
                     </Button>
                 </div>
             </article>

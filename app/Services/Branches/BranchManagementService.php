@@ -2,12 +2,14 @@
 
 namespace App\Services\Branches;
 
+use App\Enums\BranchStatus;
 use App\Models\Branch;
 use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Accounting\DocumentSequenceProvisioningService;
 use App\Services\Audit\AuditLogService;
 use DomainException;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -19,12 +21,15 @@ class BranchManagementService
     ) {}
 
     /**
-     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on: string|null}  $data
+     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, status?: string, activated_on: string|null}  $data
      */
     public function create(Store $store, array $data): Branch
     {
         try {
             return DB::transaction(function () use ($store, $data): Branch {
+                $status = isset($data['status'])
+                    ? BranchStatus::from((string) $data['status'])
+                    : BranchStatus::Active;
                 $branch = Branch::query()->create([
                     'store_id' => $store->id,
                     'code' => mb_strtoupper(trim($data['code']), 'UTF-8'),
@@ -32,7 +37,8 @@ class BranchManagementService
                     'phone' => $data['phone'],
                     'address' => $data['address'],
                     'is_default' => false,
-                    'is_active' => true,
+                    'is_active' => $status->isActive(),
+                    'lifecycle_status' => $status,
                     'allow_presale' => $data['allow_presale'] ?? true,
                     'default_supplier_id' => $data['default_supplier_id'] ?? null,
                     'activated_on' => $data['activated_on'] ?? null,
@@ -57,6 +63,7 @@ class BranchManagementService
                     [
                         'code' => $branch->code,
                         'name' => $branch->name,
+                        'lifecycle_status' => $branch->lifecycle_status->value,
                         'allow_presale' => $branch->allow_presale,
                         'default_supplier_id' => $branch->default_supplier_id,
                     ],
@@ -71,7 +78,7 @@ class BranchManagementService
     }
 
     /**
-     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on: string|null}  $data
+     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on?: string|null}  $data
      */
     public function update(Branch $branch, array $data): Branch
     {
@@ -91,7 +98,9 @@ class BranchManagementService
                 'default_supplier_id' => array_key_exists('default_supplier_id', $data)
                     ? $data['default_supplier_id']
                     : $branch->default_supplier_id,
-                'activated_on' => $data['activated_on'] ?? null,
+                'activated_on' => array_key_exists('activated_on', $data)
+                    ? $data['activated_on']
+                    : $branch->activated_on?->toDateString(),
             ]);
 
             $branch->refresh();
@@ -118,7 +127,7 @@ class BranchManagementService
 
     public function setDefault(Branch $branch): void
     {
-        if (! $branch->is_active) {
+        if (! $branch->is_active || $branch->lifecycle_status !== BranchStatus::Active) {
             throw new DomainException('شعبهٔ غیرفعال را نمی‌توان شعبهٔ پیش‌فرض کرد.');
         }
 
@@ -137,29 +146,76 @@ class BranchManagementService
 
     public function updateStatus(Branch $branch, bool $active): Branch
     {
-        if ($branch->is_default && ! $active) {
+        return $active ? $this->activate($branch) : $this->deactivate($branch);
+    }
+
+    public function activate(Branch $branch): Branch
+    {
+        if ($branch->lifecycle_status === BranchStatus::Active && $branch->is_active) {
+            return $branch;
+        }
+
+        $old = $branch->lifecycle_status->value;
+        $branch->update([
+            'lifecycle_status' => BranchStatus::Active,
+            'is_active' => true,
+            'activated_on' => $branch->activated_on?->toDateString() ?? now()->toDateString(),
+        ]);
+        $branch->refresh();
+        $this->audit->record(
+            'branch_activated',
+            $branch,
+            ['lifecycle_status' => $old, 'is_active' => false],
+            ['lifecycle_status' => BranchStatus::Active->value, 'is_active' => true],
+            "فعال‌سازی شعبه {$branch->name}",
+        );
+
+        return $branch;
+    }
+
+    public function deactivate(Branch $branch): Branch
+    {
+        if ($branch->lifecycle_status === BranchStatus::Inactive && ! $branch->is_active) {
+            return $branch;
+        }
+
+        if ($branch->lifecycle_status === BranchStatus::Draft) {
+            throw new DomainException('شعبهٔ پیش‌نویس را نمی‌توان غیرفعال کرد؛ آن را فعال یا حذف کنید.');
+        }
+
+        if ($branch->is_default) {
             throw new DomainException('شعبهٔ پیش‌فرض را ابتدا تغییر دهید و سپس غیرفعال کنید.');
         }
 
-        if (! $active && $branch->users()->exists()) {
+        if ($branch->users()->exists()) {
             throw new DomainException('ابتدا کارمندان این شعبه را به شعبهٔ دیگری منتقل کنید.');
         }
 
-        if (! $active && $branch->is_active) {
-            $activeBranches = Branch::query()
-                ->where('store_id', $branch->store_id)
-                ->where('is_active', true)
-                ->lockForUpdate()
-                ->get(['id']);
+        $activeBranches = Branch::query()
+            ->where('store_id', $branch->store_id)
+            ->where('is_active', true)
+            ->where('lifecycle_status', BranchStatus::Active)
+            ->lockForUpdate()
+            ->get(['id']);
 
-            if ($activeBranches->skip(1)->isEmpty()) {
-                throw new DomainException('حداقل یک شعبهٔ فعال باید باقی بماند.');
-            }
+        if ($activeBranches->count() <= 1) {
+            throw new DomainException('حداقل یک شعبهٔ فعال باید باقی بماند.');
         }
 
-        $branch->update(['is_active' => $active]);
+        $branch->update([
+            'lifecycle_status' => BranchStatus::Inactive,
+            'is_active' => false,
+        ]);
+        $branch->refresh();
+        $this->audit->record(
+            'branch_deactivated',
+            $branch,
+            ['lifecycle_status' => BranchStatus::Active->value, 'is_active' => true],
+            ['lifecycle_status' => BranchStatus::Inactive->value, 'is_active' => false],
+            "غیرفعال‌سازی شعبه {$branch->name}",
+        );
 
-        if (! $active && (int) session('active_branch_id') === (int) $branch->id) {
+        if ((int) session('active_branch_id') === (int) $branch->id) {
             $default = Branch::query()
                 ->where('store_id', $branch->store_id)
                 ->where('is_default', true)
@@ -167,6 +223,84 @@ class BranchManagementService
             session(['active_branch_id' => $default?->id]);
         }
 
-        return $branch->refresh();
+        return $branch;
     }
+
+    public function delete(Branch $branch): void
+    {
+        if ($branch->is_default) {
+            throw new DomainException('شعبهٔ پیش‌فرض قابل حذف نیست.');
+        }
+
+        if ($branch->lifecycle_status === BranchStatus::Active) {
+            throw new DomainException('ابتدا شعبه را غیرفعال کنید و سپس حذف کنید.');
+        }
+
+        if ($branch->users()->exists()) {
+            throw new DomainException('شعبه دارای کارمند قابل حذف نیست.');
+        }
+
+        foreach (self::HISTORY_TABLES as $table) {
+            if (DB::table($table)->where('branch_id', $branch->id)->exists()) {
+                throw new DomainException(
+                    'این شعبه سابقهٔ عملیاتی دارد و قابل حذف نیست؛ فقط غیرفعال‌سازی مجاز است.',
+                );
+            }
+        }
+
+        try {
+            DB::transaction(function () use ($branch): void {
+                $this->audit->record(
+                    'branch_deleted',
+                    $branch,
+                    [
+                        'code' => $branch->code,
+                        'name' => $branch->name,
+                        'lifecycle_status' => $branch->lifecycle_status->value,
+                    ],
+                    [],
+                    "حذف شعبه {$branch->name}",
+                );
+                DB::table('document_sequences')->where('branch_id', $branch->id)->delete();
+                Warehouse::query()->where('branch_id', $branch->id)->delete();
+                $branch->delete();
+            }, attempts: 3);
+        } catch (QueryException $exception) {
+            throw new DomainException(
+                'این شعبه به داده‌های دیگری متصل است و قابل حذف نیست؛ فقط غیرفعال‌سازی مجاز است.',
+            );
+        }
+    }
+
+    /** @var array<int, string> */
+    private const HISTORY_TABLES = [
+        'invoices',
+        'journal_entries',
+        'inventory_movements',
+        'inventory_balances',
+        'inventory_batch_balances',
+        'inventory_alerts',
+        'inventory_reservations',
+        'inventory_openings',
+        'opening_batches',
+        'stock_counts',
+        'inventory_transfers',
+        'treasury_accounts',
+        'treasury_allocation_batches',
+        'treasury_netting_batches',
+        'treasury_vouchers',
+        'treasury_transfers',
+        'treasury_reversals',
+        'bank_statement_imports',
+        'party_adjustments',
+        'capital_transactions',
+        'invoice_voids',
+        'return_refunds',
+        'receipts',
+        'payments',
+        'checks',
+        'print_stations',
+        'print_jobs',
+        'dimension_values',
+    ];
 }

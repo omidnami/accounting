@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BranchStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $address
  * @property bool $is_default
  * @property bool $is_active
+ * @property BranchStatus $lifecycle_status
  * @property bool $allow_presale
  * @property int|null $default_supplier_id
  * @property CarbonImmutable|null $activated_on
@@ -37,6 +39,7 @@ class Branch extends Model
         'address',
         'is_default',
         'is_active',
+        'lifecycle_status',
         'allow_presale',
         'default_supplier_id',
         'activated_on',
@@ -51,6 +54,7 @@ class Branch extends Model
         return [
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+            'lifecycle_status' => BranchStatus::class,
             'allow_presale' => 'boolean',
             'default_supplier_id' => 'integer',
             'activated_on' => 'immutable_date',

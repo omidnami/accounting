@@ -82,6 +82,41 @@ it('records branch policy changes in the audit log', function () {
             ->exists())->toBeTrue();
 });
 
+it('creates a draft branch, activates it and deletes it over HTTP', function () {
+    $context = singleLocationContext();
+
+    $this->actingAs($context['manager'])
+        ->post(route('branches.store'), [
+            'code' => 'DRAFT-HTTP',
+            'name' => 'شعبه پیش‌نویس HTTP',
+            'status' => 'draft',
+        ])
+        ->assertRedirect(route('branches.index'))
+        ->assertSessionHasNoErrors();
+
+    $branch = Branch::query()->where('code', 'DRAFT-HTTP')->firstOrFail();
+
+    expect($branch->is_active)->toBeFalse()
+        ->and($branch->lifecycle_status->value)->toBe('draft');
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.status', $branch), ['is_active' => true])
+        ->assertRedirect();
+
+    expect($branch->refresh()->is_active)->toBeTrue()
+        ->and($branch->lifecycle_status->value)->toBe('active');
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.status', $branch), ['is_active' => false])
+        ->assertRedirect();
+
+    $this->actingAs($context['manager'])
+        ->delete(route('branches.destroy', $branch))
+        ->assertRedirect(route('branches.index'));
+
+    expect(Branch::query()->whereKey($branch->id)->exists())->toBeFalse();
+});
+
 it('uses the employee assigned active branch instead of stale session data', function () {
     $context = singleLocationContext();
     $second = Branch::query()->create([
