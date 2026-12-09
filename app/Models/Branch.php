@@ -31,6 +31,10 @@ class Branch extends Model
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
 
+    protected $attributes = [
+        'lifecycle_status' => 'active',
+    ];
+
     protected $fillable = [
         'store_id',
         'code',

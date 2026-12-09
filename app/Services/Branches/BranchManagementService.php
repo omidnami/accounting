@@ -30,6 +30,8 @@ class BranchManagementService
                 $status = isset($data['status'])
                     ? BranchStatus::from((string) $data['status'])
                     : BranchStatus::Active;
+                $activatedOn = $data['activated_on']
+                    ?? ($status->isActive() ? now()->toDateString() : null);
                 $branch = Branch::query()->create([
                     'store_id' => $store->id,
                     'code' => mb_strtoupper(trim($data['code']), 'UTF-8'),
@@ -41,7 +43,7 @@ class BranchManagementService
                     'lifecycle_status' => $status,
                     'allow_presale' => $data['allow_presale'] ?? true,
                     'default_supplier_id' => $data['default_supplier_id'] ?? null,
-                    'activated_on' => $data['activated_on'] ?? null,
+                    'activated_on' => $activatedOn,
                 ]);
 
                 Warehouse::query()->create([
@@ -51,7 +53,7 @@ class BranchManagementService
                     'name' => 'انبار اصلی',
                     'is_default' => true,
                     'is_active' => true,
-                    'activated_on' => $data['activated_on'] ?? null,
+                    'activated_on' => $activatedOn,
                 ]);
 
                 $this->sequences->ensureForBranch($branch);
@@ -248,6 +250,17 @@ class BranchManagementService
             }
         }
 
+        if (DB::table('product_serials')
+            ->whereIn(
+                'warehouse_id',
+                Warehouse::query()->where('branch_id', $branch->id)->select('id'),
+            )
+            ->exists()) {
+            throw new DomainException(
+                'این شعبه سابقهٔ سریال انبار دارد و قابل حذف نیست؛ فقط غیرفعال‌سازی مجاز است.',
+            );
+        }
+
         try {
             DB::transaction(function () use ($branch): void {
                 $this->audit->record(
@@ -301,6 +314,7 @@ class BranchManagementService
         'checks',
         'print_stations',
         'print_jobs',
+        'pos_sessions',
         'dimension_values',
     ];
 }
