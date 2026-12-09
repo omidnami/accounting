@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Settings\AccountPackSettingsController;
+use App\Http\Controllers\Settings\CompanySettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\DimensionSettingsController;
 use App\Http\Controllers\Settings\DocumentNumberingSettingsController;
@@ -22,6 +23,13 @@ Route::middleware(['auth'])->group(function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    Route::get('settings/company', [CompanySettingsController::class, 'edit'])
+        ->name('company-settings.edit');
+    Route::put('settings/company', [CompanySettingsController::class, 'update'])
+        ->name('company-settings.update');
+    Route::get('settings/company/logo', [CompanySettingsController::class, 'logo'])
+        ->name('company-settings.logo');
 
     Route::get('settings/security', [SecurityController::class, 'edit'])
         ->middleware(RequirePassword::class)

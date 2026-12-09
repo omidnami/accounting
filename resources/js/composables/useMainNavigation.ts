@@ -34,6 +34,7 @@ import { index as productCategories } from '@/routes/product-categories';
 import { index as products } from '@/routes/products';
 import { edit as accountPack } from '@/routes/account-pack';
 import { index as openingBatches } from '@/routes/opening-batches';
+import { edit as companySettings } from '@/routes/company-settings';
 import { edit as currencySettings } from '@/routes/currency-settings';
 import { edit as dimensionSettings } from '@/routes/dimension-settings';
 import { edit as moduleSettings } from '@/routes/module-settings';
@@ -305,6 +306,11 @@ export function useMainNavigation(
                 title: 'مدیریت سیستم',
                 icon: UserCog,
                 children: [
+                    {
+                        title: 'اطلاعات مجموعه',
+                        href: companySettings(),
+                        icon: Building2,
+                    },
                     {
                         title: 'شعبه‌ها',
                         href: branches(),

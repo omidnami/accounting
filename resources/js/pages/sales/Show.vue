@@ -74,6 +74,7 @@ type Props = {
     }>;
     seller: {
         name: string;
+        logo_url: string | null;
         branch_name: string;
         phone: string | null;
         email: string | null;
@@ -379,6 +380,12 @@ defineOptions({
                 class="relative flex flex-col justify-between gap-5 md:flex-row md:items-end"
             >
                 <div class="text-center print:mb-2">
+                    <img
+                        v-if="seller.logo_url"
+                        :src="seller.logo_url"
+                        alt=""
+                        class="mx-auto mb-2 max-h-14 max-w-36 object-contain"
+                    />
                     <p class="text-base font-black">{{ seller.name }}</p>
                     <p class="mt-1 text-[10px] text-muted-foreground">
                         شعبه {{ seller.branch_name }}

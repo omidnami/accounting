@@ -267,6 +267,7 @@ class SalesInvoiceController extends Controller
             'outstanding' => $receivables->outstandingForInvoice($invoice),
             'seller' => [
                 'name' => $store->legal_name ?: $store->name,
+                'logo_url' => $store->logoUrl(),
                 'branch_name' => $invoice->branch->name,
                 'phone' => $store->phone,
                 'email' => $store->email,

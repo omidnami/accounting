@@ -255,6 +255,13 @@
         padding-bottom: 4mm;
     }
 
+    .invoice-page-header .invoice-logo {
+        max-width: 35mm;
+        max-height: 14mm;
+        margin-bottom: 2mm;
+        object-fit: contain;
+    }
+
     .invoice-page-header h1 {
         font-size: 18pt;
         font-weight: 900;

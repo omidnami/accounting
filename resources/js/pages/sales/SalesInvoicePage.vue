@@ -31,6 +31,7 @@ type InvoicePageData = {
 const props = defineProps<{
     seller: {
         name: string;
+        logo_url: string | null;
         branch_name: string;
         phone: string | null;
         email: string | null;
@@ -66,6 +67,12 @@ const formatDate = (value: string) =>
     <article class="invoice-page" :data-invoice-format="format" dir="rtl">
         <header class="invoice-page-header">
             <div>
+                <img
+                    v-if="seller.logo_url"
+                    :src="seller.logo_url"
+                    alt=""
+                    class="invoice-logo"
+                />
                 <h2>{{ seller.name }}</h2>
                 <p>شعبه {{ seller.branch_name }}</p>
                 <p v-if="seller.address">{{ seller.address }}</p>

@@ -23,6 +23,7 @@ class Store extends Model
         'national_id',
         'tax_id',
         'address',
+        'logo_path',
         'currency',
         'base_currency_id',
         'timezone',
@@ -34,6 +35,13 @@ class Store extends Model
         return [
             'is_active' => 'boolean',
         ];
+    }
+
+    public function logoUrl(): ?string
+    {
+        return $this->logo_path === null
+            ? null
+            : route('company-settings.logo', ['v' => sha1($this->logo_path)]);
     }
 
     /**
