@@ -682,9 +682,10 @@ warehouse
 ### `inventory_reservations`
 - `store_id`, `branch_id`, `warehouse_id`, `product_id`
 - `source_type`, `source_id` (پیش‌نویس فاکتور/پیش‌فاکتور)
-- `quantity`, `status`: `active | consumed | released | expired`
-- `expires_at nullable`, `created_by`
-- رزرو GL و Movement ندارد؛ `available = on_hand - Σ active reservations`.
+- `quantity`, `status`: `active | consumed | released`
+- `created_by`
+- رزرو GL و Movement ندارد و مالکیت فیزیکی کالا ایجاد نمی‌کند؛ `available = on_hand - Σ active reservations`.
+- تأیید فروش فقط موجودی فیزیکی انبار را ملاک می‌گیرد؛ رزرو سایر سفارش‌ها مانع آن نیست.
 
 ### `inventory_transfers` (تکمیل)
 - `store_id`, `from_branch_id`, `to_branch_id`

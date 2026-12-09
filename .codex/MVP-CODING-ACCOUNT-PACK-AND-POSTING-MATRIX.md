@@ -488,7 +488,7 @@ Dimensionهای اجباری:
 | شمارش، مازاد | `inventory` = `G` | `inventory_adjustment_gain` = `G` | `G = movement.total_cost` ورود تعدیل | `system` / `stock_count.post` |
 | شمارش، کسری | `inventory_adjustment_loss` = `L` | `inventory` = `L` | `L = movement.total_cost` خروج تعدیل | `system` / `stock_count.post` |
 | شمارش مازاد و کسری هم‌زمان | هر دو جفت بالا | هر دو جفت بالا | جمع مازاد و کسری | یک JE / `stock_count.post` |
-| رزرو موجودی برای پیش‌فروش | — | — | فقط `available` را کم می‌کند؛ Movement ندارد | `inventory.reserve` |
+| رزرو موجودی برای پیش‌فروش | — | — | فقط `available` را برای فروش جدید کم می‌کند؛ Movement و مالکیت فیزیکی ندارد | `inventory.reserve` |
 | انتقال بین انبارهای یک شعبه | — | — | بهای خروج مبدأ = بهای ورود مقصد؛ بدون GL | JE ندارد |
 | ارسال انتقال بین شعب | `goods_in_transit` = `C` | `inventory` = `C` | `C` بهای دقیق روش شعبهٔ مبدأ؛ Dimension شعبهٔ مبدأ | `system` / `inventory.transfer.dispatch` |
 | دریافت انتقال بین شعب | `inventory` = `C` | `goods_in_transit` = `C` | همان `C`؛ Dimension شعبهٔ مبدأ | `system` / `inventory.transfer.receive` |
@@ -535,7 +535,7 @@ Opening جدید در سه scope مجاز است:
 2. `inventory_movement_cost_allocations` مصرف لایه/لات را برای هر Movement ثبت می‌کند و برای بازگشت/ابطال قابل ردیابی است.
 3. بهای واحد و مبلغ در سند نهایی snapshot می‌شوند؛ بازمحاسبهٔ گذشته ممنوع است.
 4. `sum(layer.quantity_remaining × layer.unit_cost) = inventory_value` و `sum(movement cost allocations) = COGS + adjustment` باید برقرار باشد.
-5. هیچ روشی موجودی منفی تولید نمی‌کند؛ کمبود با رزرو/تأمین مدیریت می‌شود.
+5. هیچ روشی موجودی منفی تولید نمی‌کند؛ کمبود با رزرو/تأمین مدیریت می‌شود. تأیید فروش بر اساس موجودی فیزیکی انبار است، نه وضعیت پیش‌نویس تأمین.
 6. تغییر روش پیش‌فرض بعد از اولین Movement Posted ممنوع است؛ تنها استثنا ابتدای سال مالی جدید با موجودی صفر، نبود رزرو/کالای در راه و تأیید مالی است (D-12).
 7. کد لات خودکار ساخته می‌شود: `LOT-{branch_code}-{yyyyMMdd}-{sequence}`؛ کاربر کد لات وارد نمی‌کند.
 8. تنظیم کالا همان `track_batches` و `track_serials` موجود است؛ بهای لات از ردیف خرید/رسید گرفته می‌شود و لات master دستی لازم نیست.
