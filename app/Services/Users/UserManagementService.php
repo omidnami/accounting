@@ -22,7 +22,8 @@ class UserManagementService
     /**
      * @param  array{
      *     name: string, email: string, role: string,
-     *     password: string, version: int, is_active?: bool
+     *     password: string, version: int, is_active?: bool,
+     *     branch_id?: int|null, allowed_branch_ids?: array<int, int>
      * }  $data
      */
     public function create(array $data): User
@@ -34,11 +35,18 @@ class UserManagementService
                 $user->email = strtolower(trim($data['email']));
                 $user->password = $data['password'];
                 $user->email_verified_at = now();
-                $user->role = UserRole::from($data['role']);
-                $user->branch_id = null;
+                $role = UserRole::from($data['role']);
+                $user->role = $role;
+                $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : null;
+                $user->branch_id = $branchId;
                 $user->is_active = true;
                 $user->version = 0;
                 $user->save();
+                $this->syncAllowedBranches(
+                    $user,
+                    $role,
+                    $data['allowed_branch_ids'] ?? [],
+                );
 
                 return $user->refresh();
             }, attempts: 3);
@@ -51,7 +59,8 @@ class UserManagementService
      * @param  array{
      *     name: string, email: string, role: string,
      *     password?: string|null, version: int,
-     *     is_active?: bool, reset_two_factor?: bool
+     *     is_active?: bool, reset_two_factor?: bool,
+     *     branch_id?: int|null, allowed_branch_ids?: array<int, int>
      * }  $data
      */
     public function update(
@@ -106,7 +115,9 @@ class UserManagementService
                 $locked->name = trim($data['name']);
                 $locked->email = strtolower(trim($data['email']));
                 $locked->role = $newRole;
-                $locked->branch_id = null;
+                $locked->branch_id = array_key_exists('branch_id', $data)
+                    ? (isset($data['branch_id']) ? (int) $data['branch_id'] : null)
+                    : $locked->branch_id;
                 $locked->is_active = $isActive;
                 $passwordChanged = isset($data['password']) && $data['password'] !== '';
 
@@ -123,6 +134,14 @@ class UserManagementService
                 }
 
                 $locked->save();
+                $allowedBranchIds = array_key_exists('allowed_branch_ids', $data)
+                    ? $data['allowed_branch_ids']
+                    : $locked->allowedBranches()->pluck('branches.id')->all();
+                $this->syncAllowedBranches(
+                    $locked,
+                    $newRole,
+                    $allowedBranchIds,
+                );
 
                 if ($locked->is_active === false) {
                     $this->sessions->revokeAllSessions($locked);
@@ -143,5 +162,30 @@ class UserManagementService
         } catch (UniqueConstraintViolationException) {
             throw new DomainException('این ایمیل قبلاً برای کاربر دیگری ثبت شده است.');
         }
+    }
+
+    /**
+     * @param  array<int, int|string>  $allowedBranchIds
+     */
+    private function syncAllowedBranches(
+        User $user,
+        UserRole $role,
+        array $allowedBranchIds,
+    ): void {
+        if (! in_array($role, [UserRole::Accountant, UserRole::Viewer], true)) {
+            $user->allowedBranches()->detach();
+
+            return;
+        }
+
+        $ids = collect($allowedBranchIds)
+            ->map(fn ($id): int => (int) $id)
+            ->push((int) $user->branch_id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $user->allowedBranches()->sync($ids);
     }
 }

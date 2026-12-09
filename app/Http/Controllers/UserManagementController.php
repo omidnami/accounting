@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\BranchStatus;
 use App\Enums\UserRole;
 use App\Http\Requests\UserManagementRequest;
+use App\Models\Branch;
+use App\Models\Store;
 use App\Models\User;
 use App\Services\Users\UserManagementService;
 use App\Support\Digits;
@@ -30,6 +33,8 @@ class UserManagementController extends Controller
         $role = $validated['role'] ?? null;
         $base = User::query();
         $users = (clone $base)
+            ->with('branch:id,name')
+            ->withCount('allowedBranches')
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
                 $query->where(fn (Builder $query) => $query
@@ -45,6 +50,8 @@ class UserManagementController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->value,
+                'branch' => $user->branch?->name,
+                'allowed_branches_count' => $user->allowed_branches_count,
                 'is_active' => $user->is_active,
                 'email_verified' => $user->email_verified_at !== null,
                 'created_at' => $user->created_at?->toDateTimeString(),
@@ -74,6 +81,7 @@ class UserManagementController extends Controller
 
         return Inertia::render('users/Form', [
             'user' => null,
+            'branches' => $this->branchOptions(),
         ]);
     }
 
@@ -110,7 +118,10 @@ class UserManagementController extends Controller
                 'is_active' => $user->is_active,
                 'version' => $user->version,
                 'is_self' => (int) $user->id === (int) $request->user()->id,
+                'branch_id' => $user->branch_id,
+                'allowed_branch_ids' => $user->allowedBranches()->pluck('branches.id')->map(fn ($id): int => (int) $id)->all(),
             ],
+            'branches' => $this->branchOptions(),
         ]);
     }
 
@@ -145,7 +156,8 @@ class UserManagementController extends Controller
      * @return array{
      *     name: string, email: string, role: string,
      *     password: string, version: int,
-     *     is_active?: bool, reset_two_factor?: bool
+     *     is_active?: bool, reset_two_factor?: bool,
+     *     branch_id?: int|null, allowed_branch_ids?: array<int, int>
      * }
      */
     private function userData(array $data): array
@@ -158,6 +170,17 @@ class UserManagementController extends Controller
             'version' => (int) $data['version'],
         ];
 
+        if (array_key_exists('branch_id', $data)) {
+            $user['branch_id'] = $data['branch_id'] === null ? null : (int) $data['branch_id'];
+        }
+
+        if (array_key_exists('allowed_branch_ids', $data)) {
+            $user['allowed_branch_ids'] = array_map(
+                fn ($id): int => (int) $id,
+                (array) $data['allowed_branch_ids'],
+            );
+        }
+
         if (array_key_exists('is_active', $data)) {
             $user['is_active'] = (bool) $data['is_active'];
         }
@@ -167,5 +190,31 @@ class UserManagementController extends Controller
         }
 
         return $user;
+    }
+
+    /**
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    private function branchOptions(): array
+    {
+        return Branch::query()
+            ->where('store_id', $this->mainStoreId())
+            ->where('is_active', true)
+            ->where('lifecycle_status', BranchStatus::Active)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get(['id', 'code', 'name'])
+            ->map(fn (Branch $branch): array => [
+                'id' => $branch->id,
+                'code' => $branch->code,
+                'name' => $branch->name,
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function mainStoreId(): int
+    {
+        return (int) Store::query()->where('code', 'MAIN')->value('id');
     }
 }

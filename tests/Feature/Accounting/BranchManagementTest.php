@@ -168,7 +168,7 @@ it('uses the employee assigned active branch instead of stale session data', fun
             ->where('warehouses.0.id', $secondWarehouse->id));
 });
 
-it('creates and updates employees without assigning them to a branch', function () {
+it('creates and updates employees with their primary branch', function () {
     $context = singleLocationContext();
     $second = Branch::query()->create([
         'store_id' => $context['store']->id,
@@ -195,7 +195,7 @@ it('creates and updates employees without assigning them to a branch', function 
         ->where('email', 'cashier@example.com')
         ->firstOrFail();
 
-    expect($employee->branch_id)->toBeNull()
+    expect($employee->branch_id)->toBe($second->id)
         ->and($employee->role)->toBe(UserRole::Cashier);
 
     $this->actingAs($context['manager'])
@@ -209,5 +209,5 @@ it('creates and updates employees without assigning them to a branch', function 
         ->assertRedirect(route('users.index'))
         ->assertSessionHasNoErrors();
 
-    expect($employee->refresh()->branch_id)->toBeNull();
+    expect($employee->refresh()->branch_id)->toBe($second->id);
 });

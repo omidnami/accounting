@@ -117,7 +117,7 @@ enum UserRole: string
 
     public function canSwitchBranches(): bool
     {
-        return in_array($this, [self::Manager, self::Accountant], true);
+        return in_array($this, [self::Manager, self::Accountant, self::Viewer], true);
     }
 
     public function canCloseAccountingPeriods(): bool

@@ -2,7 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Enums\BranchStatus;
 use App\Models\Branch;
 use App\Models\Store;
 use App\Modules\ModuleManager;
@@ -59,10 +58,11 @@ class HandleInertiaRequests extends Middleware
 
         if ($store !== null && $request->user() !== null) {
             $user = $request->user();
+            $branchService = app(BranchContextService::class);
             $currentBranch = null;
 
             try {
-                $currentBranch = app(BranchContextService::class)->active($user, $store);
+                $currentBranch = $branchService->active($user, $store);
             } catch (DomainException) {
                 $currentBranch = null;
             }
@@ -77,13 +77,7 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'can_switch' => $canSwitch,
                 'branches' => $canSwitch
-                    ? Branch::query()
-                        ->where('store_id', $store->id)
-                        ->where('is_active', true)
-                        ->where('lifecycle_status', BranchStatus::Active)
-                        ->orderByDesc('is_default')
-                        ->orderBy('name')
-                        ->get(['id', 'code', 'name'])
+                    ? $branchService->allowedBranches($user, $store)
                         ->map(fn (Branch $branch): array => [
                             'id' => $branch->id,
                             'code' => $branch->code,

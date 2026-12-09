@@ -3,9 +3,11 @@
 namespace App\Http\Requests;
 
 use App\Enums\UserRole;
+use App\Models\Store;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\Validator;
 
 class UserManagementRequest extends FormRequest
 {
@@ -21,6 +23,7 @@ class UserManagementRequest extends FormRequest
     {
         $target = $this->route('user');
         $passwordRule = Password::defaults();
+        $storeId = Store::query()->where('code', 'MAIN')->value('id');
 
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -33,6 +36,24 @@ class UserManagementRequest extends FormRequest
                 Rule::unique('users', 'email')->ignore($target),
             ],
             'role' => ['required', Rule::enum(UserRole::class)],
+            'branch_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')->where(function ($query) use ($storeId): void {
+                    $query->where('store_id', $storeId)
+                        ->where('is_active', true)
+                        ->where('lifecycle_status', 'active');
+                }),
+            ],
+            'allowed_branch_ids' => ['nullable', 'array', 'max:100'],
+            'allowed_branch_ids.*' => [
+                'integer',
+                Rule::exists('branches', 'id')->where(function ($query) use ($storeId): void {
+                    $query->where('store_id', $storeId)
+                        ->where('is_active', true)
+                        ->where('lifecycle_status', 'active');
+                }),
+            ],
             'password' => [
                 $target ? 'nullable' : 'required',
                 'confirmed',
@@ -51,6 +72,32 @@ class UserManagementRequest extends FormRequest
                 ? strtolower(trim($this->input('email')))
                 : $this->input('email'),
         ]);
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $role = UserRole::tryFrom((string) $this->input('role'));
+            $branchId = $this->input('branch_id');
+
+            if ($role === null) {
+                return;
+            }
+
+            if ($role !== UserRole::Manager && ($branchId === null || $branchId === '')) {
+                $validator->errors()->add(
+                    'branch_id',
+                    'برای این نقش، انتخاب شعبهٔ اصلی الزامی است.',
+                );
+            }
+        }];
     }
 
     /**

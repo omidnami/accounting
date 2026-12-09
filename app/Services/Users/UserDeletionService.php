@@ -43,6 +43,7 @@ class UserDeletionService
                 'two_factor_recovery_codes' => null,
                 'two_factor_confirmed_at' => null,
             ])->save();
+            $locked->allowedBranches()->detach();
             $this->sessions->revokeAllSessions($locked);
         }, attempts: 3);
     }

@@ -23,7 +23,10 @@ const props = defineProps<{
         version: number;
         is_active: boolean;
         is_self: boolean;
+        branch_id: number | null;
+        allowed_branch_ids: number[];
     } | null;
+    branches: Array<{ id: number; code: string; name: string }>;
 }>();
 
 const form = useForm({
@@ -35,6 +38,9 @@ const form = useForm({
     is_active: props.user?.is_active ?? true,
     reset_two_factor: false,
     version: props.user?.version ?? 0,
+    branch_id: props.user?.branch_id?.toString() ?? '',
+    allowed_branch_ids:
+        props.user?.allowed_branch_ids.map((id) => id.toString()) ?? [],
 });
 const roles: Array<{
     value: Role;
@@ -221,6 +227,87 @@ defineOptions({
                         نقش حساب کاربری خودتان قابل تغییر نیست.
                     </p>
                     <InputError :message="form.errors.role" />
+                </section>
+                <section class="rounded-2xl border bg-card p-5">
+                    <h2 class="mb-4 text-sm font-bold">شعبه و دسترسی</h2>
+
+                    <div class="grid gap-2">
+                        <Label for="branch_id">
+                            شعبهٔ اصلی
+                            {{ form.role === 'manager' ? '(اختیاری)' : '*' }}
+                        </Label>
+                        <select
+                            id="branch_id"
+                            v-model="form.branch_id"
+                            class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                        >
+                            <option value="">
+                                {{
+                                    form.role === 'manager'
+                                        ? 'بدون شعبهٔ اصلی؛ دسترسی به همهٔ شعبه‌ها'
+                                        : 'انتخاب شعبه'
+                                }}
+                            </option>
+                            <option
+                                v-for="branch in branches"
+                                :key="branch.id"
+                                :value="branch.id.toString()"
+                            >
+                                {{ branch.name }} — {{ branch.code }}
+                            </option>
+                        </select>
+                        <InputError :message="form.errors.branch_id" />
+                    </div>
+
+                    <div
+                        v-if="
+                            form.role === 'accountant' || form.role === 'viewer'
+                        "
+                        class="mt-4"
+                    >
+                        <p class="text-xs font-bold">شعبه‌های مجاز</p>
+                        <p
+                            class="mt-1 text-[10px] leading-5 text-muted-foreground"
+                        >
+                            حسابدار و مشاهده‌گر می‌توانند به چند شعبه دسترسی
+                            داشته باشند. شعبهٔ اصلی به‌صورت خودکار اضافه می‌شود.
+                        </p>
+                        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                            <label
+                                v-for="branch in branches"
+                                :key="branch.id"
+                                class="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs"
+                            >
+                                <input
+                                    v-model="form.allowed_branch_ids"
+                                    type="checkbox"
+                                    class="size-4 rounded border-input"
+                                    :value="branch.id.toString()"
+                                />
+                                {{ branch.name }}
+                                <span class="text-muted-foreground"
+                                    >({{ branch.code }})</span
+                                >
+                            </label>
+                        </div>
+                        <InputError :message="form.errors.allowed_branch_ids" />
+                    </div>
+
+                    <p
+                        v-else-if="
+                            form.role === 'cashier' || form.role === 'warehouse'
+                        "
+                        class="mt-4 rounded-xl bg-muted/30 px-3 py-2 text-[10px] leading-5 text-muted-foreground"
+                    >
+                        صندوق‌دار و انباردار فقط به شعبهٔ اصلی خود دسترسی دارند.
+                    </p>
+                    <p
+                        v-else
+                        class="mt-4 rounded-xl bg-muted/30 px-3 py-2 text-[10px] leading-5 text-muted-foreground"
+                    >
+                        مدیر به همهٔ شعبه‌های فعال دسترسی دارد و می‌تواند بین
+                        آن‌ها سوئیچ کند.
+                    </p>
                 </section>
                 <section class="rounded-2xl border bg-card p-5">
                     <h2 class="mb-4 text-sm font-bold">وضعیت دسترسی</h2>

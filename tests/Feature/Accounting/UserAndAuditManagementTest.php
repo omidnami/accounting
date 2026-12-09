@@ -2,11 +2,17 @@
 
 use App\Enums\UserRole;
 use App\Models\AuditLog;
+use App\Models\Branch;
 use App\Models\User;
+use Database\Seeders\StoreSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
+
+beforeEach(function (): void {
+    app(StoreSeeder::class)->run();
+});
 
 function userManagementUser(UserRole $role): User
 {
@@ -28,6 +34,7 @@ function userManagementPayload(array $overrides = []): array
         'password' => 'Secure-Pass-123',
         'password_confirmation' => 'Secure-Pass-123',
         'version' => 0,
+        'branch_id' => Branch::query()->where('is_default', true)->value('id'),
     ], $overrides);
 }
 

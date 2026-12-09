@@ -33,6 +33,8 @@ class ActiveBranchController extends Controller
             ->where('is_active', true)
             ->findOrFail((int) $validated['branch_id']);
 
+        abort_unless($context->canAccessBranch($request->user(), $branch), 403);
+
         try {
             $context->switch($request->user(), $branch);
         } catch (DomainException $exception) {

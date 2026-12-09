@@ -26,6 +26,8 @@ type UserRow = {
     name: string;
     email: string;
     role: Role;
+    branch: string | null;
+    allowed_branches_count: number;
     is_active: boolean;
     email_verified: boolean;
     created_at: string | null;
@@ -273,6 +275,18 @@ defineOptions({
                                     class="mt-1 text-[9px] text-muted-foreground"
                                 >
                                     {{ roleMeta[user.role].description }}
+                                </p>
+                                <p
+                                    class="mt-1 text-[9px] text-muted-foreground"
+                                >
+                                    شعبه:
+                                    {{ user.branch ?? 'همهٔ شعبه‌ها' }}
+                                    <template
+                                        v-if="user.allowed_branches_count > 0"
+                                    >
+                                        · دسترسی به
+                                        {{ user.allowed_branches_count }} شعبه
+                                    </template>
                                 </p>
                             </td>
                             <td class="px-4 py-4 text-xs">
