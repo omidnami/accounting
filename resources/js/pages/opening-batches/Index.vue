@@ -28,6 +28,7 @@ type FormLine = {
 
 const props = defineProps<{
     branch: { id: number; name: string };
+    default_scope: 'fiscal_year' | 'branch_inception' | 'warehouse_inception';
     fiscal_year: {
         id: number;
         title: string;
@@ -85,7 +86,8 @@ const blankLine = (): FormLine => ({
 
 const form = useForm({
     submission_token: props.submission_token,
-    opening_scope: 'fiscal_year',
+    branch_id: props.branch.id,
+    opening_scope: props.default_scope,
     opening_date: props.default_date,
     notes: '',
     lines: [blankLine(), blankLine()],

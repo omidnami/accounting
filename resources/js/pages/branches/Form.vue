@@ -25,6 +25,8 @@ const props = defineProps<{
         is_active: boolean;
         status: 'draft' | 'active' | 'inactive';
         status_label: string;
+        opening_status: 'pending' | 'zero_opening' | 'posted';
+        opening_status_label: string;
         allow_presale: boolean;
         default_supplier_id: number | null;
         activated_on: string | null;
@@ -37,7 +39,6 @@ const form = useForm({
     name: props.branch?.name ?? '',
     phone: props.branch?.phone ?? '',
     address: props.branch?.address ?? '',
-    status: props.branch?.status ?? 'active',
     allow_presale: props.branch?.allow_presale ?? true,
     default_supplier_id: props.branch?.default_supplier_id?.toString() ?? '',
     activated_on: props.branch?.activated_on ?? '',
@@ -189,27 +190,21 @@ defineOptions({
                     </div>
                 </div>
                 <div class="grid gap-2">
-                    <Label for="status">وضعیت اولیه</Label>
-                    <select
-                        v-if="!branch"
-                        id="status"
-                        v-model="form.status"
-                        class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                    >
-                        <option value="active">فعال</option>
-                        <option value="draft">پیش‌نویس</option>
-                    </select>
+                    <Label>وضعیت</Label>
                     <div
-                        v-else
-                        class="flex h-11 items-center rounded-xl border bg-muted/20 px-3 text-sm"
+                        class="flex min-h-11 items-center rounded-xl border bg-muted/20 px-3 text-sm"
                     >
-                        {{ branch.status_label }}
+                        {{
+                            branch
+                                ? `${branch.status_label} · ${branch.opening_status_label}`
+                                : 'پیش‌نویس · در انتظار Opening'
+                        }}
                     </div>
                     <p class="text-[10px] leading-5 text-muted-foreground">
-                        شعبهٔ پیش‌نویس در اسناد و گزارش‌ها قابل استفاده نیست تا
-                        زمانی که فعال شود.
+                        شعبهٔ جدید به‌صورت پیش‌نویس ساخته می‌شود و تا ثبت
+                        Opening یا اعلام صریح شعبهٔ صفر قابل فعال‌سازی و استفاده
+                        در اسناد نیست.
                     </p>
-                    <InputError :message="form.errors.status" />
                 </div>
                 <div class="grid gap-2">
                     <Label for="activated_on">تاریخ فعال‌سازی</Label>

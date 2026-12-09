@@ -3,6 +3,7 @@
 namespace App\Services\Accounting;
 
 use App\Enums\AccountType;
+use App\Enums\BranchOpeningStatus;
 use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryKind;
 use App\Models\Account;
@@ -141,6 +142,12 @@ class OpeningBatchService
                 'posted_by' => $actor->id,
                 'posted_at' => now(),
             ])->save();
+
+            if ($scope === 'branch_inception') {
+                $branch->forceFill([
+                    'opening_status' => BranchOpeningStatus::Posted,
+                ])->save();
+            }
 
             $this->audit->record('opening_batch_posted', $batch, [], [
                 'status' => 'posted',
@@ -489,6 +496,16 @@ class OpeningBatchService
                 'reversed_at' => now(),
                 'reversed_by' => $actor->id,
             ])->save();
+
+            if ($locked->opening_scope === 'branch_inception') {
+                $branch = Branch::query()->whereKey($locked->branch_id)->first();
+
+                if ($branch !== null && ! $branch->is_active) {
+                    $branch->update([
+                        'opening_status' => BranchOpeningStatus::Pending,
+                    ]);
+                }
+            }
 
             $this->audit->record('opening_batch_reversed', $locked, [
                 'status' => 'posted',

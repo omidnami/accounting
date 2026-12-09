@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\AccountLevel;
 use App\Enums\AccountType;
+use App\Enums\BranchOpeningStatus;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\FiscalYear;
@@ -30,7 +31,7 @@ class OpeningBatchController extends Controller
         abort_unless($request->user()?->canManageStoreSettings(), 403);
 
         $store = Store::query()->where('code', 'MAIN')->firstOrFail();
-        $branch = $this->defaultBranch($store);
+        $branch = $this->resolveBranch($request, $store);
         $fiscalYear = $this->currentFiscalYear($store);
 
         $batches = OpeningBatch::query()
@@ -44,13 +45,17 @@ class OpeningBatchController extends Controller
 
         return Inertia::render('opening-batches/Index', [
             'branch' => ['id' => $branch->id, 'name' => $branch->name],
+            'default_scope' => $branch->opening_status === BranchOpeningStatus::Pending
+                ? 'branch_inception'
+                : 'fiscal_year',
             'fiscal_year' => [
                 'id' => $fiscalYear->id,
                 'title' => $fiscalYear->title,
                 'starts_on' => $fiscalYear->starts_on->toDateString(),
                 'ends_on' => $fiscalYear->ends_on->toDateString(),
             ],
-            'default_date' => $fiscalYear->starts_on->toDateString(),
+            'default_date' => $branch->activated_on?->toDateString()
+                ?? $fiscalYear->starts_on->toDateString(),
             'submission_token' => (string) Str::uuid(),
             'accounts' => Account::query()
                 ->where('store_id', $store->id)
@@ -109,6 +114,7 @@ class OpeningBatchController extends Controller
 
         $validated = $request->validate([
             'submission_token' => ['required', 'uuid'],
+            'branch_id' => ['nullable', 'integer'],
             'opening_date' => ['required', 'date'],
             'opening_scope' => ['nullable', 'in:fiscal_year,branch_inception,warehouse_inception'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -127,8 +133,16 @@ class OpeningBatchController extends Controller
         ]);
 
         $store = Store::query()->where('code', 'MAIN')->firstOrFail();
-        $branch = $this->defaultBranch($store);
+        $branch = $this->resolveBranch($request, $store);
         $fiscalYear = $this->currentFiscalYear($store);
+        $scope = (string) ($validated['opening_scope'] ?? 'fiscal_year');
+
+        if ($branch->opening_status === BranchOpeningStatus::Pending
+            && $scope !== 'branch_inception') {
+            throw ValidationException::withMessages([
+                'opening' => 'برای شعبهٔ جدید ابتدا افتتاحیهٔ تأسیس شعبه را ثبت کنید.',
+            ]);
+        }
 
         try {
             $batch = $service->post(
@@ -140,7 +154,7 @@ class OpeningBatchController extends Controller
                 $request->user(),
                 (string) $validated['submission_token'],
                 $validated['notes'] ?? null,
-                (string) ($validated['opening_scope'] ?? 'fiscal_year'),
+                $scope,
             );
         } catch (DomainException $exception) {
             throw ValidationException::withMessages(['opening' => $exception->getMessage()]);
@@ -151,7 +165,10 @@ class OpeningBatchController extends Controller
             'message' => "افتتاحیهٔ واحد {$batch->journalEntry?->entry_number} ثبت شد.",
         ]);
 
-        return to_route('opening-batches.index');
+        return to_route(
+            'opening-batches.index',
+            $branch->is_default ? [] : ['branch_id' => $branch->id],
+        );
     }
 
     public function reverse(
@@ -175,11 +192,24 @@ class OpeningBatchController extends Controller
             'message' => 'افتتاحیهٔ واحد ابطال شد.',
         ]);
 
-        return to_route('opening-batches.index');
+        $branch = Branch::query()->whereKey($openingBatch->branch_id)->first();
+
+        return to_route(
+            'opening-batches.index',
+            $branch?->is_default === false ? ['branch_id' => $openingBatch->branch_id] : [],
+        );
     }
 
-    private function defaultBranch(Store $store): Branch
+    private function resolveBranch(Request $request, Store $store): Branch
     {
+        $branchId = $request->integer('branch_id') ?: null;
+
+        if ($branchId !== null) {
+            return Branch::query()
+                ->where('store_id', $store->id)
+                ->findOrFail($branchId);
+        }
+
         return Branch::query()
             ->where('store_id', $store->id)
             ->where('is_default', true)

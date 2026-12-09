@@ -22,7 +22,9 @@ import {
     edit as editBranch,
     index as branchesIndex,
     status as updateBranchStatus,
+    zeroOpening as declareZeroOpening,
 } from '@/routes/branches';
+import { index as openingBatches } from '@/routes/opening-batches';
 
 type BranchRow = {
     id: number;
@@ -34,6 +36,8 @@ type BranchRow = {
     is_active: boolean;
     status: 'draft' | 'active' | 'inactive';
     status_label: string;
+    opening_status: 'pending' | 'zero_opening' | 'posted';
+    opening_status_label: string;
     users_count: number;
     warehouses_count: number;
     is_current: boolean;
@@ -61,6 +65,22 @@ const toggleStatus = (branch: BranchRow) => {
     router.patch(
         updateBranchStatus(branch.id).url,
         { is_active: nextActive },
+        { preserveScroll: true },
+    );
+};
+
+const declareZero = (branch: BranchRow) => {
+    if (
+        !window.confirm(
+            `برای شعبه «${branch.name}» اعلام شود که موجودی اولیه ندارد؟`,
+        )
+    ) {
+        return;
+    }
+
+    router.post(
+        declareZeroOpening(branch.id).url,
+        {},
         { preserveScroll: true },
     );
 };
@@ -160,6 +180,16 @@ defineOptions({
                                 class="rounded-full bg-primary/10 px-2 py-1 text-[9px] font-bold text-primary"
                             >
                                 شعبهٔ جاری
+                            </span>
+                            <span
+                                class="rounded-full px-2 py-1 text-[9px] font-bold"
+                                :class="
+                                    branch.opening_status === 'pending'
+                                        ? 'bg-orange-500/10 text-orange-700'
+                                        : 'bg-sky-500/10 text-sky-700'
+                                "
+                            >
+                                {{ branch.opening_status_label }}
                             </span>
                         </div>
                         <p class="mt-1 font-mono text-xs text-muted-foreground">

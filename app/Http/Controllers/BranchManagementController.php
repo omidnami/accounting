@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\BranchStatus;
 use App\Models\Branch;
 use App\Models\Party;
 use App\Models\Store;
@@ -44,6 +43,8 @@ class BranchManagementController extends Controller
                 'is_active' => $branch->is_active,
                 'status' => $branch->lifecycle_status->value,
                 'status_label' => $branch->lifecycle_status->label(),
+                'opening_status' => $branch->opening_status->value,
+                'opening_status_label' => $branch->opening_status->label(),
                 'users_count' => $branch->users_count,
                 'warehouses_count' => $branch->warehouses_count,
                 'is_current' => $branch->id === $active->id,
@@ -102,6 +103,8 @@ class BranchManagementController extends Controller
                 'is_active' => $branch->is_active,
                 'status' => $branch->lifecycle_status->value,
                 'status_label' => $branch->lifecycle_status->label(),
+                'opening_status' => $branch->opening_status->value,
+                'opening_status_label' => $branch->opening_status->label(),
                 'allow_presale' => $branch->allow_presale,
                 'default_supplier_id' => $branch->default_supplier_id,
                 'activated_on' => $branch->activated_on?->toDateString(),
@@ -157,6 +160,28 @@ class BranchManagementController extends Controller
         return to_route('branches.index');
     }
 
+    public function declareZeroOpening(
+        Request $request,
+        Branch $branch,
+        BranchManagementService $branches,
+    ): RedirectResponse {
+        $this->authorizeManager($request);
+        $this->assertBranch($branch);
+
+        try {
+            $branches->declareZeroOpening($branch, $request->user());
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['branch' => $exception->getMessage()]);
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "شعبهٔ صفر برای «{$branch->name}» اعلام شد.",
+        ]);
+
+        return back();
+    }
+
     public function setDefault(
         Request $request,
         Branch $branch,
@@ -195,7 +220,7 @@ class BranchManagementController extends Controller
     }
 
     /**
-     * @return array{code: string, name: string, phone: string|null, address: string|null, status?: string, allow_presale: bool, default_supplier_id: int|null, activated_on: string|null}
+     * @return array{code: string, name: string, phone: string|null, address: string|null, allow_presale: bool, default_supplier_id: int|null, activated_on: string|null}
      */
     private function validatedData(
         Request $request,
@@ -214,7 +239,6 @@ class BranchManagementController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'phone' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string', 'max:1000'],
-            'status' => ['sometimes', Rule::enum(BranchStatus::class)],
             'allow_presale' => ['boolean'],
             'default_supplier_id' => [
                 'nullable',
@@ -237,7 +261,6 @@ class BranchManagementController extends Controller
             'name' => (string) $validated['name'],
             'phone' => isset($validated['phone']) ? trim((string) $validated['phone']) : null,
             'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
-            'status' => isset($validated['status']) ? (string) $validated['status'] : null,
             'allow_presale' => array_key_exists('allow_presale', $validated)
                 ? (bool) $validated['allow_presale']
                 : ($branch === null ? true : $branch->allow_presale),

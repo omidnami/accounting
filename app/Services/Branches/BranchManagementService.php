@@ -2,9 +2,12 @@
 
 namespace App\Services\Branches;
 
+use App\Enums\BranchOpeningStatus;
 use App\Enums\BranchStatus;
 use App\Models\Branch;
+use App\Models\OpeningBatch;
 use App\Models\Store;
+use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\DocumentSequenceProvisioningService;
 use App\Services\Audit\AuditLogService;
@@ -21,17 +24,12 @@ class BranchManagementService
     ) {}
 
     /**
-     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, status?: string, activated_on: string|null}  $data
+     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on: string|null}  $data
      */
     public function create(Store $store, array $data): Branch
     {
         try {
             return DB::transaction(function () use ($store, $data): Branch {
-                $status = isset($data['status'])
-                    ? BranchStatus::from((string) $data['status'])
-                    : BranchStatus::Active;
-                $activatedOn = $data['activated_on']
-                    ?? ($status->isActive() ? now()->toDateString() : null);
                 $branch = Branch::query()->create([
                     'store_id' => $store->id,
                     'code' => mb_strtoupper(trim($data['code']), 'UTF-8'),
@@ -39,11 +37,12 @@ class BranchManagementService
                     'phone' => $data['phone'],
                     'address' => $data['address'],
                     'is_default' => false,
-                    'is_active' => $status->isActive(),
-                    'lifecycle_status' => $status,
+                    'is_active' => false,
+                    'lifecycle_status' => BranchStatus::Draft,
+                    'opening_status' => BranchOpeningStatus::Pending,
                     'allow_presale' => $data['allow_presale'] ?? true,
                     'default_supplier_id' => $data['default_supplier_id'] ?? null,
-                    'activated_on' => $activatedOn,
+                    'activated_on' => $data['activated_on'] ?? null,
                 ]);
 
                 Warehouse::query()->create([
@@ -53,7 +52,7 @@ class BranchManagementService
                     'name' => 'انبار اصلی',
                     'is_default' => true,
                     'is_active' => true,
-                    'activated_on' => $activatedOn,
+                    'activated_on' => $data['activated_on'] ?? null,
                 ]);
 
                 $this->sequences->ensureForBranch($branch);
@@ -66,6 +65,7 @@ class BranchManagementService
                         'code' => $branch->code,
                         'name' => $branch->name,
                         'lifecycle_status' => $branch->lifecycle_status->value,
+                        'opening_status' => $branch->opening_status->value,
                         'allow_presale' => $branch->allow_presale,
                         'default_supplier_id' => $branch->default_supplier_id,
                     ],
@@ -165,6 +165,10 @@ class BranchManagementService
             return $branch;
         }
 
+        if (! $branch->opening_status->allowsActivation()) {
+            throw new DomainException('ابتدا Opening شعبه را ثبت کنید یا شعبهٔ صفر را اعلام کنید.');
+        }
+
         $old = $branch->lifecycle_status->value;
         $branch->update([
             'lifecycle_status' => BranchStatus::Active,
@@ -236,6 +240,84 @@ class BranchManagementService
         return $branch;
     }
 
+    public function declareZeroOpening(Branch $branch, User $actor): OpeningBatch
+    {
+        if ($branch->opening_status === BranchOpeningStatus::ZeroOpening) {
+            return OpeningBatch::query()
+                ->where('store_id', $branch->store_id)
+                ->where('branch_id', $branch->id)
+                ->where('scope_key', 'branch_inception')
+                ->where('status', 'zero')
+                ->firstOrFail();
+        }
+
+        if ($branch->opening_status !== BranchOpeningStatus::Pending) {
+            throw new DomainException('برای این شعبه قبلاً Opening ثبت شده است.');
+        }
+
+        if ($branch->lifecycle_status === BranchStatus::Active) {
+            throw new DomainException('شعبهٔ فعال نیاز به اعلام شعبهٔ صفر ندارد.');
+        }
+
+        $store = $branch->store()->firstOrFail();
+        $fiscalYear = $store->fiscalYears()
+            ->where('is_current', true)
+            ->first();
+
+        if ($fiscalYear === null) {
+            throw new DomainException('برای ثبت Opening، سال مالی جاری الزامی است.');
+        }
+
+        $activatedOn = $branch->activated_on?->toDateString() ?? now()->toDateString();
+
+        return DB::transaction(function () use (
+            $branch,
+            $actor,
+            $fiscalYear,
+            $activatedOn,
+        ): OpeningBatch {
+            $branch->update([
+                'activated_on' => $activatedOn,
+                'opening_status' => BranchOpeningStatus::ZeroOpening,
+            ]);
+            $payload = [
+                'store_id' => $branch->store_id,
+                'branch_id' => $branch->id,
+                'fiscal_year_id' => $fiscalYear->id,
+                'opening_date' => $activatedOn,
+            ];
+            $batch = OpeningBatch::query()->create([
+                'store_id' => $branch->store_id,
+                'branch_id' => $branch->id,
+                'fiscal_year_id' => $fiscalYear->id,
+                'opening_scope' => 'branch_inception',
+                'scope_key' => 'branch_inception',
+                'opening_date' => $activatedOn,
+                'status' => 'zero',
+                'notes' => 'اعلام صریح شعبهٔ صفر',
+                'idempotency_key' => "branch-zero-opening:{$branch->id}",
+                'request_hash' => hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR)),
+                'created_by' => $actor->id,
+                'posted_by' => $actor->id,
+                'posted_at' => now(),
+            ]);
+            $branch->refresh();
+            $this->audit->record(
+                'branch_zero_opening_declared',
+                $branch,
+                ['opening_status' => BranchOpeningStatus::Pending->value],
+                [
+                    'opening_status' => BranchOpeningStatus::ZeroOpening->value,
+                    'opening_batch_id' => $batch->id,
+                    'activated_on' => $activatedOn,
+                ],
+                "اعلام شعبهٔ صفر {$branch->name}",
+            );
+
+            return $batch;
+        }, attempts: 3);
+    }
+
     public function delete(Branch $branch): void
     {
         if ($branch->is_default) {
@@ -251,11 +333,24 @@ class BranchManagementService
         }
 
         foreach (self::HISTORY_TABLES as $table) {
+            if ($table === 'opening_batches') {
+                continue;
+            }
+
             if (DB::table($table)->where('branch_id', $branch->id)->exists()) {
                 throw new DomainException(
                     'این شعبه سابقهٔ عملیاتی دارد و قابل حذف نیست؛ فقط غیرفعال‌سازی مجاز است.',
                 );
             }
+        }
+
+        if (DB::table('opening_batches')
+            ->where('branch_id', $branch->id)
+            ->where('status', '!=', 'zero')
+            ->exists()) {
+            throw new DomainException(
+                'این شعبه Opening ثبت‌شده دارد و قابل حذف نیست؛ فقط غیرفعال‌سازی مجاز است.',
+            );
         }
 
         if (DB::table('product_serials')
@@ -283,6 +378,10 @@ class BranchManagementService
                     "حذف شعبه {$branch->name}",
                 );
                 DB::table('document_sequences')->where('branch_id', $branch->id)->delete();
+                DB::table('opening_batches')
+                    ->where('branch_id', $branch->id)
+                    ->where('status', 'zero')
+                    ->delete();
                 Warehouse::query()->where('branch_id', $branch->id)->delete();
                 $branch->delete();
             }, attempts: 3);

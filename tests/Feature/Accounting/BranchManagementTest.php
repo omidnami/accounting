@@ -53,6 +53,14 @@ it('exposes branch management and switching to managers', function () {
     $second = Branch::query()->where('code', 'SECOND')->firstOrFail();
 
     $this->actingAs($context['manager'])
+        ->post(route('branches.zero-opening', $second))
+        ->assertRedirect();
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.status', $second), ['is_active' => true])
+        ->assertRedirect();
+
+    $this->actingAs($context['manager'])
         ->patch(route('branches.switch'), ['branch_id' => $second->id])
         ->assertRedirect(route('dashboard'));
 
@@ -98,6 +106,10 @@ it('creates a draft branch, activates it and deletes it over HTTP', function () 
 
     expect($branch->is_active)->toBeFalse()
         ->and($branch->lifecycle_status->value)->toBe('draft');
+
+    $this->actingAs($context['manager'])
+        ->post(route('branches.zero-opening', $branch))
+        ->assertRedirect();
 
     $this->actingAs($context['manager'])
         ->patch(route('branches.status', $branch), ['is_active' => true])

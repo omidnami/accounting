@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Branches\BranchManagementService;
 
 /**
@@ -33,6 +34,7 @@ function branchManagementServiceContext(): array
         'is_default' => true,
         'is_active' => true,
     ]));
+    app(FiscalYearSetupService::class)->setupJalaliYear($store, 1405);
     $manager = User::withoutEvents(fn (): User => User::factory()->create(['role' => UserRole::Manager]));
     $accountant = User::withoutEvents(fn (): User => User::factory()->create(['role' => UserRole::Accountant]));
 
@@ -60,7 +62,9 @@ it('creates a normalized branch and its default warehouse atomically', function 
         ->and($branch->code)->toBe('SECOND')
         ->and($branch->name)->toBe('شعبه دوم')
         ->and($branch->is_default)->toBeFalse()
-        ->and($branch->is_active)->toBeTrue()
+        ->and($branch->is_active)->toBeFalse()
+        ->and($branch->lifecycle_status->value)->toBe('draft')
+        ->and($branch->opening_status->value)->toBe('pending')
         ->and($warehouse->store_id)->toBe($context['store']->id)
         ->and($warehouse->branch_id)->toBe($branch->id)
         ->and($warehouse->code)->toBe('MAIN')
@@ -137,6 +141,8 @@ it('sets a default branch only within its store and rejects inactive branches', 
         'is_active' => true,
     ]));
 
+    $service->declareZeroOpening($second, $context['manager']);
+    $service->activate($second);
     $service->setDefault($second);
 
     expect($context['default']->refresh()->is_default)->toBeFalse()
@@ -163,6 +169,8 @@ it('guards branch deactivation and clears a stale active branch session', functi
         'phone' => null,
         'address' => null,
     ]);
+    $service->declareZeroOpening($second, $context['manager']);
+    $service->activate($second);
     $employee = User::withoutEvents(fn (): User => User::factory()->create([
         'role' => UserRole::Cashier,
         'branch_id' => $second->id,

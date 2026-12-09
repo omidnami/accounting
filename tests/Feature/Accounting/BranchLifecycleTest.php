@@ -21,6 +21,7 @@ function branchLifecycleContext(): array
     app(StoreSeeder::class)->run();
     $store = Store::query()->where('code', 'MAIN')->firstOrFail();
     $default = $store->defaultBranch()->firstOrFail();
+    app(FiscalYearSetupService::class)->setupJalaliYear($store, 1405);
     $manager = User::factory()->create(['role' => UserRole::Manager]);
     $manager->forceFill(['branch_id' => $default->id])->save();
 
@@ -40,9 +41,24 @@ it('moves a draft branch through active and inactive states with audit', functio
 
     expect($branch->lifecycle_status)->toBe(BranchStatus::Draft)
         ->and($branch->is_active)->toBeFalse()
+        ->and($branch->opening_status->value)->toBe('pending')
         ->and($branch->activated_on)->toBeNull()
         ->and(fn () => $service->setDefault($branch))
-        ->toThrow(DomainException::class);
+        ->toThrow(DomainException::class)
+        ->and(fn () => $service->activate($branch))
+        ->toThrow(DomainException::class, 'Opening');
+
+    $zeroOpening = $service->declareZeroOpening($branch, $context['manager']);
+    $branch->refresh();
+
+    expect($branch->opening_status->value)->toBe('zero_opening')
+        ->and($branch->activated_on)->not->toBeNull()
+        ->and($zeroOpening->status)->toBe('zero')
+        ->and($zeroOpening->journal_entry_id)->toBeNull()
+        ->and(AuditLog::query()
+            ->where('event', 'branch_zero_opening_declared')
+            ->where('auditable_id', $branch->id)
+            ->exists())->toBeTrue();
 
     $active = $service->activate($branch);
 
@@ -66,7 +82,6 @@ it('moves a draft branch through active and inactive states with audit', functio
 
 it('deletes a branch without history and its setup records', function () {
     $context = branchLifecycleContext();
-    app(FiscalYearSetupService::class)->setupJalaliYear($context['store'], 1405);
     $service = app(BranchManagementService::class);
     $branch = $service->create($context['store'], [
         'code' => 'DELETE-ME',
@@ -101,7 +116,9 @@ it('refuses to delete a branch with operational history', function () {
         'address' => null,
         'status' => BranchStatus::Draft->value,
     ]);
-    $fiscalYear = app(FiscalYearSetupService::class)->setupJalaliYear($context['store'], 1405);
+    $fiscalYear = $context['store']->fiscalYears()
+        ->where('is_current', true)
+        ->firstOrFail();
     DB::table('opening_batches')->insert([
         'store_id' => $context['store']->id,
         'branch_id' => $branch->id,
@@ -116,7 +133,7 @@ it('refuses to delete a branch with operational history', function () {
     ]);
 
     expect(fn () => $service->delete($branch))
-        ->toThrow(DomainException::class, 'سابقهٔ عملیاتی');
+        ->toThrow(DomainException::class, 'Opening ثبت‌شده');
 
     expect(Branch::query()->whereKey($branch->id)->exists())->toBeTrue();
 });
@@ -129,8 +146,9 @@ it('refuses to delete the default or an active branch', function () {
         'name' => 'شعبه فعال',
         'phone' => null,
         'address' => null,
-        'status' => BranchStatus::Active->value,
     ]);
+    $service->declareZeroOpening($active, $context['manager']);
+    $active = $service->activate($active);
 
     expect(fn () => $service->delete($context['default']))
         ->toThrow(DomainException::class, 'پیش‌فرض')

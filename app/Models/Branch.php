@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BranchOpeningStatus;
 use App\Enums\BranchStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $is_default
  * @property bool $is_active
  * @property BranchStatus $lifecycle_status
+ * @property BranchOpeningStatus $opening_status
  * @property bool $allow_presale
  * @property int|null $default_supplier_id
  * @property CarbonImmutable|null $activated_on
@@ -33,6 +35,7 @@ class Branch extends Model
 
     protected $attributes = [
         'lifecycle_status' => 'active',
+        'opening_status' => 'posted',
     ];
 
     protected $fillable = [
@@ -44,6 +47,7 @@ class Branch extends Model
         'is_default',
         'is_active',
         'lifecycle_status',
+        'opening_status',
         'allow_presale',
         'default_supplier_id',
         'activated_on',
@@ -59,6 +63,7 @@ class Branch extends Model
             'is_default' => 'boolean',
             'is_active' => 'boolean',
             'lifecycle_status' => BranchStatus::class,
+            'opening_status' => BranchOpeningStatus::class,
             'allow_presale' => 'boolean',
             'default_supplier_id' => 'integer',
             'activated_on' => 'immutable_date',

@@ -185,6 +185,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         BranchManagementController::class,
         'updateStatus',
     ])->name('branches.status');
+    Route::post('branches/{branch}/zero-opening', [
+        BranchManagementController::class,
+        'declareZeroOpening',
+    ])->name('branches.zero-opening');
     Route::get('audit-logs/export', [AuditLogController::class, 'export'])
         ->name('audit-logs.export');
     Route::get('audit-logs', AuditLogController::class)->name('audit-logs.index');
