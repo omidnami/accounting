@@ -15,6 +15,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Party;
 use App\Models\Product;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\AccountingPeriodLockService;
@@ -467,11 +468,19 @@ class SalesService
             return;
         }
 
-        $supplierId = $branch->default_supplier_id;
+        $supplierId = $branch->default_supplier_id
+            ?? Supplier::query()
+                ->where('is_active', true)
+                ->whereHas('party', function ($query) use ($branch): void {
+                    $query->where('store_id', $branch->store_id)
+                        ->where('is_active', true);
+                })
+                ->orderBy('id')
+                ->value('id');
 
         if ($supplierId === null) {
             throw new DomainException(
-                'برای فروش قبل از تأمین، تأمین‌کنندهٔ پیش‌فرض شعبه را تنظیم کنید.',
+                'برای فروش قبل از تأمین، حداقل یک تأمین‌کنندهٔ فعال در فروشگاه لازم است.',
             );
         }
 

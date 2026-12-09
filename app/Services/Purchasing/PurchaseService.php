@@ -21,6 +21,7 @@ use App\Services\Accounting\AccountingPeriodLockService;
 use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
+use App\Services\Audit\AuditLogService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\UnitConversionService;
 use App\Services\Parties\DocumentPartyRoleService;
@@ -44,6 +45,7 @@ class PurchaseService
         private readonly PartySnapshotService $partySnapshots,
         private readonly DocumentPartyRoleService $documentRoles,
         private readonly UnitConversionService $units,
+        private readonly AuditLogService $audit,
     ) {}
 
     /**
@@ -229,6 +231,45 @@ class PurchaseService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function supplyDraftSnapshot(Invoice $draft): array
+    {
+        return [
+            'invoice_number' => $draft->invoice_number,
+            'sale_invoice_number' => $draft->supplyFor?->invoice_number,
+            'supplier_id' => $draft->supplier_id,
+            'total' => $draft->total,
+            'items' => $draft->items()
+                ->get(['product_id', 'quantity', 'unit_price'])
+                ->map(fn (InvoiceItem $item): array => [
+                    'product_id' => (int) $item->product_id,
+                    'quantity' => $item->quantity,
+                    'unit_price' => $item->unit_price,
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    public function recordSupplyDraftDeletion(Invoice $draft, string $reason = 'حذف پیشنویس تأمین'): void
+    {
+        $this->audit->record(
+            'supply_draft_deleted',
+            $draft,
+            $this->supplyDraftSnapshot($draft),
+            [],
+            $reason,
+        );
+    }
+
+    private function deleteSupplyDraft(Invoice $draft, string $reason): void
+    {
+        $this->recordSupplyDraftDeletion($draft, $reason);
+        $draft->delete();
+    }
+
+    /**
      * Create or refresh the automatic purchase draft that covers a sales
      * document's stock shortage.
      *
@@ -255,7 +296,7 @@ class PurchaseService
 
             if ($shortages === []) {
                 foreach ($existing as $draft) {
-                    $draft->delete();
+                    $this->deleteSupplyDraft($draft, 'حذف پیشنویس تأمین پس از رفع کسری');
                 }
 
                 return null;
@@ -288,6 +329,7 @@ class PurchaseService
             }
 
             $draft = $existing->first();
+            $before = $draft === null ? null : $this->supplyDraftSnapshot($draft);
             $attributes = [
                 'supplier_id' => $supplier->id,
                 'invoice_date' => $sales->invoice_date->toDateString(),
@@ -338,9 +380,30 @@ class PurchaseService
             $draft->forceFill(
                 $this->replaceDraftContents($draft, $items, []),
             )->save();
+            $after = $this->supplyDraftSnapshot($draft->refresh());
+
+            if ($before === null) {
+                $this->audit->record(
+                    'supply_draft_created',
+                    $draft,
+                    [],
+                    $after,
+                    "ساخت پیشنویس تأمین برای فروش {$sales->invoice_number}",
+                );
+            } elseif ($before['total'] !== $after['total']
+                || $before['supplier_id'] !== $after['supplier_id']
+                || $before['items'] !== $after['items']) {
+                $this->audit->record(
+                    'supply_draft_updated',
+                    $draft,
+                    $before,
+                    $after,
+                    "به‌روزرسانی پیشنویس تأمین برای فروش {$sales->invoice_number}",
+                );
+            }
 
             foreach ($existing->skip(1) as $extra) {
-                $extra->delete();
+                $this->deleteSupplyDraft($extra, 'حذف پیشنویس تأمین تکراری');
             }
 
             return $draft->refresh()->load('items');
@@ -364,7 +427,10 @@ class PurchaseService
             ->where('status', InvoiceStatus::Draft)
             ->orderBy('id')
             ->get()
-            ->each(fn (Invoice $draft) => $draft->delete());
+            ->each(fn (Invoice $draft) => $this->deleteSupplyDraft(
+                $draft,
+                'حذف پیشنویس تأمین مرتبط با فروش',
+            ));
     }
 
     public function confirm(Invoice $invoice, int $warehouseId, User $approver): Invoice

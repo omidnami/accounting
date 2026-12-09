@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Store;
 use App\Models\User;
@@ -56,6 +57,29 @@ it('exposes branch management and switching to managers', function () {
         ->assertRedirect(route('dashboard'));
 
     expect(session('active_branch_id'))->toBe($second->id);
+});
+
+it('records branch policy changes in the audit log', function () {
+    $context = singleLocationContext();
+
+    $this->actingAs($context['manager'])
+        ->put(route('branches.update', $context['branch']), [
+            'code' => $context['branch']->code,
+            'name' => $context['branch']->name,
+            'phone' => $context['branch']->phone,
+            'address' => $context['branch']->address,
+            'allow_presale' => false,
+            'default_supplier_id' => null,
+            'activated_on' => $context['branch']->activated_on?->toDateString(),
+        ])
+        ->assertRedirect(route('branches.index'))
+        ->assertSessionHasNoErrors();
+
+    expect($context['branch']->refresh()->allow_presale)->toBeFalse()
+        ->and(AuditLog::query()
+            ->where('event', 'branch_settings_updated')
+            ->where('auditable_id', $context['branch']->id)
+            ->exists())->toBeTrue();
 });
 
 it('uses the employee assigned active branch instead of stale session data', function () {

@@ -46,6 +46,17 @@ class InvoiceDeletionService
                 throw new DomainException('این پیش‌فاکتور به فاکتور تبدیل شده و قابل حذف نیست.');
             }
 
+            if (in_array($locked->type, [InvoiceType::Sales, InvoiceType::Quotation], true)
+                && Invoice::query()
+                    ->where('supply_for_invoice_id', $locked->id)
+                    ->where('is_supply_draft', true)
+                    ->whereNotIn('status', [InvoiceStatus::Draft, InvoiceStatus::Cancelled])
+                    ->exists()) {
+                throw new DomainException(
+                    'این فروش خرید تأمین قطعی دارد؛ برای حفظ ردگیری، حذف آن مجاز نیست.',
+                );
+            }
+
             $hasDependencies = JournalEntry::query()
                 ->where('source_type', $locked->getMorphClass())
                 ->where('source_id', $locked->id)
@@ -65,6 +76,13 @@ class InvoiceDeletionService
             }
 
             $this->purchases->deleteDraftSupplyFor($locked);
+
+            if ($locked->is_supply_draft) {
+                $this->purchases->recordSupplyDraftDeletion(
+                    $locked,
+                    'حذف مستقیم پیشنویس تأمین',
+                );
+            }
 
             if ($locked->source_quotation_id !== null) {
                 $quotation = Invoice::query()

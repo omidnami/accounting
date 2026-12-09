@@ -195,7 +195,11 @@ defineOptions({
                         <span
                             class="rounded-full bg-sky-500/10 px-2.5 py-1 font-semibold text-sky-700"
                         >
-                            پیش‌نویس تأمین پیش‌فروش
+                            {{
+                                invoice.status === 'draft'
+                                    ? 'پیش‌نویس تأمین پیش‌فروش'
+                                    : 'تأمین پیش‌فروش'
+                            }}
                         </span>
                         <Link
                             v-if="invoice.supply_for"

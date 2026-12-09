@@ -280,7 +280,11 @@ defineOptions({
                                     v-if="invoice.is_supply_draft"
                                     class="mt-1 block w-fit rounded-full bg-sky-500/10 px-2 py-0.5 font-sans text-[9px] font-medium text-sky-700"
                                 >
-                                    تأمین پیش‌فروش
+                                    {{
+                                        invoice.status === 'draft'
+                                            ? 'پیش‌نویس تأمین پیش‌فروش'
+                                            : 'تأمین پیش‌فروش'
+                                    }}
                                 </span>
                             </td>
                             <td class="px-4 py-4">

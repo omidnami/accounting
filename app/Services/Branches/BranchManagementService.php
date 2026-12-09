@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Store;
 use App\Models\Warehouse;
 use App\Services\Accounting\DocumentSequenceProvisioningService;
+use App\Services\Audit\AuditLogService;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,7 @@ class BranchManagementService
 {
     public function __construct(
         private readonly DocumentSequenceProvisioningService $sequences,
+        private readonly AuditLogService $audit,
     ) {}
 
     /**
@@ -47,8 +49,21 @@ class BranchManagementService
                 ]);
 
                 $this->sequences->ensureForBranch($branch);
+                $branch->refresh();
+                $this->audit->record(
+                    'branch_created',
+                    $branch,
+                    [],
+                    [
+                        'code' => $branch->code,
+                        'name' => $branch->name,
+                        'allow_presale' => $branch->allow_presale,
+                        'default_supplier_id' => $branch->default_supplier_id,
+                    ],
+                    "ایجاد شعبه {$branch->name}",
+                );
 
-                return $branch->refresh();
+                return $branch;
             }, attempts: 3);
         } catch (UniqueConstraintViolationException) {
             throw new DomainException('کد شعبه در این فروشگاه قبلاً استفاده شده است.');
@@ -61,6 +76,10 @@ class BranchManagementService
     public function update(Branch $branch, array $data): Branch
     {
         try {
+            $oldSettings = [
+                'allow_presale' => $branch->allow_presale,
+                'default_supplier_id' => $branch->default_supplier_id,
+            ];
             $branch->update([
                 'code' => mb_strtoupper(trim($data['code']), 'UTF-8'),
                 'name' => trim($data['name']),
@@ -75,7 +94,23 @@ class BranchManagementService
                 'activated_on' => $data['activated_on'] ?? null,
             ]);
 
-            return $branch->refresh();
+            $branch->refresh();
+            $newSettings = [
+                'allow_presale' => $branch->allow_presale,
+                'default_supplier_id' => $branch->default_supplier_id,
+            ];
+
+            if ($oldSettings !== $newSettings) {
+                $this->audit->record(
+                    'branch_settings_updated',
+                    $branch,
+                    $oldSettings,
+                    $newSettings,
+                    "تغییر تنظیمات عملیاتی شعبه {$branch->name}",
+                );
+            }
+
+            return $branch;
         } catch (UniqueConstraintViolationException) {
             throw new DomainException('کد شعبه در این فروشگاه قبلاً استفاده شده است.');
         }

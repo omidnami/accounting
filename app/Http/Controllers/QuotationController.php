@@ -223,7 +223,6 @@ class QuotationController extends Controller
                 'product_name' => $reservation->product?->name,
                 'quantity' => $reservation->quantity,
                 'status' => $reservation->status->value,
-                'expires_at' => $reservation->expires_at?->toIso8601String(),
             ])
             ->values()
             ->all();

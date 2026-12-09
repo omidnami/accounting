@@ -42,7 +42,6 @@ type Reservation = {
     product_name: string | null;
     quantity: string;
     status: string;
-    expires_at: string | null;
 };
 
 const props = defineProps<{

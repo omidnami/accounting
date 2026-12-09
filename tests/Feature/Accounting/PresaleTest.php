@@ -5,6 +5,7 @@ use App\Enums\InventoryReservationStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Enums\UserRole;
+use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
@@ -19,6 +20,7 @@ use App\Models\Warehouse;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Invoices\InvoiceDeletionService;
+use App\Services\Purchasing\PurchaseService;
 use App\Services\Sales\SalesService;
 use Database\Seeders\AccountSeeder;
 
@@ -292,6 +294,69 @@ it('confirms from any warehouse of the branch that holds the physical stock', fu
             ->where('warehouse_id', $secondWarehouse->id)
             ->where('product_id', $context['product']->id)
             ->value('quantity'))->toBe('0.000');
+});
+
+it('uses the first active supplier when the branch has no default supplier', function () {
+    $context = presaleContext(stock: 2);
+    $context['branch']->update(['default_supplier_id' => null]);
+
+    $sales = createPresaleDraft($context, [[
+        'product_id' => $context['product']->id,
+        'quantity' => 5,
+        'unit_price' => 200,
+    ]]);
+    $supply = Invoice::query()->where('supply_for_invoice_id', $sales->id)->firstOrFail();
+
+    expect($supply->supplier_id)->toBe($context['supplier']->id);
+});
+
+it('records audit events for supply draft creation and deletion', function () {
+    $context = presaleContext(stock: 2);
+    $sales = createPresaleDraft($context, [[
+        'product_id' => $context['product']->id,
+        'quantity' => 5,
+        'unit_price' => 200,
+    ]]);
+    $supply = Invoice::query()->where('supply_for_invoice_id', $sales->id)->firstOrFail();
+
+    expect(AuditLog::query()
+        ->where('event', 'supply_draft_created')
+        ->where('auditable_id', $supply->id)
+        ->exists())->toBeTrue();
+
+    app(InvoiceDeletionService::class)->deleteDraft(
+        $supply,
+        InvoiceType::Purchase,
+        $context['store']->id,
+        $context['branch']->id,
+    );
+
+    expect(AuditLog::query()
+        ->where('event', 'supply_draft_deleted')
+        ->where('auditable_id', $supply->id)
+        ->exists())->toBeTrue();
+});
+
+it('blocks deleting a sales draft after its supply purchase is confirmed', function () {
+    $context = presaleContext(stock: 2);
+    $sales = createPresaleDraft($context, [[
+        'product_id' => $context['product']->id,
+        'quantity' => 5,
+        'unit_price' => 200,
+    ]]);
+    $supply = Invoice::query()->where('supply_for_invoice_id', $sales->id)->firstOrFail();
+
+    app(PurchaseService::class)->confirm($supply, $context['warehouse']->id, $context['manager']);
+
+    expect(fn () => app(InvoiceDeletionService::class)->deleteDraft(
+        $sales,
+        InvoiceType::Sales,
+        $context['store']->id,
+        $context['branch']->id,
+    ))->toThrow(DomainException::class, 'خرید تأمین قطعی');
+
+    expect(Invoice::query()->whereKey($sales->id)->exists())->toBeTrue()
+        ->and($supply->refresh()->supply_for_invoice_id)->toBe($sales->id);
 });
 
 it('rejects a shortage sale when presale is disabled', function () {
