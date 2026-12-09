@@ -142,7 +142,11 @@ it('sets a default branch only within its store and rejects inactive branches', 
     expect($context['default']->refresh()->is_default)->toBeFalse()
         ->and($second->refresh()->is_default)->toBeTrue()
         ->and($otherDefault->refresh()->is_default)->toBeTrue()
-        ->and(session('active_branch_id'))->toBe($second->id);
+        ->and(session('active_branch_id'))->toBe($second->id)
+        ->and(AuditLog::query()
+            ->where('event', 'branch_default_changed')
+            ->where('auditable_id', $second->id)
+            ->exists())->toBeTrue();
 
     $second->forceFill(['is_active' => false])->save();
 

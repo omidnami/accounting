@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     Building2,
     CheckCircle2,
@@ -13,6 +13,8 @@ import {
     UsersRound,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
+import { CircleAlert } from '@lucide/vue';
+import { computed } from 'vue';
 import {
     create as createBranch,
     defaultMethod as setDefaultBranch,
@@ -39,6 +41,12 @@ type BranchRow = {
 };
 
 defineProps<{ branches: BranchRow[] }>();
+
+const page = usePage();
+const branchError = computed(
+    () =>
+        (page.props.errors as Record<string, string> | undefined)?.branch ?? '',
+);
 
 const setDefault = (branch: BranchRow) => {
     router.patch(setDefaultBranch(branch.id).url, {}, { preserveScroll: true });
@@ -107,6 +115,14 @@ defineOptions({
                 </Button>
             </div>
         </section>
+
+        <div
+            v-if="branchError"
+            class="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-xs text-red-700"
+        >
+            <CircleAlert class="mt-0.5 size-4 shrink-0" />
+            {{ branchError }}
+        </div>
 
         <section class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <article

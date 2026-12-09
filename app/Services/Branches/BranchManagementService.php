@@ -143,6 +143,14 @@ class BranchManagementService
                 ->update(['is_default' => true]);
         }, attempts: 3);
 
+        $branch->refresh();
+        $this->audit->record(
+            'branch_default_changed',
+            $branch,
+            ['is_default' => false],
+            ['is_default' => true],
+            "انتخاب شعبهٔ پیش‌فرض {$branch->name}",
+        );
         session(['active_branch_id' => $branch->id]);
     }
 
