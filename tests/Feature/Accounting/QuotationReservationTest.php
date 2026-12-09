@@ -223,9 +223,9 @@ it('consumes the reservation and deducts inventory only when the converted invoi
         ->and(JournalEntry::query()->where('source_type', Invoice::class)->where('source_id', $invoice->id)->exists())->toBeTrue();
 });
 
-it('does not let a direct sale take stock reserved by a quotation', function () {
+it('confirms a direct sale from physical stock even when another quotation has a reservation', function () {
     $context = quotationContext();
-    createQuotation($context, 8);
+    $quotation = createQuotation($context, 8);
     $sales = app(SalesService::class);
     $invoice = $sales->createDraft(
         [
@@ -242,10 +242,14 @@ it('does not let a direct sale take stock reserved by a quotation', function () 
         ]],
     );
 
-    expect(fn () => $sales->confirm($invoice, $context['warehouse']->id, $context['manager']))
-        ->toThrow(DomainException::class);
+    $confirmed = $sales->confirm($invoice, $context['warehouse']->id, $context['manager']);
 
-    expect(InventoryBalance::query()->where('product_id', $context['product']->id)->value('quantity'))->toBe('10.000');
+    expect($confirmed->status)->toBe(InvoiceStatus::Confirmed)
+        ->and(InventoryBalance::query()->where('product_id', $context['product']->id)->value('quantity'))->toBe('7.000')
+        ->and(InventoryReservation::query()
+            ->where('source_id', $quotation->id)
+            ->where('status', InventoryReservationStatus::Active)
+            ->exists())->toBeTrue();
 });
 
 it('renders quotation pages and supports create, convert and delete over HTTP', function () {

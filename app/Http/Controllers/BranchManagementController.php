@@ -209,10 +209,12 @@ class BranchManagementController extends Controller
             'name' => (string) $validated['name'],
             'phone' => isset($validated['phone']) ? trim((string) $validated['phone']) : null,
             'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
-            'allow_presale' => (bool) ($validated['allow_presale'] ?? true),
-            'default_supplier_id' => isset($validated['default_supplier_id'])
-                ? (int) $validated['default_supplier_id']
-                : null,
+            'allow_presale' => array_key_exists('allow_presale', $validated)
+                ? (bool) $validated['allow_presale']
+                : ($branch === null ? true : $branch->allow_presale),
+            'default_supplier_id' => array_key_exists('default_supplier_id', $validated)
+                ? (isset($validated['default_supplier_id']) ? (int) $validated['default_supplier_id'] : null)
+                : ($branch === null ? null : $branch->default_supplier_id),
             'activated_on' => isset($validated['activated_on']) ? (string) $validated['activated_on'] : null,
         ];
     }

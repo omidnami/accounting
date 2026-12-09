@@ -19,7 +19,6 @@ use App\Models\Warehouse;
 use App\Services\Accounting\FiscalYearSetupService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Invoices\InvoiceDeletionService;
-use App\Services\Purchasing\PurchaseService;
 use App\Services\Sales\SalesService;
 use Database\Seeders\AccountSeeder;
 
@@ -182,25 +181,78 @@ it('updates the reservation and supply draft when the sales draft is edited', fu
         ->and($supply->refresh()->items()->first()->quantity)->toBe('5.000');
 });
 
-it('blocks sales confirmation until the linked supply draft is confirmed', function () {
+it('confirms the supplied order from physical stock and leaves the other order reserved', function () {
     $context = presaleContext(stock: 2);
-    $sales = createPresaleDraft($context, [[
+    $ali = createPresaleDraft($context, [[
         'product_id' => $context['product']->id,
         'quantity' => 5,
         'unit_price' => 200,
     ]]);
-    $supply = Invoice::query()->where('supply_for_invoice_id', $sales->id)->firstOrFail();
+    $maryam = createPresaleDraft($context, [[
+        'product_id' => $context['product']->id,
+        'quantity' => 5,
+        'unit_price' => 200,
+    ]], '2026-05-03');
+    $aliSupply = Invoice::query()->where('supply_for_invoice_id', $ali->id)->firstOrFail();
+    $maryamSupply = Invoice::query()->where('supply_for_invoice_id', $maryam->id)->firstOrFail();
     $salesService = app(SalesService::class);
 
-    expect(fn () => $salesService->confirm($sales, $context['warehouse']->id, $context['manager']))
-        ->toThrow(DomainException::class, 'پیش‌نویس تأمین');
+    expect(fn () => $salesService->confirm($ali, $context['warehouse']->id, $context['manager']))
+        ->toThrow(DomainException::class, 'لطفاً کالا را تأمین کنید');
 
-    app(PurchaseService::class)->confirm($supply, $context['warehouse']->id, $context['manager']);
-    $confirmed = $salesService->confirm($sales, $context['warehouse']->id, $context['manager']);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $context['product']->id,
+        quantity: 5,
+        unitCost: 100,
+        movementDate: '2026-05-02',
+        idempotencyKey: 'presale-external-supply-for-ali',
+        movementType: InventoryMovementType::Purchase,
+    );
 
-    expect($confirmed->status)->toBe(InvoiceStatus::Confirmed)
+    $confirmedAli = $salesService->confirm($ali, $context['warehouse']->id, $context['manager']);
+    $aliReservation = InventoryReservation::query()
+        ->where('source_id', $ali->id)
+        ->firstOrFail();
+    $maryamReservation = InventoryReservation::query()
+        ->where('source_id', $maryam->id)
+        ->firstOrFail();
+
+    expect($confirmedAli->status)->toBe(InvoiceStatus::Confirmed)
+        ->and(InventoryBalance::query()->where('product_id', $context['product']->id)->value('quantity'))->toBe('2.000')
+        ->and($aliReservation->status)->toBe(InventoryReservationStatus::Consumed)
+        ->and($maryamReservation->status)->toBe(InventoryReservationStatus::Active)
+        ->and($aliSupply->refresh()->status)->toBe(InvoiceStatus::Draft)
+        ->and($maryamSupply->refresh()->status)->toBe(InvoiceStatus::Draft);
+
+    app(InvoiceDeletionService::class)->deleteDraft(
+        $aliSupply,
+        InvoiceType::Purchase,
+        $context['store']->id,
+        $context['branch']->id,
+    );
+
+    expect(Invoice::query()->whereKey($aliSupply->id)->exists())->toBeFalse()
+        ->and($maryamReservation->refresh()->status)->toBe(InventoryReservationStatus::Active);
+
+    expect(fn () => $salesService->confirm($maryam, $context['warehouse']->id, $context['manager']))
+        ->toThrow(DomainException::class, 'لطفاً کالا را تأمین کنید');
+
+    app(InventoryService::class)->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $context['product']->id,
+        quantity: 3,
+        unitCost: 100,
+        movementDate: '2026-05-03',
+        idempotencyKey: 'presale-external-supply-for-maryam',
+        movementType: InventoryMovementType::Purchase,
+    );
+
+    $confirmedMaryam = $salesService->confirm($maryam, $context['warehouse']->id, $context['manager']);
+
+    expect($confirmedMaryam->status)->toBe(InvoiceStatus::Confirmed)
         ->and(InventoryBalance::query()->where('product_id', $context['product']->id)->value('quantity'))->toBe('0.000')
-        ->and(InventoryReservation::query()->firstOrFail()->status)->toBe(InventoryReservationStatus::Consumed);
+        ->and($maryamReservation->refresh()->status)->toBe(InventoryReservationStatus::Consumed);
 });
 
 it('rejects a shortage sale when presale is disabled', function () {

@@ -248,10 +248,7 @@ class SalesInvoiceController extends Controller
         $party = $invoice->partyIdentity();
 
         return Inertia::render('sales/Show', [
-            'can_confirm' => $request->user()->canConfirmSales()
-                && ! $invoice->supplyDrafts->contains(
-                    fn (Invoice $supply): bool => $supply->status === InvoiceStatus::Draft,
-                ),
+            'can_confirm' => $request->user()->canConfirmSales(),
             'can_receive' => $request->user()->canManageReceipts(),
             'can_void' => $request->user()->canConfirmSales()
                 && $request->user()->canApproveJournalEntries()

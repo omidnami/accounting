@@ -43,8 +43,6 @@ class BranchManagementService
                     'name' => 'انبار اصلی',
                     'is_default' => true,
                     'is_active' => true,
-                    'allow_presale' => $data['allow_presale'] ?? true,
-                    'default_supplier_id' => $data['default_supplier_id'] ?? null,
                     'activated_on' => $data['activated_on'] ?? null,
                 ]);
 
@@ -68,8 +66,12 @@ class BranchManagementService
                 'name' => trim($data['name']),
                 'phone' => $data['phone'],
                 'address' => $data['address'],
-                'allow_presale' => $data['allow_presale'] ?? true,
-                'default_supplier_id' => $data['default_supplier_id'] ?? null,
+                'allow_presale' => array_key_exists('allow_presale', $data)
+                    ? (bool) $data['allow_presale']
+                    : $branch->allow_presale,
+                'default_supplier_id' => array_key_exists('default_supplier_id', $data)
+                    ? $data['default_supplier_id']
+                    : $branch->default_supplier_id,
                 'activated_on' => $data['activated_on'] ?? null,
             ]);
 

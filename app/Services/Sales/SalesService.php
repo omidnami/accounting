@@ -10,6 +10,7 @@ use App\Models\AccountingPeriod;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\DimensionValue;
+use App\Models\InventoryBalance;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Party;
@@ -394,6 +395,42 @@ class SalesService
         }, attempts: 3);
     }
 
+    private function assertPhysicalStockAvailable(Invoice $invoice, int $warehouseId): void
+    {
+        $shortages = [];
+
+        foreach ($invoice->items as $item) {
+            $product = Product::query()->find($item->product_id);
+
+            if ($product === null || ! $product->isStockItem()) {
+                continue;
+            }
+
+            $onHand = Decimal::normalize(
+                InventoryBalance::query()
+                    ->where('warehouse_id', $warehouseId)
+                    ->where('product_id', $product->id)
+                    ->value('quantity') ?? '0',
+                Decimal::QUANTITY_SCALE,
+            );
+            $needed = Decimal::normalize(
+                $item->base_quantity ?? $item->quantity,
+                Decimal::QUANTITY_SCALE,
+            );
+
+            if (Decimal::compare($onHand, $needed, Decimal::QUANTITY_SCALE) < 0) {
+                $shortages[] = "{$product->name}: موجود {$onHand}، موردنیاز {$needed}";
+            }
+        }
+
+        if ($shortages !== []) {
+            throw new DomainException(
+                'برخی اقلام این فاکتور در انبار موجود نیست؛ لطفاً کالا را تأمین کنید: '
+                .implode('؛ ', $shortages).'.',
+            );
+        }
+    }
+
     private function syncReservationAndSupply(
         Invoice $invoice,
         int $warehouseId,
@@ -488,10 +525,6 @@ class SalesService
                 throw new DomainException('انبار باید متعلق به فروشگاه و شعبه فاکتور باشد.');
             }
 
-            if ($this->purchases->hasPendingSupplyDraft($locked)) {
-                throw new DomainException('ابتدا پیش‌نویس تأمین مرتبط را قطعی کنید.');
-            }
-
             $reservedWarehouseId = $this->reservations->activeWarehouseForSource($locked);
 
             if ($reservedWarehouseId !== null && $reservedWarehouseId !== (int) $warehouse->id) {
@@ -513,6 +546,8 @@ class SalesService
                 throw new DomainException('برای تاریخ فاکتور دوره مالی پیدا نشد.');
             }
 
+            $this->assertPhysicalStockAvailable($locked, (int) $warehouse->id);
+
             $cogs = '0.00';
 
             foreach ($locked->items->sortBy('product_id')->values() as $item) {
@@ -530,7 +565,6 @@ class SalesService
                         createdBy: $approver->id,
                         reference: $locked->invoice_number,
                         description: 'خروج انبار برای فروش',
-                        reservationSource: $locked,
                     );
 
                     $item->forceFill([

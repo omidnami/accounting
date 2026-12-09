@@ -367,15 +367,6 @@ class PurchaseService
             ->each(fn (Invoice $draft) => $draft->delete());
     }
 
-    public function hasPendingSupplyDraft(Invoice $sales): bool
-    {
-        return Invoice::query()
-            ->where('supply_for_invoice_id', $sales->id)
-            ->where('is_supply_draft', true)
-            ->where('status', InvoiceStatus::Draft)
-            ->exists();
-    }
-
     public function confirm(Invoice $invoice, int $warehouseId, User $approver): Invoice
     {
         return DB::transaction(function () use ($invoice, $warehouseId, $approver): Invoice {

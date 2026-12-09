@@ -785,6 +785,38 @@ defineOptions({
                 </section>
 
                 <section
+                    v-if="isDraft && pendingSupplyDrafts.length"
+                    class="rounded-2xl border border-sky-500/20 bg-sky-500/[.055] p-4"
+                >
+                    <div class="flex items-start gap-2.5">
+                        <CircleAlert
+                            class="mt-0.5 size-4 shrink-0 text-sky-600"
+                        />
+                        <div
+                            class="text-[10px] leading-6 text-muted-foreground"
+                        >
+                            <p>
+                                برای این فروش پیش‌نویس تأمین باز وجود دارد، اما
+                                تأیید فروش به آن وابسته نیست. ملاک تأیید، موجودی
+                                فیزیکی انبار است؛ اگر کالا از هر منبع دیگری هم
+                                تأمین شده باشد، فروش قابل قطعی‌شدن است.
+                            </p>
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                <Link
+                                    v-for="supply in pendingSupplyDrafts"
+                                    :key="supply.id"
+                                    :href="showPurchase(supply.id)"
+                                    class="rounded-lg border border-sky-500/30 bg-background px-2 py-1 font-mono text-sky-700 hover:bg-sky-500/10"
+                                    dir="ltr"
+                                >
+                                    {{ supply.invoice_number }}
+                                </Link>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section
                     v-if="isDraft && can_confirm"
                     class="rounded-2xl border border-primary/15 bg-primary/[.045] p-5"
                 >
@@ -892,33 +924,11 @@ defineOptions({
                         <CircleAlert
                             class="mt-0.5 size-4 shrink-0 text-amber-600"
                         />
-                        <div
-                            class="text-[10px] leading-6 text-muted-foreground"
-                        >
-                            <template v-if="pendingSupplyDrafts.length">
-                                <p>
-                                    تأیید این فروش تا قطعی‌شدن پیش‌نویس تأمین
-                                    متوقف است. ابتدا فاکتور خرید تأمین را قطعی
-                                    کنید.
-                                </p>
-                                <div class="mt-2 flex flex-wrap gap-2">
-                                    <Link
-                                        v-for="supply in pendingSupplyDrafts"
-                                        :key="supply.id"
-                                        :href="showPurchase(supply.id)"
-                                        class="rounded-lg border border-amber-500/30 bg-background px-2 py-1 font-mono text-amber-800 hover:bg-amber-500/10"
-                                        dir="ltr"
-                                    >
-                                        {{ supply.invoice_number }}
-                                    </Link>
-                                </div>
-                            </template>
-                            <p v-else>
-                                این پیش‌نویس آماده بررسی است. تأیید نهایی، خروج
-                                انبار و ثبت سند فقط توسط مدیر یا حسابدار انجام
-                                می‌شود.
-                            </p>
-                        </div>
+                        <p class="text-[10px] leading-6 text-muted-foreground">
+                            این پیش‌نویس آماده بررسی است. تأیید نهایی، خروج
+                            انبار و ثبت سند فقط توسط مدیر یا حسابدار انجام
+                            می‌شود.
+                        </p>
                     </div>
                 </section>
 
