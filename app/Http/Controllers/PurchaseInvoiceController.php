@@ -81,6 +81,7 @@ class PurchaseInvoiceController extends Controller
                     'invoice_date' => $invoice->invoice_date->toDateString(),
                     'due_date' => $invoice->due_date?->toDateString(),
                     'status' => $invoice->status->value,
+                    'is_supply_draft' => $invoice->is_supply_draft,
                     'total' => $invoice->total,
                     'currency_code' => $invoice->currency?->code,
                     'original_total' => $invoice->original_total,
@@ -235,6 +236,7 @@ class PurchaseInvoiceController extends Controller
             'additionalCosts',
             'supplier.party',
             'currency',
+            'supplyFor',
             'childInvoices' => fn ($query) => $query
                 ->where('type', InvoiceType::PurchaseReturn)
                 ->orderByDesc('id'),
@@ -266,6 +268,11 @@ class PurchaseInvoiceController extends Controller
                 'due_date' => $invoice->due_date?->toDateString(),
                 'status' => $invoice->status->value,
                 'type' => $invoice->type->value,
+                'is_supply_draft' => $invoice->is_supply_draft,
+                'supply_for' => $invoice->supplyFor === null ? null : [
+                    'id' => $invoice->supplyFor->id,
+                    'invoice_number' => $invoice->supplyFor->invoice_number,
+                ],
                 'subtotal' => $invoice->subtotal,
                 'discount_total' => $invoice->discount_total,
                 'tax_total' => $invoice->tax_total,

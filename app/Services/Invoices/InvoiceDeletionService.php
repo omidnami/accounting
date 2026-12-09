@@ -8,6 +8,7 @@ use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Services\Inventory\InventoryReservationService;
+use App\Services\Purchasing\PurchaseService;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -15,6 +16,7 @@ class InvoiceDeletionService
 {
     public function __construct(
         private readonly InventoryReservationService $reservations,
+        private readonly PurchaseService $purchases,
     ) {}
 
     public function deleteDraft(
@@ -61,6 +63,8 @@ class InvoiceDeletionService
                     'این فاکتور سابقهٔ مالی یا انباری دارد و حذف پیش‌نویس آن مجاز نیست.',
                 );
             }
+
+            $this->purchases->deleteDraftSupplyFor($locked);
 
             if ($locked->source_quotation_id !== null) {
                 $quotation = Invoice::query()

@@ -38,6 +38,7 @@ const props = defineProps<{
             invoice_date: string;
             due_date: string | null;
             status: Status;
+            is_supply_draft: boolean;
             total: string;
             currency_code: string | null;
             original_total: string | null;
@@ -275,6 +276,12 @@ defineOptions({
                         <tr v-for="invoice in invoices.data" :key="invoice.id">
                             <td class="px-5 py-4 font-mono text-xs font-bold">
                                 {{ invoice.invoice_number }}
+                                <span
+                                    v-if="invoice.is_supply_draft"
+                                    class="mt-1 block w-fit rounded-full bg-sky-500/10 px-2 py-0.5 font-sans text-[9px] font-medium text-sky-700"
+                                >
+                                    تأمین پیش‌فروش
+                                </span>
                             </td>
                             <td class="px-4 py-4">
                                 <p class="text-xs font-semibold">

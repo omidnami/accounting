@@ -25,6 +25,7 @@ import {
     edit as editPurchase,
     index as purchasesIndex,
 } from '@/routes/purchases';
+import { show as showSale } from '@/routes/sales';
 import { create as createPayment } from '@/routes/payments';
 import {
     create as createPurchaseReturn,
@@ -60,6 +61,8 @@ const props = defineProps<{
         invoice_date: string;
         due_date: string | null;
         status: Status;
+        is_supply_draft: boolean;
+        supply_for: { id: number; invoice_number: string } | null;
         subtotal: string;
         discount_total: string;
         tax_total: string;
@@ -185,6 +188,24 @@ defineOptions({
                     <h1 class="font-mono text-2xl font-black">
                         {{ invoice.invoice_number }}
                     </h1>
+                    <div
+                        v-if="invoice.is_supply_draft"
+                        class="mt-2 flex flex-wrap items-center gap-2 text-[10px]"
+                    >
+                        <span
+                            class="rounded-full bg-sky-500/10 px-2.5 py-1 font-semibold text-sky-700"
+                        >
+                            پیش‌نویس تأمین پیش‌فروش
+                        </span>
+                        <Link
+                            v-if="invoice.supply_for"
+                            :href="showSale(invoice.supply_for.id)"
+                            class="rounded-lg border border-sky-500/20 px-2 py-1 font-mono text-sky-700 hover:bg-sky-500/10"
+                            dir="ltr"
+                        >
+                            برای فروش {{ invoice.supply_for.invoice_number }}
+                        </Link>
+                    </div>
                     <p class="mt-2 flex items-center gap-2 text-xs">
                         <CalendarDays class="size-4" />
                         {{

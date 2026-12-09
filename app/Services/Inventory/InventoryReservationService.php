@@ -20,8 +20,12 @@ class InventoryReservationService
     /**
      * Rebuild the active reservations of a draft sales document.
      */
-    public function sync(Invoice $invoice, int $warehouseId, ?int $createdBy = null): void
-    {
+    public function sync(
+        Invoice $invoice,
+        int $warehouseId,
+        ?int $createdBy = null,
+        bool $allowShortage = false,
+    ): void {
         if (! in_array($invoice->type, [InvoiceType::Sales, InvoiceType::Quotation], true)) {
             throw new DomainException('رزرو موجودی فقط برای اسناد فروش یا پیش‌فاکتور مجاز است.');
         }
@@ -30,7 +34,7 @@ class InventoryReservationService
             throw new DomainException('رزرو موجودی فقط برای سند پیش‌نویس قابل تغییر است.');
         }
 
-        DB::transaction(function () use ($invoice, $warehouseId, $createdBy): void {
+        DB::transaction(function () use ($invoice, $warehouseId, $createdBy, $allowShortage): void {
             $warehouse = Warehouse::query()
                 ->whereKey($warehouseId)
                 ->lockForUpdate()
@@ -83,7 +87,8 @@ class InventoryReservationService
                 $reserved = $this->activeQuantity($warehouse->id, $productId, $invoice);
                 $available = Decimal::subtract($onHand, $reserved, Decimal::QUANTITY_SCALE);
 
-                if (Decimal::compare($available, $quantity, Decimal::QUANTITY_SCALE) < 0) {
+                if (! $allowShortage
+                    && Decimal::compare($available, $quantity, Decimal::QUANTITY_SCALE) < 0) {
                     $product = $products[$productId];
 
                     throw new DomainException(
@@ -105,6 +110,46 @@ class InventoryReservationService
                 ]);
             }
         }, attempts: 3);
+    }
+
+    /**
+     * @return array<int, string> product_id => shortage quantity
+     */
+    public function shortagesFor(Invoice $invoice, int $warehouseId): array
+    {
+        $invoice->loadMissing('items');
+        $quantities = [];
+
+        foreach ($invoice->items as $item) {
+            $product = Product::query()->find($item->product_id);
+
+            if ($product === null || ! $product->isStockItem()) {
+                continue;
+            }
+
+            $productId = (int) $product->id;
+            $quantities[$productId] = Decimal::add(
+                $quantities[$productId] ?? '0.000',
+                $item->base_quantity ?? $item->quantity,
+                Decimal::QUANTITY_SCALE,
+            );
+        }
+
+        $shortages = [];
+
+        foreach ($quantities as $productId => $quantity) {
+            $available = $this->availableQuantity($warehouseId, $productId, $invoice);
+            $usable = Decimal::compare($available, '0', Decimal::QUANTITY_SCALE) > 0
+                ? $available
+                : '0.000';
+            $shortage = Decimal::subtract($quantity, $usable, Decimal::QUANTITY_SCALE);
+
+            if (Decimal::isPositive($shortage)) {
+                $shortages[$productId] = $shortage;
+            }
+        }
+
+        return $shortages;
     }
 
     public function releaseForSource(Model $source): void

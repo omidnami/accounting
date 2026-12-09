@@ -7,6 +7,7 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Models\AccountingPeriod;
+use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\DimensionValue;
 use App\Models\Invoice;
@@ -25,6 +26,7 @@ use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\UnitConversionService;
 use App\Services\Parties\DocumentPartyRoleService;
 use App\Services\Parties\PartySnapshotService;
+use App\Services\Purchasing\PurchaseService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
@@ -45,6 +47,7 @@ class SalesService
         private readonly DocumentPartyRoleService $documentRoles,
         private readonly UnitConversionService $units,
         private readonly InventoryReservationService $reservations,
+        private readonly PurchaseService $purchases,
     ) {}
 
     /**
@@ -57,6 +60,7 @@ class SalesService
         ?string $idempotencyKey = null,
         bool $forceProductTaxRate = false,
         InvoiceType $type = InvoiceType::Sales,
+        bool $reserveStock = true,
     ): Invoice {
         if (! in_array($type, [InvoiceType::Sales, InvoiceType::Quotation], true)) {
             throw new DomainException('فقط فاکتور فروش یا پیش‌فاکتور قابل ایجاد است.');
@@ -77,6 +81,7 @@ class SalesService
                 $requestPayload,
                 $forceProductTaxRate,
                 $type,
+                $reserveStock,
             ): Invoice {
                 unset($attributes['status']);
 
@@ -151,14 +156,15 @@ class SalesService
                     $this->replaceDraftItems($invoice, $items),
                 )->save();
 
-                if ($type === InvoiceType::Quotation) {
-                    $warehouseId = (int) ($attributes['warehouse_id'] ?? 0);
+                $warehouseId = (int) ($attributes['warehouse_id'] ?? 0);
 
-                    if ($warehouseId <= 0) {
-                        throw new DomainException('برای پیش‌فاکتور، انبار رزرو الزامی است.');
-                    }
+                if ($type === InvoiceType::Quotation && $warehouseId <= 0) {
+                    throw new DomainException('برای پیش‌فاکتور، انبار رزرو الزامی است.');
+                }
 
-                    $this->reservations->sync(
+                if ($warehouseId > 0 && $reserveStock) {
+                    $invoice->forceFill(['warehouse_id' => $warehouseId])->save();
+                    $this->syncReservationAndSupply(
                         $invoice,
                         $warehouseId,
                         $attributes['created_by'] ?? null,
@@ -282,14 +288,18 @@ class SalesService
                 'idempotency_request_hash' => $requestHash,
             ])->save();
 
-            $reservationWarehouseId = $invoice->type === InvoiceType::Quotation
-                ? (int) ($updatedAttributes['warehouse_id'] ?? 0)
-                : ($this->reservations->hasActiveForSource($invoice)
-                    ? (int) $invoice->warehouse_id
-                    : 0);
+            $reservationWarehouseId = (int) ($updatedAttributes['warehouse_id'] ?? 0);
+
+            if ($reservationWarehouseId <= 0 && $invoice->type === InvoiceType::Quotation) {
+                throw new DomainException('برای پیش‌فاکتور، انبار رزرو الزامی است.');
+            }
 
             if ($reservationWarehouseId > 0) {
-                $this->reservations->sync($invoice, $reservationWarehouseId, $invoice->created_by);
+                $this->syncReservationAndSupply(
+                    $invoice,
+                    $reservationWarehouseId,
+                    $invoice->created_by,
+                );
             }
 
             return $invoice->refresh()->load('items');
@@ -314,6 +324,7 @@ class SalesService
             }
 
             $this->reservations->releaseForSource($locked);
+            $this->purchases->deleteDraftSupplyFor($locked);
             $locked->cancelDraft();
 
             return $locked->refresh();
@@ -371,12 +382,60 @@ class SalesService
                 ],
                 $items,
                 "quotation-convert:{$locked->id}",
+                false,
+                InvoiceType::Sales,
+                false,
             );
 
             $this->reservations->reassignSource($locked, $invoice);
+            $this->purchases->reassignSupplyDrafts($locked, $invoice);
 
             return $invoice->refresh()->load(['items', 'customer.party']);
         }, attempts: 3);
+    }
+
+    private function syncReservationAndSupply(
+        Invoice $invoice,
+        int $warehouseId,
+        ?int $createdBy,
+    ): void {
+        $branch = Branch::query()->findOrFail($invoice->branch_id);
+        $allowPresale = (bool) $branch->allow_presale;
+        $shortages = $this->reservations->shortagesFor($invoice, $warehouseId);
+
+        if ($shortages !== [] && ! $allowPresale) {
+            throw new DomainException(
+                'فروش قبل از تأمین در این شعبه غیرفعال است؛ موجودی کافی برای برخی اقلام وجود ندارد.',
+            );
+        }
+
+        $this->reservations->sync(
+            $invoice,
+            $warehouseId,
+            $createdBy,
+            $allowPresale,
+        );
+
+        if ($shortages === []) {
+            $this->purchases->deleteDraftSupplyFor($invoice);
+
+            return;
+        }
+
+        $supplierId = $branch->default_supplier_id;
+
+        if ($supplierId === null) {
+            throw new DomainException(
+                'برای فروش قبل از تأمین، تأمین‌کنندهٔ پیش‌فرض شعبه را تنظیم کنید.',
+            );
+        }
+
+        $this->purchases->syncSupplyDraft(
+            $invoice,
+            $shortages,
+            (int) $supplierId,
+            $createdBy,
+        );
     }
 
     public function confirm(Invoice $invoice, int $warehouseId, User $approver, ?PostingAuthorizationContext $posContext = null): Invoice
@@ -427,6 +486,10 @@ class SalesService
             if ((int) $warehouse->store_id !== (int) $locked->store_id
                 || (int) $warehouse->branch_id !== (int) $locked->branch_id) {
                 throw new DomainException('انبار باید متعلق به فروشگاه و شعبه فاکتور باشد.');
+            }
+
+            if ($this->purchases->hasPendingSupplyDraft($locked)) {
+                throw new DomainException('ابتدا پیش‌نویس تأمین مرتبط را قطعی کنید.');
             }
 
             $reservedWarehouseId = $this->reservations->activeWarehouseForSource($locked);

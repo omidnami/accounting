@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $address
  * @property bool $is_default
  * @property bool $is_active
+ * @property bool $allow_presale
+ * @property int|null $default_supplier_id
  * @property CarbonImmutable|null $activated_on
  * @property int|null $thermal_paper_width
  * @property int|null $thermal_copies
@@ -35,6 +37,8 @@ class Branch extends Model
         'address',
         'is_default',
         'is_active',
+        'allow_presale',
+        'default_supplier_id',
         'activated_on',
         'thermal_paper_width',
         'thermal_copies',
@@ -47,6 +51,8 @@ class Branch extends Model
         return [
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+            'allow_presale' => 'boolean',
+            'default_supplier_id' => 'integer',
             'activated_on' => 'immutable_date',
             'thermal_paper_width' => 'integer',
             'thermal_copies' => 'integer',
@@ -75,6 +81,12 @@ class Branch extends Model
     public function warehouses(): HasMany
     {
         return $this->hasMany(Warehouse::class);
+    }
+
+    /** @return BelongsTo<Supplier, $this> */
+    public function defaultSupplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'default_supplier_id');
     }
 
     /** @return HasMany<User, $this> */

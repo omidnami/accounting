@@ -73,6 +73,7 @@ class SalesFormDataService
 
         return [
             'document_type' => $invoice?->type->value ?? $type->value,
+            'allow_presale' => (bool) $branch->allow_presale,
             'invoice' => $invoice === null ? null : [
                 'id' => $invoice->id,
                 'invoice_number' => $invoice->invoice_number,

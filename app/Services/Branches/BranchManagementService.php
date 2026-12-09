@@ -17,7 +17,7 @@ class BranchManagementService
     ) {}
 
     /**
-     * @param  array{code: string, name: string, phone: string|null, address: string|null, activated_on: string|null}  $data
+     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on: string|null}  $data
      */
     public function create(Store $store, array $data): Branch
     {
@@ -31,6 +31,8 @@ class BranchManagementService
                     'address' => $data['address'],
                     'is_default' => false,
                     'is_active' => true,
+                    'allow_presale' => $data['allow_presale'] ?? true,
+                    'default_supplier_id' => $data['default_supplier_id'] ?? null,
                     'activated_on' => $data['activated_on'] ?? null,
                 ]);
 
@@ -41,6 +43,8 @@ class BranchManagementService
                     'name' => 'انبار اصلی',
                     'is_default' => true,
                     'is_active' => true,
+                    'allow_presale' => $data['allow_presale'] ?? true,
+                    'default_supplier_id' => $data['default_supplier_id'] ?? null,
                     'activated_on' => $data['activated_on'] ?? null,
                 ]);
 
@@ -54,7 +58,7 @@ class BranchManagementService
     }
 
     /**
-     * @param  array{code: string, name: string, phone: string|null, address: string|null, activated_on: string|null}  $data
+     * @param  array{code: string, name: string, phone: string|null, address: string|null, allow_presale?: bool, default_supplier_id?: int|null, activated_on: string|null}  $data
      */
     public function update(Branch $branch, array $data): Branch
     {
@@ -64,6 +68,8 @@ class BranchManagementService
                 'name' => trim($data['name']),
                 'phone' => $data['phone'],
                 'address' => $data['address'],
+                'allow_presale' => $data['allow_presale'] ?? true,
+                'default_supplier_id' => $data['default_supplier_id'] ?? null,
                 'activated_on' => $data['activated_on'] ?? null,
             ]);
 

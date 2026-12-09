@@ -43,6 +43,7 @@ import {
     index as salesIndex,
 } from '@/routes/sales';
 import { create as createReceipt } from '@/routes/receipts';
+import { show as showPurchase } from '@/routes/purchases';
 import {
     create as createSalesReturn,
     show as showSalesReturn,
@@ -65,6 +66,12 @@ type Props = {
     can_void: boolean;
     has_print_station: boolean;
     outstanding: string;
+    supply_drafts: Array<{
+        id: number;
+        invoice_number: string;
+        status: string;
+        total: string;
+    }>;
     seller: {
         name: string;
         branch_name: string;
@@ -182,6 +189,9 @@ const statusMeta: Record<SaleStatus, { label: string; className: string }> = {
     },
 };
 const isDraft = computed(() => props.invoice.status === 'draft');
+const pendingSupplyDrafts = computed(() =>
+    props.supply_drafts.filter((supply) => supply.status === 'draft'),
+);
 const printDialogOpen = ref(false);
 const selectedPrintFormat = ref<InvoicePrintFormat>(
     props.print_settings.format,
@@ -882,11 +892,33 @@ defineOptions({
                         <CircleAlert
                             class="mt-0.5 size-4 shrink-0 text-amber-600"
                         />
-                        <p class="text-[10px] leading-6 text-muted-foreground">
-                            این پیش‌نویس آماده بررسی است. تأیید نهایی، خروج
-                            انبار و ثبت سند فقط توسط مدیر یا حسابدار انجام
-                            می‌شود.
-                        </p>
+                        <div
+                            class="text-[10px] leading-6 text-muted-foreground"
+                        >
+                            <template v-if="pendingSupplyDrafts.length">
+                                <p>
+                                    تأیید این فروش تا قطعی‌شدن پیش‌نویس تأمین
+                                    متوقف است. ابتدا فاکتور خرید تأمین را قطعی
+                                    کنید.
+                                </p>
+                                <div class="mt-2 flex flex-wrap gap-2">
+                                    <Link
+                                        v-for="supply in pendingSupplyDrafts"
+                                        :key="supply.id"
+                                        :href="showPurchase(supply.id)"
+                                        class="rounded-lg border border-amber-500/30 bg-background px-2 py-1 font-mono text-amber-800 hover:bg-amber-500/10"
+                                        dir="ltr"
+                                    >
+                                        {{ supply.invoice_number }}
+                                    </Link>
+                                </div>
+                            </template>
+                            <p v-else>
+                                این پیش‌نویس آماده بررسی است. تأیید نهایی، خروج
+                                انبار و ثبت سند فقط توسط مدیر یا حسابدار انجام
+                                می‌شود.
+                            </p>
+                        </div>
                     </div>
                 </section>
 

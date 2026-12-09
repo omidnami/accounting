@@ -23,8 +23,11 @@ const props = defineProps<{
         address: string | null;
         is_default: boolean;
         is_active: boolean;
+        allow_presale: boolean;
+        default_supplier_id: number | null;
         activated_on: string | null;
     } | null;
+    suppliers: Array<{ id: number; code: string; name: string }>;
 }>();
 
 const form = useForm({
@@ -32,6 +35,8 @@ const form = useForm({
     name: props.branch?.name ?? '',
     phone: props.branch?.phone ?? '',
     address: props.branch?.address ?? '',
+    allow_presale: props.branch?.allow_presale ?? true,
+    default_supplier_id: props.branch?.default_supplier_id?.toString() ?? '',
     activated_on: props.branch?.activated_on ?? '',
 });
 const branchError = computed(
@@ -128,6 +133,57 @@ defineOptions({
                         class="w-full rounded-xl border bg-background px-3 py-2 text-sm"
                     />
                     <InputError :message="form.errors.address" />
+                </div>
+                <div class="grid gap-2 sm:col-span-2">
+                    <div
+                        class="rounded-xl border border-border/70 bg-muted/20 p-4"
+                    >
+                        <label class="flex items-start gap-3">
+                            <input
+                                v-model="form.allow_presale"
+                                type="checkbox"
+                                class="mt-1 size-4 rounded border-input"
+                            />
+                            <span>
+                                <span class="block text-sm font-semibold"
+                                    >اجازهٔ فروش قبل از تأمین</span
+                                >
+                                <span
+                                    class="mt-1 block text-xs leading-6 text-muted-foreground"
+                                >
+                                    اگر فعال باشد، فاکتور پیش‌نویس با کسری
+                                    موجودی ثبت می‌شود، موجودی رزرو می‌گردد و
+                                    برای کالاهای ناموجود یک پیش‌نویس تأمین در
+                                    خرید ساخته می‌شود. تأیید فروش تا تأیید تأمین
+                                    متوقف می‌ماند.
+                                </span>
+                            </span>
+                        </label>
+                        <div class="mt-4 grid gap-2">
+                            <Label for="default_supplier_id"
+                                >تأمین‌کنندهٔ پیش‌فرض تأمین پیش‌فروش</Label
+                            >
+                            <select
+                                id="default_supplier_id"
+                                v-model="form.default_supplier_id"
+                                class="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                            >
+                                <option value="">
+                                    بدون تأمین‌کنندهٔ پیش‌فرض
+                                </option>
+                                <option
+                                    v-for="supplier in suppliers"
+                                    :key="supplier.id"
+                                    :value="supplier.id.toString()"
+                                >
+                                    {{ supplier.name }} — {{ supplier.code }}
+                                </option>
+                            </select>
+                            <InputError
+                                :message="form.errors.default_supplier_id"
+                            />
+                        </div>
+                    </div>
                 </div>
                 <div class="grid gap-2">
                     <Label for="activated_on">تاریخ فعال‌سازی</Label>

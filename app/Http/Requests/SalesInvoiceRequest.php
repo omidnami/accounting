@@ -57,6 +57,7 @@ class SalesInvoiceRequest extends FormRequest
             ],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
             'cost_center_id' => [
                 'nullable',
                 'integer',

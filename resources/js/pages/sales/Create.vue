@@ -121,6 +121,7 @@ type SaleInvoice = {
 
 const props = defineProps<{
     document_type?: 'sales' | 'quotation';
+    allow_presale?: boolean;
     invoice: SaleInvoice | null;
     defaults: {
         invoice_date: string;
@@ -262,11 +263,13 @@ const lineBaseQuantity = (line: SaleLine): number =>
     parseNumber(line.quantity) * parseNumber(line.unit_factor || '1');
 
 const invalidStockLine = computed(() =>
-    form.items.find(
-        (line) =>
-            line.item_type === 'stock' &&
-            lineBaseQuantity(line) > parseNumber(line.available_quantity),
-    ),
+    props.allow_presale
+        ? undefined
+        : form.items.find(
+              (line) =>
+                  line.item_type === 'stock' &&
+                  lineBaseQuantity(line) > parseNumber(line.available_quantity),
+          ),
 );
 
 const getJson = async <T>(url: string): Promise<T> => {
@@ -489,6 +492,9 @@ const submit = () => {
     form.transform((data) => ({
         ...data,
         submission_token: props.invoice ? undefined : data.submission_token,
+        warehouse_id: selectedWarehouseId.value
+            ? Number(selectedWarehouseId.value)
+            : null,
         items: data.items.map((line) => ({
             product_id: line.product_id,
             unit_of_measure_id: line.unit_of_measure_id,
@@ -1272,11 +1278,19 @@ defineOptions({
                             این مرحله پیش‌فاکتور می‌سازد و موجودی قابل فروش را
                             رزرو می‌کند؛ بدون سند حسابداری و بدون خروج انبار.
                             حذف یا لغو پیش‌فاکتور، رزرو را آزاد می‌کند.
+                            <template v-if="allow_presale">
+                                اگر موجودی کافی نباشد، برای کسری یک پیش‌نویس
+                                تأمین در خرید ساخته می‌شود.
+                            </template>
                         </template>
                         <template v-else>
                             این مرحله فقط پیش‌نویس می‌سازد. خروج انبار، بهای
                             تمام‌شدهٔ کالای فروش‌رفته، مطالبات و سند حسابداری
                             هنگام تأیید نهایی و به‌صورت یکپارچه ثبت می‌شوند.
+                            <template v-if="allow_presale">
+                                در صورت کسری موجودی، پیش‌نویس تأمین خودکار ساخته
+                                می‌شود و تأیید فروش تا تأیید آن متوقف می‌ماند.
+                            </template>
                         </template>
                     </p>
                 </section>

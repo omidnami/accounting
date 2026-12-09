@@ -51,6 +51,8 @@ class Invoice extends Model
         'supplier_id',
         'parent_invoice_id',
         'source_quotation_id',
+        'is_supply_draft',
+        'supply_for_invoice_id',
         'warehouse_id',
         'currency_id',
         'cost_center_dimension_value_id',
@@ -75,6 +77,7 @@ class Invoice extends Model
     {
         return [
             'party_snapshot' => 'array',
+            'is_supply_draft' => 'boolean',
             'type' => InvoiceType::class,
             'status' => InvoiceStatus::class,
             'invoice_date' => 'immutable_date',
@@ -241,6 +244,18 @@ class Invoice extends Model
         return $this->belongsTo(Warehouse::class);
     }
 
+    /** @return BelongsTo<self, $this> */
+    public function supplyFor(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'supply_for_invoice_id');
+    }
+
+    /** @return HasMany<self, $this> */
+    public function supplyDrafts(): HasMany
+    {
+        return $this->hasMany(self::class, 'supply_for_invoice_id');
+    }
+
     /**
      * @return HasMany<InvoiceItem, $this>
      */
@@ -341,7 +356,9 @@ class Invoice extends Model
                 InvoiceType::Purchase,
                 InvoiceType::PurchaseReturn,
             ], true)) {
-                if ($invoice->supplier_id === null || $invoice->customer_id !== null) {
+                if (($invoice->supplier_id === null
+                    && ! ($invoice->is_supply_draft && $invoice->status === InvoiceStatus::Draft))
+                    || $invoice->customer_id !== null) {
                     throw new DomainException('فاکتور خرید یا برگشت خرید باید فقط به تأمین‌کننده متصل باشد.');
                 }
             } elseif ($invoice->customer_id === null || $invoice->supplier_id !== null) {

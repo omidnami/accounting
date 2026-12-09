@@ -158,6 +158,9 @@ class SalesInvoiceController extends Controller
                     'cost_center_dimension_value_id' => $data['cost_center_id'] ?? null,
                     'profit_center_dimension_value_id' => $data['profit_center_id'] ?? null,
                     'created_by' => $request->user()->id,
+                    'warehouse_id' => isset($data['warehouse_id'])
+                        ? (int) $data['warehouse_id']
+                        : null,
                 ],
                 $data['items'],
                 $data['submission_token'],
@@ -200,6 +203,9 @@ class SalesInvoiceController extends Controller
                     'cost_center_dimension_value_id' => $data['cost_center_id'] ?? null,
                     'profit_center_dimension_value_id' => $data['profit_center_id'] ?? null,
                     'created_by' => $invoice->created_by,
+                    'warehouse_id' => isset($data['warehouse_id'])
+                        ? (int) $data['warehouse_id']
+                        : $invoice->warehouse_id,
                 ],
                 $data['items'],
             );
@@ -233,6 +239,7 @@ class SalesInvoiceController extends Controller
             'customer.party',
             'currency',
             'branch',
+            'supplyDrafts',
             'childInvoices' => fn ($query) => $query
                 ->where('type', InvoiceType::SalesReturn)
                 ->orderByDesc('id'),
@@ -241,7 +248,10 @@ class SalesInvoiceController extends Controller
         $party = $invoice->partyIdentity();
 
         return Inertia::render('sales/Show', [
-            'can_confirm' => $request->user()->canConfirmSales(),
+            'can_confirm' => $request->user()->canConfirmSales()
+                && ! $invoice->supplyDrafts->contains(
+                    fn (Invoice $supply): bool => $supply->status === InvoiceStatus::Draft,
+                ),
             'can_receive' => $request->user()->canManageReceipts(),
             'can_void' => $request->user()->canConfirmSales()
                 && $request->user()->canApproveJournalEntries()
@@ -268,6 +278,14 @@ class SalesInvoiceController extends Controller
                 'address' => $store->address,
             ],
             'print_settings' => $printSettings->forBranch($invoice->branch),
+            'supply_drafts' => $invoice->supplyDrafts
+                ->map(fn (Invoice $supply): array => [
+                    'id' => $supply->id,
+                    'invoice_number' => $supply->invoice_number,
+                    'status' => $supply->status->value,
+                    'total' => $supply->total,
+                ])
+                ->values(),
             'returns' => $invoice->childInvoices->map(fn (Invoice $return): array => [
                 'id' => $return->id,
                 'invoice_number' => $return->invoice_number,

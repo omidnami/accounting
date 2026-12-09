@@ -228,6 +228,154 @@ class PurchaseService
         }, attempts: 3);
     }
 
+    /**
+     * Create or refresh the automatic purchase draft that covers a sales
+     * document's stock shortage.
+     *
+     * @param  array<int, string>  $shortages  product_id => quantity
+     */
+    public function syncSupplyDraft(
+        Invoice $sales,
+        array $shortages,
+        int $supplierId,
+        ?int $createdBy = null,
+    ): ?Invoice {
+        return DB::transaction(function () use ($sales, $shortages, $supplierId, $createdBy): ?Invoice {
+            $sales = Invoice::query()
+                ->whereKey($sales->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $existing = Invoice::query()
+                ->where('supply_for_invoice_id', $sales->id)
+                ->where('is_supply_draft', true)
+                ->where('status', InvoiceStatus::Draft)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($shortages === []) {
+                foreach ($existing as $draft) {
+                    $draft->delete();
+                }
+
+                return null;
+            }
+
+            $supplier = Supplier::query()
+                ->with('party')
+                ->findOrFail($supplierId);
+
+            if (! $supplier->is_active || ! $supplier->party?->is_active
+                || (int) $supplier->party->store_id !== (int) $sales->store_id) {
+                throw new DomainException('تأمین‌کنندهٔ پیش‌فرض شعبه معتبر و فعال نیست.');
+            }
+
+            $items = [];
+
+            foreach ($shortages as $productId => $quantity) {
+                $product = Product::query()->findOrFail((int) $productId);
+                $unitPrice = Decimal::isPositive($product->purchase_price)
+                    ? $product->purchase_price
+                    : (Decimal::isPositive($product->sale_price) ? $product->sale_price : '0.01');
+
+                $items[] = [
+                    'product_id' => $product->id,
+                    'quantity' => $quantity,
+                    'unit_price' => $unitPrice,
+                    'discount_amount' => '0',
+                    'tax_rate' => $product->tax_rate,
+                ];
+            }
+
+            $draft = $existing->first();
+            $attributes = [
+                'supplier_id' => $supplier->id,
+                'invoice_date' => $sales->invoice_date->toDateString(),
+                'due_date' => null,
+                'notes' => "پیش‌نویس تأمین برای فروش {$sales->invoice_number}",
+                'currency_id' => $sales->currency_id,
+                'exchange_rate_snapshot' => $sales->exchange_rate_snapshot ?? 1,
+                'cost_center_dimension_value_id' => $sales->cost_center_dimension_value_id,
+                'profit_center_dimension_value_id' => $sales->profit_center_dimension_value_id,
+            ];
+
+            if ($draft === null) {
+                $draft = Invoice::query()->create([
+                    'store_id' => $sales->store_id,
+                    'branch_id' => $sales->branch_id,
+                    'fiscal_year_id' => $sales->fiscal_year_id,
+                    'invoice_number' => $this->documentNumbers->next(
+                        (int) $sales->store_id,
+                        (int) $sales->branch_id,
+                        (int) $sales->fiscal_year_id,
+                        DocumentType::PurchaseInvoice,
+                    ),
+                    'supplier_id' => $supplier->id,
+                    'invoice_date' => $attributes['invoice_date'],
+                    'due_date' => null,
+                    'notes' => $attributes['notes'],
+                    'currency_id' => $attributes['currency_id'],
+                    'exchange_rate_snapshot' => $attributes['exchange_rate_snapshot'],
+                    'cost_center_dimension_value_id' => $attributes['cost_center_dimension_value_id'],
+                    'profit_center_dimension_value_id' => $attributes['profit_center_dimension_value_id'],
+                    'created_by' => $createdBy ?? $sales->created_by,
+                    'type' => InvoiceType::Purchase,
+                    'customer_id' => null,
+                    'is_supply_draft' => true,
+                    'supply_for_invoice_id' => $sales->id,
+                    'subtotal' => '0.00',
+                    'discount_total' => '0.00',
+                    'tax_total' => '0.00',
+                    'additional_cost_total' => '0.00',
+                    'total' => '0.00',
+                ]);
+            }
+
+            $draft->forceFill([
+                ...$attributes,
+                'supplier_id' => $supplier->id,
+            ])->save();
+            $draft->forceFill(
+                $this->replaceDraftContents($draft, $items, []),
+            )->save();
+
+            foreach ($existing->skip(1) as $extra) {
+                $extra->delete();
+            }
+
+            return $draft->refresh()->load('items');
+        }, attempts: 3);
+    }
+
+    public function reassignSupplyDrafts(Invoice $from, Invoice $to): void
+    {
+        Invoice::query()
+            ->where('supply_for_invoice_id', $from->id)
+            ->where('is_supply_draft', true)
+            ->where('status', InvoiceStatus::Draft)
+            ->update(['supply_for_invoice_id' => $to->id, 'updated_at' => now()]);
+    }
+
+    public function deleteDraftSupplyFor(Invoice $sales): void
+    {
+        Invoice::query()
+            ->where('supply_for_invoice_id', $sales->id)
+            ->where('is_supply_draft', true)
+            ->where('status', InvoiceStatus::Draft)
+            ->orderBy('id')
+            ->get()
+            ->each(fn (Invoice $draft) => $draft->delete());
+    }
+
+    public function hasPendingSupplyDraft(Invoice $sales): bool
+    {
+        return Invoice::query()
+            ->where('supply_for_invoice_id', $sales->id)
+            ->where('is_supply_draft', true)
+            ->where('status', InvoiceStatus::Draft)
+            ->exists();
+    }
+
     public function confirm(Invoice $invoice, int $warehouseId, User $approver): Invoice
     {
         return DB::transaction(function () use ($invoice, $warehouseId, $approver): Invoice {

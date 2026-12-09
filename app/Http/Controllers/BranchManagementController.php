@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\Party;
 use App\Models\Store;
+use App\Models\Supplier;
 use App\Services\Branches\BranchContextService;
 use App\Services\Branches\BranchManagementService;
 use DomainException;
@@ -51,7 +53,10 @@ class BranchManagementController extends Controller
     {
         $this->authorizeManager($request);
 
-        return Inertia::render('branches/Form', ['branch' => null]);
+        return Inertia::render('branches/Form', [
+            'branch' => null,
+            'suppliers' => $this->supplierOptions($this->mainStore()),
+        ]);
     }
 
     public function store(
@@ -92,8 +97,11 @@ class BranchManagementController extends Controller
                 'address' => $branch->address,
                 'is_default' => $branch->is_default,
                 'is_active' => $branch->is_active,
+                'allow_presale' => $branch->allow_presale,
+                'default_supplier_id' => $branch->default_supplier_id,
                 'activated_on' => $branch->activated_on?->toDateString(),
             ],
+            'suppliers' => $this->supplierOptions($this->mainStore()),
         ]);
     }
 
@@ -160,7 +168,7 @@ class BranchManagementController extends Controller
     }
 
     /**
-     * @return array{code: string, name: string, phone: string|null, address: string|null, activated_on: string|null}
+     * @return array{code: string, name: string, phone: string|null, address: string|null, allow_presale: bool, default_supplier_id: int|null, activated_on: string|null}
      */
     private function validatedData(
         Request $request,
@@ -179,6 +187,20 @@ class BranchManagementController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'phone' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string', 'max:1000'],
+            'allow_presale' => ['boolean'],
+            'default_supplier_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('suppliers', 'id')->where(function ($query) use ($store): void {
+                    $query->whereIn(
+                        'party_id',
+                        Party::query()
+                            ->select('id')
+                            ->where('store_id', $store->id)
+                            ->where('is_active', true),
+                    );
+                }),
+            ],
             'activated_on' => ['nullable', 'date'],
         ]);
 
@@ -187,8 +209,34 @@ class BranchManagementController extends Controller
             'name' => (string) $validated['name'],
             'phone' => isset($validated['phone']) ? trim((string) $validated['phone']) : null,
             'address' => isset($validated['address']) ? trim((string) $validated['address']) : null,
+            'allow_presale' => (bool) ($validated['allow_presale'] ?? true),
+            'default_supplier_id' => isset($validated['default_supplier_id'])
+                ? (int) $validated['default_supplier_id']
+                : null,
             'activated_on' => isset($validated['activated_on']) ? (string) $validated['activated_on'] : null,
         ];
+    }
+
+    /**
+     * @return array<int, array{id: int, code: string, name: string}>
+     */
+    private function supplierOptions(Store $store): array
+    {
+        return Supplier::query()
+            ->with('party:id,code,name')
+            ->where('is_active', true)
+            ->whereHas('party', function ($query) use ($store): void {
+                $query->where('store_id', $store->id)->where('is_active', true);
+            })
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Supplier $supplier): array => [
+                'id' => $supplier->id,
+                'code' => (string) $supplier->party?->code,
+                'name' => (string) $supplier->party?->name,
+            ])
+            ->values()
+            ->all();
     }
 
     private function authorizeManager(Request $request): void
