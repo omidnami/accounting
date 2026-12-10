@@ -629,6 +629,7 @@ class PurchaseReturnService
                         description: 'خروج انبار برای برگشت خرید',
                         serialIds: $trace['serial_ids'],
                         batchAllocations: $trace['batch_allocations'],
+                        costSourceMovement: $trace['movement'],
                     );
 
                     $inventoryCost = Decimal::add($inventoryCost, $movement->total_cost, Decimal::MONEY_SCALE);
@@ -763,7 +764,8 @@ class PurchaseReturnService
     /**
      * @return array{
      *     serial_ids: array<int, int>,
-     *     batch_allocations: array<int, array{product_batch_id: int, quantity: string}>
+     *     batch_allocations: array<int, array{product_batch_id: int, quantity: string, unit_cost?: string, total_cost?: string}>,
+     *     movement: InventoryMovement
      * }
      */
     private function traceForPurchaseReturn(
@@ -801,7 +803,35 @@ class PurchaseReturnService
         }
 
         if (! $product->track_batches) {
-            return ['serial_ids' => $serialIds, 'batch_allocations' => []];
+            return ['serial_ids' => $serialIds, 'batch_allocations' => [], 'movement' => $purchaseMovement];
+        }
+
+        if ($product->track_serials && $serialIds !== []) {
+            $serials = ProductSerial::query()
+                ->whereIn('id', $serialIds)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->get();
+
+            if ($serials->count() !== count($serialIds)
+                || $serials->contains(
+                    fn (ProductSerial $serial): bool => $serial->product_batch_id === null,
+                )) {
+                throw new DomainException('سریال‌های برگشتی باید سری ساخت معتبر داشته باشند.');
+            }
+
+            return [
+                'serial_ids' => $serialIds,
+                'batch_allocations' => $serials
+                    ->groupBy(fn (ProductSerial $serial): int => (int) $serial->product_batch_id)
+                    ->map(fn ($group, int|string $batchId): array => [
+                        'product_batch_id' => (int) $batchId,
+                        'quantity' => number_format($group->count(), 3, '.', ''),
+                    ])
+                    ->values()
+                    ->all(),
+                'movement' => $purchaseMovement,
+            ];
         }
 
         $returnedByBatch = [];
@@ -865,7 +895,7 @@ class PurchaseReturnService
             throw new DomainException('مقدار سری ساخت قابل برگشت برای این ردیف کافی نیست.');
         }
 
-        return ['serial_ids' => $serialIds, 'batch_allocations' => $allocations];
+        return ['serial_ids' => $serialIds, 'batch_allocations' => $allocations, 'movement' => $purchaseMovement];
     }
 
     /**

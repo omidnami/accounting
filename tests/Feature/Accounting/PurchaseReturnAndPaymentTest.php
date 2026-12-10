@@ -6,8 +6,11 @@ use App\Enums\InvoiceType;
 use App\Enums\JournalEntryStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
+use App\Enums\ValuationMethod;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
+use App\Models\InventoryCostLayer;
+use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Party;
@@ -58,6 +61,7 @@ function createConfirmedPurchase(
     string $number,
     string|int|float $quantity,
     string|int|float $unitPrice,
+    string $invoiceDate = '2026-05-01',
 ): Invoice {
     $service = app(PurchaseService::class);
     $invoice = $service->createDraft(
@@ -67,7 +71,7 @@ function createConfirmedPurchase(
             'fiscal_year_id' => $context['fiscalYear']->id,
             'supplier_id' => $context['supplier']->id,
             'invoice_number' => $number,
-            'invoice_date' => '2026-05-01',
+            'invoice_date' => $invoiceDate,
             'created_by' => $context['manager']->id,
         ],
         [
@@ -325,4 +329,82 @@ it('allocates multiple payments across purchase invoices until paid', function (
         ->and($invoiceB->fresh()->status)->toBe(InvoiceStatus::Paid)
         ->and(Payment::query()->count())->toBe(2)
         ->and(JournalEntry::query()->where('source_type', Payment::class)->count())->toBe(2);
+});
+
+it('returns stock from the original fifo purchase layer', function () {
+    $context = createReturnPaymentContext();
+    $context['branch']->update(['valuation_method' => ValuationMethod::Fifo]);
+    $product = Product::query()->create([
+        'code' => 'RETURN-FIFO-P',
+        'name' => 'کالای برگشتی FIFO',
+        'purchase_price' => 100_000,
+        'sale_price' => 150_000,
+    ]);
+    $olderPurchase = createConfirmedPurchase(
+        $context,
+        $product,
+        'PUR-FIFO-OLD',
+        5,
+        100_000,
+        '2026-05-01',
+    );
+    $newerPurchase = createConfirmedPurchase(
+        $context,
+        $product,
+        'PUR-FIFO-NEW',
+        5,
+        200_000,
+        '2026-05-02',
+    );
+    $return = app(PurchaseReturnService::class)->createDraft(
+        $newerPurchase,
+        [[
+            'invoice_item_id' => $newerPurchase->items->first()->id,
+            'quantity' => 2,
+        ]],
+        '2026-05-03',
+        $context['manager']->id,
+    );
+    $confirmed = app(PurchaseReturnService::class)->confirm(
+        $return,
+        $context['warehouse']->id,
+        $context['manager'],
+    );
+
+    $layers = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $product->id)
+        ->orderBy('id')
+        ->get();
+    $returnMovement = InventoryMovement::query()
+        ->where('source_type', $confirmed->getMorphClass())
+        ->where('source_id', $confirmed->id)
+        ->where('movement_type', InventoryMovementType::PurchaseReturn)
+        ->firstOrFail();
+    $olderMovement = InventoryMovement::query()
+        ->where('source_type', $olderPurchase->getMorphClass())
+        ->where('source_id', $olderPurchase->id)
+        ->where('movement_type', InventoryMovementType::Purchase)
+        ->firstOrFail();
+    $newerMovement = InventoryMovement::query()
+        ->where('source_type', $newerPurchase->getMorphClass())
+        ->where('source_id', $newerPurchase->id)
+        ->where('movement_type', InventoryMovementType::Purchase)
+        ->firstOrFail();
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+
+    expect($returnMovement->total_cost)->toBe('400000.00')
+        ->and($returnMovement->cost_source_movement_id)->toBe($newerMovement->id)
+        ->and($layers)->toHaveCount(2)
+        ->and($layers[0]->source_movement_id)->toBe($olderMovement->id)
+        ->and($layers[0]->quantity_remaining)->toBe('5.000')
+        ->and($layers[0]->value_remaining)->toBe('500000.00')
+        ->and($layers[1]->source_movement_id)->toBe($newerMovement->id)
+        ->and($layers[1]->quantity_remaining)->toBe('3.000')
+        ->and($layers[1]->value_remaining)->toBe('600000.00')
+        ->and($balance->quantity)->toBe('8.000')
+        ->and($balance->inventory_value)->toBe('1100000.00');
 });

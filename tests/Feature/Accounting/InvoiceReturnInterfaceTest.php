@@ -5,12 +5,15 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
 use App\Enums\UserRole;
+use App\Enums\ValuationMethod;
 use App\Models\AccountingPeriod;
 use App\Models\Customer;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
+use App\Models\InventoryCostLayer;
+use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\JournalEntry;
@@ -35,11 +38,16 @@ use Database\Seeders\AccountSeeder;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
-function invoiceReturnUiContext(UserRole $role = UserRole::Manager): array
+function invoiceReturnUiContext(UserRole $role = UserRole::Manager, bool $fifo = false): array
 {
     app(AccountSeeder::class)->run();
     $store = Store::query()->where('code', 'MAIN')->firstOrFail();
     $branch = $store->defaultBranch;
+
+    if ($fifo) {
+        $branch->update(['valuation_method' => ValuationMethod::Fifo]);
+    }
+
     $warehouse = $branch->warehouses()->where('is_default', true)->firstOrFail();
     $fiscalYear = FiscalYear::query()
         ->where('store_id', $store->id)
@@ -664,4 +672,52 @@ it('carries the cost center from a sales invoice into its return', function () {
     $cogsLine = $entry->lines()->where('account_id', $cogsAccountId)->firstOrFail();
 
     expect($cogsLine->dimensions()->where('dimension_type_id', $costType->id)->exists())->toBeTrue();
+});
+
+it('restores the original fifo layer when confirming a sales return', function () {
+    $context = invoiceReturnUiContext(UserRole::Manager, true);
+    $service = app(SalesReturnService::class);
+    $saleMovement = InventoryMovement::query()
+        ->where('source_type', $context['salesInvoice']->getMorphClass())
+        ->where('source_id', $context['salesInvoice']->id)
+        ->where('movement_type', InventoryMovementType::Sale)
+        ->firstOrFail();
+    $layerBefore = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['product']->id)
+        ->orderBy('id')
+        ->firstOrFail();
+    $layerQuantityBeforeReturn = $layerBefore->quantity_remaining;
+
+    $return = $service->createDraft(
+        $context['salesInvoice'],
+        [[
+            'invoice_item_id' => $context['salesInvoice']->items()->firstOrFail()->id,
+            'quantity' => '2',
+        ]],
+        $context['date'],
+        $context['user']->id,
+        (string) Str::uuid(),
+    );
+    $confirmed = $service->confirm($return, $context['warehouse']->id, $context['user']);
+
+    $returnMovement = InventoryMovement::query()
+        ->where('source_type', $confirmed->getMorphClass())
+        ->where('source_id', $confirmed->id)
+        ->where('movement_type', InventoryMovementType::SalesReturn)
+        ->firstOrFail();
+    $layerAfter = $layerBefore->refresh();
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['product']->id)
+        ->firstOrFail();
+
+    expect($saleMovement->total_cost)->toBe('800.00')
+        ->and($layerQuantityBeforeReturn)->toBe('16.000')
+        ->and($returnMovement->cost_source_movement_id)->toBe($saleMovement->id)
+        ->and($returnMovement->total_cost)->toBe('400.00')
+        ->and($layerAfter->quantity_remaining)->toBe('18.000')
+        ->and($layerAfter->value_remaining)->toBe('3600.00')
+        ->and($balance->quantity)->toBe('24.000')
+        ->and($balance->inventory_value)->toBe('4800.00');
 });

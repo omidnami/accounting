@@ -647,6 +647,7 @@ class SalesReturnService
                         exactTotalCost: $itemCost,
                         serialIds: $trace['serial_ids'],
                         batchAllocations: $trace['batch_allocations'],
+                        costSourceMovement: $trace['movement'],
                     );
 
                     $costTotal = Decimal::add($costTotal, $itemCost, 2);
@@ -741,8 +742,9 @@ class SalesReturnService
      * @return array{
      *     serial_ids: array<int, int>,
      *     batch_allocations: array<int, array{
-     *         product_batch_id: int, quantity: string, unit_cost: string, total_cost: string
-     *     }>
+     *         product_batch_id: int, quantity: string, unit_cost?: string, total_cost?: string
+     *     }>,
+     *     movement: InventoryMovement
      * }
      */
     private function traceForSalesReturn(
@@ -823,7 +825,35 @@ class SalesReturnService
         }
 
         if (! $product->track_batches) {
-            return ['serial_ids' => $serialIds, 'batch_allocations' => []];
+            return ['serial_ids' => $serialIds, 'batch_allocations' => [], 'movement' => $saleMovement];
+        }
+
+        if ($product->track_serials && $serialIds !== []) {
+            $serials = ProductSerial::query()
+                ->whereIn('id', $serialIds)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->get();
+
+            if ($serials->count() !== count($serialIds)
+                || $serials->contains(
+                    fn (ProductSerial $serial): bool => $serial->product_batch_id === null,
+                )) {
+                throw new DomainException('سریال‌های برگشتی باید سری ساخت معتبر داشته باشند.');
+            }
+
+            return [
+                'serial_ids' => $serialIds,
+                'batch_allocations' => $serials
+                    ->groupBy(fn (ProductSerial $serial): int => (int) $serial->product_batch_id)
+                    ->map(fn ($group, int|string $batchId): array => [
+                        'product_batch_id' => (int) $batchId,
+                        'quantity' => number_format($group->count(), 3, '.', ''),
+                    ])
+                    ->values()
+                    ->all(),
+                'movement' => $saleMovement,
+            ];
         }
 
         $remaining = Decimal::normalize($returnQuantity, Decimal::QUANTITY_SCALE);
@@ -851,16 +881,9 @@ class SalesReturnService
             $take = Decimal::compare($available, $remaining, 3) >= 0
                 ? $remaining
                 : $available;
-            $totalCost = Decimal::multiply(
-                $assignment->unit_cost,
-                $take,
-                Decimal::MONEY_SCALE,
-            );
             $allocations[] = [
                 'product_batch_id' => (int) $assignment->product_batch_id,
                 'quantity' => $take,
-                'unit_cost' => Decimal::normalize($assignment->unit_cost, 4),
-                'total_cost' => $totalCost,
             ];
             $remaining = Decimal::subtract($remaining, $take, 3);
         }
@@ -869,7 +892,7 @@ class SalesReturnService
             throw new DomainException('مقدار سری ساخت قابل برگشت برای این ردیف کافی نیست.');
         }
 
-        return ['serial_ids' => $serialIds, 'batch_allocations' => $allocations];
+        return ['serial_ids' => $serialIds, 'batch_allocations' => $allocations, 'movement' => $saleMovement];
     }
 
     /**

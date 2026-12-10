@@ -247,7 +247,13 @@ class InvoiceVoidService
             $laterExists = InventoryMovement::query()
                 ->where('warehouse_id', $movement->warehouse_id)
                 ->where('product_id', $movement->product_id)
-                ->whereDate('movement_date', '>', $movement->movement_date)
+                ->where(function ($query) use ($movement): void {
+                    $query->whereDate('movement_date', '>', $movement->movement_date)
+                        ->orWhere(function ($query) use ($movement): void {
+                            $query->whereDate('movement_date', $movement->movement_date)
+                                ->where('id', '>', $movement->id);
+                        });
+                })
                 ->exists();
 
             if ($laterExists) {
@@ -285,6 +291,7 @@ class InvoiceVoidService
                     exactTotalCost: (string) $movement->total_cost,
                     serialIds: $serialIds,
                     batchAllocations: $batchAllocations,
+                    costSourceMovement: $movement,
                 );
             } else {
                 $this->inventory->issue(
@@ -301,6 +308,7 @@ class InvoiceVoidService
                     serialIds: $serialIds,
                     batchAllocations: $batchAllocations,
                     exactTotalCost: (string) $movement->total_cost,
+                    costSourceMovement: $movement,
                 );
             }
         }

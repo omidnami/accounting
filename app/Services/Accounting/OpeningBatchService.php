@@ -4,11 +4,13 @@ namespace App\Services\Accounting;
 
 use App\Enums\AccountType;
 use App\Enums\BranchOpeningStatus;
+use App\Enums\InventoryDirection;
 use App\Enums\InventoryMovementType;
 use App\Enums\JournalEntryKind;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\FiscalYear;
+use App\Models\InventoryMovement;
 use App\Models\InventoryOpening;
 use App\Models\JournalEntry;
 use App\Models\OpeningBatch;
@@ -473,6 +475,16 @@ class OpeningBatchService
             }
 
             foreach ($locked->lines()->where('line_type', 'inventory')->get() as $line) {
+                $sourceMovement = InventoryMovement::query()
+                    ->where('source_type', $locked->getMorphClass())
+                    ->where('source_id', $locked->id)
+                    ->where('warehouse_id', $line->warehouse_id)
+                    ->where('product_id', $line->product_id)
+                    ->where('direction', InventoryDirection::In)
+                    ->where('movement_type', InventoryMovementType::Opening)
+                    ->orderBy('id')
+                    ->first();
+
                 $this->inventory->issue(
                     warehouseId: (int) $line->warehouse_id,
                     productId: (int) $line->product_id,
@@ -483,6 +495,7 @@ class OpeningBatchService
                     source: $locked,
                     createdBy: $actor->id,
                     description: 'ابطال موجودی افتتاحیهٔ واحد',
+                    costSourceMovement: $sourceMovement,
                 );
             }
 

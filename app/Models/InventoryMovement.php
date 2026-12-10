@@ -33,6 +33,7 @@ class InventoryMovement extends Model
         'conversion_factor_snapshot',
         'direction',
         'movement_type',
+        'cost_source_movement_id',
         'quantity',
         'base_quantity',
         'unit_cost',
@@ -117,6 +118,18 @@ class InventoryMovement extends Model
     public function batchAssignments(): HasMany
     {
         return $this->hasMany(InventoryMovementBatch::class);
+    }
+
+    /** @return HasMany<InventoryCostLayer, $this> */
+    public function costLayers(): HasMany
+    {
+        return $this->hasMany(InventoryCostLayer::class, 'source_movement_id');
+    }
+
+    /** @return BelongsTo<self, $this> */
+    public function costSourceMovement(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'cost_source_movement_id');
     }
 
     /** @return HasMany<InventoryMovementCostAllocation, $this> */

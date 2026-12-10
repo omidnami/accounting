@@ -4,9 +4,12 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
+use App\Enums\ValuationMethod;
 use App\Models\Customer;
 use App\Models\FiscalYear;
 use App\Models\InventoryBalance;
+use App\Models\InventoryCostLayer;
+use App\Models\InventoryMovement;
 use App\Models\Invoice;
 use App\Models\InvoiceVoid;
 use App\Models\JournalEntry;
@@ -33,7 +36,7 @@ use Inertia\Testing\AssertableInertia;
 /**
  * @return array{store: Store, branch: mixed, warehouse: Warehouse, fiscal_year: FiscalYear, manager: User, customer: Customer, supplier: Supplier, customer_party: Party, supplier_party: Party, sales_product: Product, purchase_product: Product}
  */
-function invoiceVoidContext(): array
+function invoiceVoidContext(bool $fifo = false): array
 {
     app(StoreSeeder::class)->run();
     app(AccountSeeder::class)->run();
@@ -41,6 +44,11 @@ function invoiceVoidContext(): array
 
     $store = Store::query()->where('code', 'MAIN')->firstOrFail();
     $branch = $store->defaultBranch;
+
+    if ($fifo) {
+        $branch->update(['valuation_method' => ValuationMethod::Fifo]);
+    }
+
     $warehouse = $branch->warehouses()->where('is_default', true)->firstOrFail();
     $fiscalYear = FiscalYear::query()
         ->where('store_id', $store->id)
@@ -301,4 +309,108 @@ it('protects invoice voiding from cashiers', function () {
         ->assertForbidden();
 
     expect($invoice->refresh()->status)->toBe(InvoiceStatus::Confirmed);
+});
+
+it('restores fifo layers when voiding a confirmed sales invoice', function () {
+    $context = invoiceVoidContext(true);
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $context['salesProduct']->id,
+        quantity: 10,
+        unitCost: 200,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'invoice-void-fifo-second-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    $invoice = voidSalesInvoice($context);
+
+    $saleMovement = InventoryMovement::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('movement_type', InventoryMovementType::Sale)
+        ->firstOrFail();
+    $layersBeforeVoid = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($saleMovement->total_cost)->toBe('200.00')
+        ->and($layersBeforeVoid[0]->quantity_remaining)->toBe('8.000')
+        ->and($layersBeforeVoid[0]->value_remaining)->toBe('800.00');
+
+    $void = app(InvoiceVoidService::class)->void(
+        $invoice,
+        'ابطال FIFO فروش',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $restoredMovement = InventoryMovement::query()
+        ->where('source_type', $void->getMorphClass())
+        ->where('source_id', $void->id)
+        ->where('movement_type', InventoryMovementType::SalesReturn)
+        ->firstOrFail();
+    $layersAfterVoid = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->orderBy('id')
+        ->get();
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['salesProduct']->id)
+        ->firstOrFail();
+
+    expect($restoredMovement->cost_source_movement_id)->toBe($saleMovement->id)
+        ->and($restoredMovement->total_cost)->toBe('200.00')
+        ->and($layersAfterVoid)->toHaveCount(2)
+        ->and($layersAfterVoid[0]->quantity_remaining)->toBe('10.000')
+        ->and($layersAfterVoid[0]->value_remaining)->toBe('1000.00')
+        ->and($layersAfterVoid[1]->quantity_remaining)->toBe('10.000')
+        ->and($layersAfterVoid[1]->value_remaining)->toBe('2000.00')
+        ->and($balance->quantity)->toBe('20.000')
+        ->and($balance->inventory_value)->toBe('3000.00');
+});
+
+it('consumes fifo layers when voiding a confirmed purchase invoice', function () {
+    $context = invoiceVoidContext(true);
+    $invoice = voidPurchaseInvoice($context);
+
+    $purchaseMovement = InventoryMovement::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('movement_type', InventoryMovementType::Purchase)
+        ->firstOrFail();
+    $layer = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['purchaseProduct']->id)
+        ->firstOrFail();
+
+    expect($purchaseMovement->total_cost)->toBe('300.00')
+        ->and($layer->quantity_remaining)->toBe('3.000')
+        ->and($layer->value_remaining)->toBe('300.00');
+
+    $void = app(InvoiceVoidService::class)->void(
+        $invoice,
+        'ابطال FIFO خرید',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $reversalMovement = InventoryMovement::query()
+        ->where('source_type', $void->getMorphClass())
+        ->where('source_id', $void->id)
+        ->where('movement_type', InventoryMovementType::PurchaseReturn)
+        ->firstOrFail();
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['purchaseProduct']->id)
+        ->firstOrFail();
+
+    expect($reversalMovement->cost_source_movement_id)->toBe($purchaseMovement->id)
+        ->and($reversalMovement->total_cost)->toBe('300.00')
+        ->and($layer->refresh()->status)->toBe('exhausted')
+        ->and($layer->quantity_remaining)->toBe('0.000')
+        ->and($layer->value_remaining)->toBe('0.00')
+        ->and($balance->quantity)->toBe('0.000')
+        ->and($balance->inventory_value)->toBe('0.00');
 });

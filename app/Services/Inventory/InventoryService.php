@@ -51,6 +51,7 @@ class InventoryService
         array $serialNumbers = [],
         array $serialIds = [],
         array $batchAllocations = [],
+        ?InventoryMovement $costSourceMovement = null,
     ): InventoryMovement {
         return DB::transaction(fn (): InventoryMovement => $this->move(
             warehouseId: $warehouseId,
@@ -70,6 +71,7 @@ class InventoryService
             serialNumbers: $serialNumbers,
             batchAllocations: $batchAllocations,
             serialIds: $serialIds,
+            costSourceMovement: $costSourceMovement,
         ), attempts: 3);
     }
 
@@ -91,6 +93,7 @@ class InventoryService
         array $serialIds = [],
         array $batchAllocations = [],
         string|int|float|null $exactTotalCost = null,
+        ?InventoryMovement $costSourceMovement = null,
     ): InventoryMovement {
         return DB::transaction(fn (): InventoryMovement => $this->move(
             warehouseId: $warehouseId,
@@ -110,6 +113,7 @@ class InventoryService
             serialNumbers: [],
             batchAllocations: $batchAllocations,
             serialIds: $serialIds,
+            costSourceMovement: $costSourceMovement,
         ), attempts: 3);
     }
 
@@ -168,6 +172,7 @@ class InventoryService
                 serialNumbers: [],
                 batchAllocations: [],
                 serialIds: [],
+                costSourceMovement: null,
             );
 
             $batchAllocations = InventoryMovementBatch::query()
@@ -203,6 +208,7 @@ class InventoryService
                 serialNumbers: [],
                 batchAllocations: $batchAllocations,
                 serialIds: $serialIds,
+                costSourceMovement: $out,
             );
 
             return ['out' => $out, 'in' => $in];
@@ -232,6 +238,7 @@ class InventoryService
         array $serialNumbers,
         array $batchAllocations,
         array $serialIds,
+        ?InventoryMovement $costSourceMovement,
     ): InventoryMovement {
         $normalizedQuantity = Decimal::normalize($quantity, Decimal::QUANTITY_SCALE);
         $normalizedMovementDate = CarbonImmutable::parse($movementDate)->toDateString();
@@ -252,6 +259,7 @@ class InventoryService
             serialNumbers: $serialNumbers,
             serialIds: $serialIds,
             batchAllocations: $batchAllocations,
+            costSourceMovement: $costSourceMovement,
         );
         $requestHash = IdempotencyHasher::hash('inventory.movement', $requestPayload);
 
@@ -333,12 +341,42 @@ class InventoryService
             ->lockForUpdate()
             ->firstOrFail();
 
+        $selectedSerials = collect();
+        $batchQuantities = [];
+
+        if ($direction === InventoryDirection::Out && ! $balance->isAvailable($normalizedQuantity)) {
+            if (Decimal::compare($balance->quantity, '0', Decimal::QUANTITY_SCALE) <= 0) {
+                throw new DomainException('کالا در انبار موجود نیست.');
+            }
+
+            throw new DomainException(
+                'موجودی کافی نیست؛ موجودی قابل استفاده: '
+                .Decimal::normalize($balance->quantity, Decimal::QUANTITY_SCALE).'.',
+            );
+        }
+
+        if ($direction === InventoryDirection::Out) {
+            $selection = $this->resolveOutboundSelection(
+                product: $product,
+                warehouse: $warehouse,
+                quantity: $normalizedQuantity,
+                movementDate: $normalizedMovementDate,
+                movementType: $movementType,
+                serialIds: $serialIds,
+                batchAllocations: $batchAllocations,
+            );
+            $selectedSerials = $selection['serials'];
+            $batchQuantities = $selection['batch_quantities'];
+        }
+
         $fifoCost = $direction === InventoryDirection::Out
             ? $this->costLayers->consume(
                 $warehouse,
                 $product,
                 $normalizedQuantity,
                 $exactTotalCost,
+                $costSourceMovement,
+                $batchQuantities,
             )
             : null;
 
@@ -382,6 +420,7 @@ class InventoryService
             'base_quantity' => $movementQuantity,
             'direction' => $direction,
             'movement_type' => $movementType,
+            'cost_source_movement_id' => $costSourceMovement?->id,
             'quantity' => $movementQuantity,
             'unit_cost' => $movementUnitCost,
             'total_cost' => $movementTotalCost,
@@ -416,7 +455,7 @@ class InventoryService
                 serialIds: $serialIds,
             );
         } else {
-            $this->assignOutboundTracking(
+            $this->persistOutboundTracking(
                 movement: $movement,
                 product: $product,
                 warehouse: $warehouse,
@@ -424,13 +463,19 @@ class InventoryService
                 totalCost: $movementTotalCost,
                 movementDate: $normalizedMovementDate,
                 movementType: $movementType,
-                serialIds: $serialIds,
-                batchAllocations: $batchAllocations,
+                selectedSerials: $selectedSerials,
+                batchQuantities: $batchQuantities,
+                batchCosts: $fifoCost['batch_costs'] ?? [],
             );
         }
 
         if ($direction === InventoryDirection::In) {
-            $this->costLayers->recordInbound($movement, $product, $warehouse);
+            $this->costLayers->recordInbound(
+                $movement,
+                $product,
+                $warehouse,
+                $costSourceMovement,
+            );
         }
 
         $this->assertPersistedTrackingMatches($movement, $product);
@@ -551,6 +596,36 @@ class InventoryService
                 'total_cost' => $totalCost,
             ]];
         }
+        if ($product->track_batches && $serialIds !== []) {
+            $serialsForBatches = ProductSerial::query()
+                ->whereIn('id', $serialIds)
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->get();
+
+            if ($serialsForBatches->count() !== count($serialIds)
+                || $serialsForBatches->contains(
+                    fn (ProductSerial $serial): bool => $serial->product_batch_id === null,
+                )) {
+                throw new DomainException('سریال‌های ورودی باید سری ساخت معتبر داشته باشند.');
+            }
+
+            $serialBatchAllocations = $this->normalizeBatchQuantities(
+                $product,
+                $this->serialBatchQuantities($serialsForBatches),
+                $quantity,
+            );
+            $declaredBatchAllocations = $this->normalizeBatchQuantities(
+                $product,
+                $batchAllocations,
+                $quantity,
+            );
+
+            if (! $this->batchQuantitiesMatch($declaredBatchAllocations, $serialBatchAllocations)) {
+                throw new DomainException('سری ساخت تخصیص‌های انتخاب‌شده با سریال‌ها سازگار نیست.');
+            }
+        }
+
         $batchAllocations = $this->normalizeBatchAllocations(
             $product,
             $batchAllocations,
@@ -684,13 +759,12 @@ class InventoryService
 
     /**
      * @param  array<int, array{product_batch_id: int, quantity: string|int|float, unit_cost?: string|int|float, total_cost?: string|int|float}>  $allocations
-     * @return array<int, array{product_batch_id: int, quantity: string, unit_cost: string, total_cost: string}>
+     * @return array<int, array{product_batch_id: int, quantity: string, unit_cost: string|null, total_cost: string|null}>
      */
-    private function normalizeBatchAllocations(
+    private function normalizeBatchQuantities(
         Product $product,
         array $allocations,
         string $quantity,
-        string $totalCost,
     ): array {
         if ($allocations === []) {
             return [];
@@ -745,6 +819,25 @@ class InventoryService
 
         if (Decimal::compare($allocatedQuantity, $quantity, Decimal::QUANTITY_SCALE) !== 0) {
             throw new DomainException('جمع مقدار تخصیص‌های سری ساخت با مقدار حرکت انبار برابر نیست.');
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array<int, array{product_batch_id: int, quantity: string|int|float, unit_cost?: string|int|float, total_cost?: string|int|float}>  $allocations
+     * @return array<int, array{product_batch_id: int, quantity: string, unit_cost: string, total_cost: string}>
+     */
+    private function normalizeBatchAllocations(
+        Product $product,
+        array $allocations,
+        string $quantity,
+        string $totalCost,
+    ): array {
+        $normalized = $this->normalizeBatchQuantities($product, $allocations, $quantity);
+
+        if ($normalized === []) {
+            return [];
         }
 
         $hasExplicitCosts = collect($normalized)->every(
@@ -854,18 +947,20 @@ class InventoryService
     /**
      * @param  array<int, int>  $serialIds
      * @param  array<int, array{product_batch_id: int, quantity: string|int|float}>  $batchAllocations
+     * @return array{
+     *     serials: Collection<int, ProductSerial>,
+     *     batch_quantities: array<int, array{product_batch_id: int, quantity: string}>
+     * }
      */
-    private function assignOutboundTracking(
-        InventoryMovement $movement,
+    private function resolveOutboundSelection(
         Product $product,
         Warehouse $warehouse,
         string $quantity,
-        string $totalCost,
         string $movementDate,
         InventoryMovementType $movementType,
         array $serialIds,
         array $batchAllocations,
-    ): void {
+    ): array {
         $selectedSerials = collect();
 
         if ($product->track_serials) {
@@ -882,23 +977,27 @@ class InventoryService
             throw new DomainException('این کالا بر اساس سریال کنترل نمی‌شود.');
         }
 
-        if ($product->track_batches) {
-            if ($selectedSerials->contains(
-                fn (ProductSerial $serial): bool => $serial->product_batch_id === null,
-            )) {
-                throw new DomainException('سریال انتخاب‌شده سری ساخت ندارد.');
+        if (! $product->track_batches) {
+            if ($batchAllocations !== []) {
+                throw new DomainException('تخصیص سری ساخت برای کالای بدون ردیابی سری ساخت مجاز نیست.');
             }
-            $allocations = $batchAllocations !== []
-                ? $batchAllocations
-                : ($selectedSerials->isNotEmpty()
-                ? $selectedSerials
-                    ->groupBy(fn (ProductSerial $serial): int => (int) $serial->product_batch_id)
-                    ->map(fn ($serials, $batchId): array => [
-                        'product_batch_id' => (int) $batchId,
-                        'quantity' => number_format($serials->count(), 3, '.', ''),
-                    ])
-                    ->values()
-                    ->all()
+
+            return [
+                'serials' => $selectedSerials,
+                'batch_quantities' => [],
+            ];
+        }
+
+        if ($selectedSerials->contains(
+            fn (ProductSerial $serial): bool => $serial->product_batch_id === null,
+        )) {
+            throw new DomainException('سریال انتخاب‌شده سری ساخت ندارد.');
+        }
+
+        $allocations = $batchAllocations !== []
+            ? $batchAllocations
+            : ($selectedSerials->isNotEmpty()
+                ? $this->serialBatchQuantities($selectedSerials)
                 : $this->batchSelection(
                     $product,
                     $warehouse,
@@ -906,6 +1005,120 @@ class InventoryService
                     $movementDate,
                     $movementType,
                 ));
+
+        $allocations = $this->normalizeBatchQuantities(
+            $product,
+            $allocations,
+            $quantity,
+        );
+
+        if ($batchAllocations !== [] && $selectedSerials->isNotEmpty()) {
+            $serialAllocations = $this->normalizeBatchQuantities(
+                $product,
+                $this->serialBatchQuantities($selectedSerials),
+                $quantity,
+            );
+
+            if (! $this->batchQuantitiesMatch($allocations, $serialAllocations)) {
+                throw new DomainException('سری ساخت تخصیص‌های انتخاب‌شده با سریال‌ها سازگار نیست.');
+            }
+        }
+
+        return [
+            'serials' => $selectedSerials,
+            'batch_quantities' => array_map(
+                fn (array $allocation): array => [
+                    'product_batch_id' => $allocation['product_batch_id'],
+                    'quantity' => $allocation['quantity'],
+                ],
+                $allocations,
+            ),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, ProductSerial>  $serials
+     * @return array<int, array{product_batch_id: int, quantity: string}>
+     */
+    private function serialBatchQuantities(Collection $serials): array
+    {
+        return $serials
+            ->groupBy(fn (ProductSerial $serial): int => (int) $serial->product_batch_id)
+            ->map(fn (Collection $group, int|string $batchId): array => [
+                'product_batch_id' => (int) $batchId,
+                'quantity' => number_format($group->count(), 3, '.', ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, array{product_batch_id: int, quantity: string}>  $left
+     * @param  array<int, array{product_batch_id: int, quantity: string}>  $right
+     */
+    private function batchQuantitiesMatch(array $left, array $right): bool
+    {
+        if (count($left) !== count($right)) {
+            return false;
+        }
+
+        foreach (array_values($left) as $index => $allocation) {
+            if ($allocation['product_batch_id'] !== $right[$index]['product_batch_id']
+                || Decimal::compare(
+                    $allocation['quantity'],
+                    $right[$index]['quantity'],
+                    Decimal::QUANTITY_SCALE,
+                ) !== 0) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  Collection<int, ProductSerial>  $selectedSerials
+     * @param  array<int, array{product_batch_id: int, quantity: string}>  $batchQuantities
+     * @param  array<int, string>  $batchCosts
+     */
+    private function persistOutboundTracking(
+        InventoryMovement $movement,
+        Product $product,
+        Warehouse $warehouse,
+        string $quantity,
+        string $totalCost,
+        string $movementDate,
+        InventoryMovementType $movementType,
+        Collection $selectedSerials,
+        array $batchQuantities,
+        array $batchCosts,
+    ): void {
+        if ($product->track_batches) {
+            $hasAllBatchCosts = $batchQuantities !== []
+                && collect($batchQuantities)->every(
+                    fn (array $batchQuantity): bool => isset($batchCosts[$batchQuantity['product_batch_id']])
+                        && Decimal::isPositive($batchCosts[$batchQuantity['product_batch_id']]),
+                );
+
+            if (! $hasAllBatchCosts) {
+                $batchCosts = [];
+            }
+
+            $allocations = [];
+
+            foreach ($batchQuantities as $batchQuantity) {
+                $batchId = $batchQuantity['product_batch_id'];
+                $allocationQuantity = $batchQuantity['quantity'];
+                $allocationCost = $batchCosts[$batchId] ?? null;
+                $allocations[] = [
+                    'product_batch_id' => $batchId,
+                    'quantity' => $allocationQuantity,
+                    'unit_cost' => $allocationCost === null
+                        ? null
+                        : Decimal::divide($allocationCost, $allocationQuantity, Decimal::UNIT_COST_SCALE),
+                    'total_cost' => $allocationCost,
+                ];
+            }
 
             $allocations = $this->normalizeBatchAllocations(
                 $product,
@@ -943,7 +1156,7 @@ class InventoryService
                     'total_cost' => $allocation['total_cost'],
                 ]);
             }
-        } elseif ($batchAllocations !== []) {
+        } elseif ($batchQuantities !== []) {
             throw new DomainException('تخصیص سری ساخت برای کالای بدون ردیابی سری ساخت مجاز نیست.');
         }
 
@@ -1352,6 +1565,7 @@ class InventoryService
         array $serialNumbers,
         array $serialIds,
         array $batchAllocations,
+        ?InventoryMovement $costSourceMovement,
     ): array {
         $serialNumbers = array_map(
             fn (mixed $serial): string => trim((string) $serial),
@@ -1379,7 +1593,7 @@ class InventoryService
 
         $hasExactTotal = $exactTotalCost !== null;
 
-        return [
+        $payload = [
             'warehouse_id' => $warehouseId,
             'product_id' => $productId,
             'direction' => $direction->value,
@@ -1402,6 +1616,12 @@ class InventoryService
             'serial_ids' => $serialIds,
             'batch_allocations' => $batchAllocations,
         ];
+
+        if ($costSourceMovement !== null) {
+            $payload['cost_source_movement_id'] = $costSourceMovement->id;
+        }
+
+        return $payload;
     }
 
     /**
@@ -1439,6 +1659,9 @@ class InventoryService
             && $movement->source_type === $payload['source_type']
             && ($movement->source_id === null ? null : (int) $movement->source_id) === $payload['source_id']
             && ($movement->created_by === null ? null : (int) $movement->created_by) === $payload['created_by']
+            && ($movement->cost_source_movement_id === null
+                ? null
+                : (int) $movement->cost_source_movement_id) === ($payload['cost_source_movement_id'] ?? null)
             && $movement->reference === $payload['reference']
             && $movement->description === $payload['description'];
 
