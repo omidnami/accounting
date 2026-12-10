@@ -38,6 +38,11 @@ class InventoryCostLayerService
             return;
         }
 
+        if ($costSourceMovement !== null
+            && $costSourceMovement->direction !== InventoryDirection::Out) {
+            throw new DomainException('حرکت منبع برگشت باید خروجی باشد.');
+        }
+
         $batchAssignments = $product->track_batches
             ? $movement->batchAssignments()->get()
             : collect();
@@ -122,6 +127,11 @@ class InventoryCostLayerService
     ): ?array {
         if (! $this->isFifo($warehouse)) {
             return null;
+        }
+
+        if ($costSourceMovement !== null
+            && $costSourceMovement->direction !== InventoryDirection::In) {
+            throw new DomainException('حرکت منبع هزینه برای خروج باید ورودی باشد.');
         }
 
         $batchQuantities = $this->normalizeBatchQuantities($batchQuantities, $quantity);

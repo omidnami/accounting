@@ -965,6 +965,12 @@ class InventoryService
 
         if ($product->track_serials) {
             $this->assertWholeSerialQuantity($quantity);
+            $batchIds = $product->track_batches && $serialIds === []
+                ? array_values(array_unique(array_map(
+                    fn (array $allocation): int => (int) $allocation['product_batch_id'],
+                    $batchAllocations,
+                )))
+                : [];
             $selectedSerials = $this->serialSelection(
                 $product,
                 $warehouse,
@@ -972,6 +978,7 @@ class InventoryService
                 $movementDate,
                 $movementType,
                 $serialIds,
+                $batchIds,
             );
         } elseif ($serialIds !== []) {
             throw new DomainException('این کالا بر اساس سریال کنترل نمی‌شود.');
@@ -1188,6 +1195,7 @@ class InventoryService
 
     /**
      * @param  array<int, int>  $serialIds
+     * @param  array<int, int>  $batchIds
      * @return Collection<int, ProductSerial>
      */
     private function serialSelection(
@@ -1197,6 +1205,7 @@ class InventoryService
         string $movementDate,
         InventoryMovementType $movementType,
         array $serialIds,
+        array $batchIds = [],
     ) {
         $count = (int) round((float) $quantity);
         $query = ProductSerial::query()
@@ -1208,6 +1217,10 @@ class InventoryService
                 $serialIds !== [],
                 fn ($query) => $query->whereIn('product_serials.id', $serialIds),
                 fn ($query) => $query->where('product_serials.warehouse_id', $warehouse->id),
+            )
+            ->when(
+                $serialIds === [] && $batchIds !== [],
+                fn ($query) => $query->whereIn('product_serials.product_batch_id', $batchIds),
             )
             ->when(
                 ! in_array($movementType, [

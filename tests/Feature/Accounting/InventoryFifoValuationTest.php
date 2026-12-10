@@ -625,3 +625,75 @@ it('restores a partial sales return to the most recently consumed fifo layer', f
         ->and($layers[1]->value_remaining)->toBe('1000.00')
         ->and(fifoLayerValue($warehouse, $product))->toBe('1000.00');
 });
+
+it('picks serials from the explicitly selected lot on issue', function () {
+    ['warehouse' => $warehouse, 'product' => $product] = fifoValuationContext();
+    $product->update(['track_batches' => true, 'track_serials' => true]);
+    $service = app(InventoryService::class);
+    $batchA = ProductBatch::query()->create([
+        'product_id' => $product->id,
+        'batch_number' => 'LOT-SERIAL-A',
+    ]);
+    $batchB = ProductBatch::query()->create([
+        'product_id' => $product->id,
+        'batch_number' => 'LOT-SERIAL-B',
+    ]);
+
+    $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 2,
+        unitCost: 100,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-serial-lot-in-a',
+        movementType: InventoryMovementType::Purchase,
+        batchAllocations: [[
+            'product_batch_id' => $batchA->id,
+            'quantity' => '2.000',
+        ]],
+        serialNumbers: ['SERIAL-A-1', 'SERIAL-A-2'],
+    );
+    $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 2,
+        unitCost: 200,
+        movementDate: '2026-10-23',
+        idempotencyKey: 'fifo-serial-lot-in-b',
+        movementType: InventoryMovementType::Purchase,
+        batchAllocations: [[
+            'product_batch_id' => $batchB->id,
+            'quantity' => '2.000',
+        ]],
+        serialNumbers: ['SERIAL-B-1', 'SERIAL-B-2'],
+    );
+
+    $issue = $service->issue(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: '2026-10-24',
+        idempotencyKey: 'fifo-serial-lot-out-b',
+        batchAllocations: [[
+            'product_batch_id' => $batchB->id,
+            'quantity' => '1.000',
+        ]],
+    );
+
+    $serialAssignment = $issue->serialAssignments()
+        ->with('serial')
+        ->firstOrFail();
+
+    expect($issue->total_cost)->toBe('200.00')
+        ->and($serialAssignment->serial->product_batch_id)->toBe($batchB->id)
+        ->and(InventoryBatchBalance::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_batch_id', $batchA->id)
+            ->firstOrFail()
+            ->quantity)->toBe('2.000')
+        ->and(InventoryBatchBalance::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_batch_id', $batchB->id)
+            ->firstOrFail()
+            ->quantity)->toBe('1.000');
+});
