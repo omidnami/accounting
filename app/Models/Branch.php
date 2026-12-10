@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BranchOpeningStatus;
 use App\Enums\BranchStatus;
+use App\Enums\ValuationMethod;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $is_active
  * @property BranchStatus $lifecycle_status
  * @property BranchOpeningStatus $opening_status
+ * @property ValuationMethod $valuation_method
  * @property bool $allow_presale
  * @property int|null $default_supplier_id
  * @property CarbonImmutable|null $activated_on
@@ -36,6 +38,7 @@ class Branch extends Model
     protected $attributes = [
         'lifecycle_status' => 'active',
         'opening_status' => 'posted',
+        'valuation_method' => 'moving_average',
     ];
 
     protected $fillable = [
@@ -48,6 +51,7 @@ class Branch extends Model
         'is_active',
         'lifecycle_status',
         'opening_status',
+        'valuation_method',
         'allow_presale',
         'default_supplier_id',
         'activated_on',
@@ -64,6 +68,7 @@ class Branch extends Model
             'is_active' => 'boolean',
             'lifecycle_status' => BranchStatus::class,
             'opening_status' => BranchOpeningStatus::class,
+            'valuation_method' => ValuationMethod::class,
             'allow_presale' => 'boolean',
             'default_supplier_id' => 'integer',
             'activated_on' => 'immutable_date',

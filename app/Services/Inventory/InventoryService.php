@@ -26,6 +26,7 @@ class InventoryService
 {
     public function __construct(
         private readonly UnitConversionService $units,
+        private readonly InventoryCostLayerService $costLayers,
     ) {}
 
     /**
@@ -332,12 +333,26 @@ class InventoryService
             ->lockForUpdate()
             ->firstOrFail();
 
+        $fifoCost = $direction === InventoryDirection::Out
+            ? $this->costLayers->consume(
+                $warehouse,
+                $product,
+                $normalizedQuantity,
+                $exactTotalCost,
+            )
+            : null;
+
         $movementValues = match (true) {
             $direction === InventoryDirection::In => $this->calculateInbound(
                 $balance,
                 $normalizedQuantity,
                 $unitCost,
                 $exactTotalCost,
+            ),
+            $fifoCost !== null => $this->calculateLayerOutbound(
+                $balance,
+                $normalizedQuantity,
+                $fifoCost['total_cost'],
             ),
             $exactTotalCost !== null => $this->calculateExactOutbound(
                 $balance,
@@ -383,6 +398,10 @@ class InventoryService
             'description' => $description,
         ]);
 
+        if ($fifoCost !== null) {
+            $this->costLayers->persistAllocations($movement, $fifoCost['allocations']);
+        }
+
         if ($direction === InventoryDirection::In) {
             $this->assignInboundTracking(
                 movement: $movement,
@@ -408,6 +427,10 @@ class InventoryService
                 serialIds: $serialIds,
                 batchAllocations: $batchAllocations,
             );
+        }
+
+        if ($direction === InventoryDirection::In) {
+            $this->costLayers->recordInbound($movement, $product, $warehouse);
         }
 
         $this->assertPersistedTrackingMatches($movement, $product);
@@ -1132,6 +1155,56 @@ class InventoryService
         return [
             $quantity,
             $effectiveUnitCost,
+            $totalCost,
+            $quantityAfter,
+            $averageCostAfter,
+            $valueAfter,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}
+     */
+    private function calculateLayerOutbound(
+        InventoryBalance $balance,
+        string $quantity,
+        string $totalCost,
+    ): array {
+        if (! $balance->isAvailable($quantity)) {
+            if (Decimal::compare($balance->quantity, '0', Decimal::QUANTITY_SCALE) <= 0) {
+                throw new DomainException('کالا در انبار موجود نیست.');
+            }
+
+            throw new DomainException(
+                'موجودی کافی نیست؛ موجودی قابل استفاده: '.Decimal::normalize($balance->quantity, Decimal::QUANTITY_SCALE).'.',
+            );
+        }
+
+        $quantityAfter = Decimal::subtract(
+            $balance->quantity,
+            $quantity,
+            Decimal::QUANTITY_SCALE,
+        );
+        $valueAfter = Decimal::subtract(
+            $balance->inventory_value,
+            $totalCost,
+            Decimal::MONEY_SCALE,
+        );
+
+        if (Decimal::compare($valueAfter, '0', Decimal::MONEY_SCALE) < 0) {
+            throw new DomainException('ارزش باقی‌ماندهٔ انبار پس از خروج منفی می‌شود.');
+        }
+
+        if (Decimal::isZero($quantityAfter)) {
+            $valueAfter = '0.00';
+            $averageCostAfter = '0.0000';
+        } else {
+            $averageCostAfter = Decimal::divide($valueAfter, $quantityAfter, Decimal::UNIT_COST_SCALE);
+        }
+
+        return [
+            $quantity,
+            Decimal::divide($totalCost, $quantity, Decimal::UNIT_COST_SCALE),
             $totalCost,
             $quantityAfter,
             $averageCostAfter,

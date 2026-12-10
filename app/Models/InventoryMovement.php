@@ -119,6 +119,12 @@ class InventoryMovement extends Model
         return $this->hasMany(InventoryMovementBatch::class);
     }
 
+    /** @return HasMany<InventoryMovementCostAllocation, $this> */
+    public function costAllocations(): HasMany
+    {
+        return $this->hasMany(InventoryMovementCostAllocation::class);
+    }
+
     /** @return HasMany<InventoryMovementSerial, $this> */
     public function serialAssignments(): HasMany
     {
