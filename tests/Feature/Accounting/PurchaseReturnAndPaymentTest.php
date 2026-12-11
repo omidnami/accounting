@@ -408,3 +408,76 @@ it('returns stock from the original fifo purchase layer', function () {
         ->and($balance->quantity)->toBe('8.000')
         ->and($balance->inventory_value)->toBe('1100000.00');
 });
+
+it('returns the correct fifo movement when a purchase invoice has duplicate product lines', function () {
+    $context = createReturnPaymentContext();
+    $context['branch']->update(['valuation_method' => ValuationMethod::Fifo]);
+    $product = Product::query()->create([
+        'code' => 'RETURN-FIFO-DUPLICATE',
+        'name' => 'کالای برگشتی چندخطی FIFO',
+        'purchase_price' => 100_000,
+        'sale_price' => 150_000,
+    ]);
+    $purchase = app(PurchaseService::class)->createDraft([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['fiscalYear']->id,
+        'supplier_id' => $context['supplier']->id,
+        'invoice_number' => 'PUR-FIFO-DUPLICATE',
+        'invoice_date' => '2026-05-01',
+        'created_by' => $context['manager']->id,
+    ], [
+        [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'unit_price' => 100_000,
+            'tax_rate' => 10,
+        ],
+        [
+            'product_id' => $product->id,
+            'quantity' => 5,
+            'unit_price' => 100_000,
+            'tax_rate' => 10,
+        ],
+    ]);
+    $purchase = app(PurchaseService::class)->confirm(
+        $purchase,
+        $context['warehouse']->id,
+        $context['manager'],
+    );
+    $secondItem = $purchase->items->last();
+    $return = app(PurchaseReturnService::class)->createDraft(
+        $purchase,
+        [[
+            'invoice_item_id' => $secondItem->id,
+            'quantity' => 5,
+        ]],
+        '2026-05-02',
+        $context['manager']->id,
+        null,
+        'purchase-return-duplicate-lines',
+    );
+    $confirmed = app(PurchaseReturnService::class)->confirm(
+        $return,
+        $context['warehouse']->id,
+        $context['manager'],
+    );
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $layers = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $product->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($confirmed->status)->toBe(InvoiceStatus::Confirmed)
+        ->and($balance->quantity)->toBe('2.000')
+        ->and($balance->inventory_value)->toBe('200000.00')
+        ->and($layers)->toHaveCount(2)
+        ->and($layers[0]->quantity_remaining)->toBe('2.000')
+        ->and($layers[0]->value_remaining)->toBe('200000.00')
+        ->and($layers[1]->status)->toBe('exhausted');
+});

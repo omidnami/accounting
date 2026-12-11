@@ -721,3 +721,46 @@ it('restores the original fifo layer when confirming a sales return', function (
         ->and($balance->quantity)->toBe('24.000')
         ->and($balance->inventory_value)->toBe('4800.00');
 });
+
+it('returns the correct fifo movement when an invoice has duplicate product lines', function () {
+    $context = invoiceReturnUiContext(UserRole::Manager, true);
+    $sales = app(SalesService::class);
+    $invoice = $sales->createDraft([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['fiscalYear']->id,
+        'customer_id' => $context['customer']->id,
+        'invoice_date' => $context['date'],
+        'created_by' => $context['user']->id,
+    ], [
+        [
+            'product_id' => $context['product']->id,
+            'quantity' => 2,
+            'unit_price' => 300,
+            'tax_rate' => 10,
+        ],
+        [
+            'product_id' => $context['product']->id,
+            'quantity' => 5,
+            'unit_price' => 300,
+            'tax_rate' => 10,
+        ],
+    ], 'return-ui-duplicate-lines-sale');
+    $invoice = $sales->confirm($invoice, $context['warehouse']->id, $context['user']);
+    $secondItem = $invoice->items->last();
+    $return = app(SalesReturnService::class)->createDraft(
+        $invoice,
+        [['invoice_item_id' => $secondItem->id, 'quantity' => '5']],
+        $context['date'],
+        $context['user']->id,
+        (string) Str::uuid(),
+    );
+    $confirmed = app(SalesReturnService::class)->confirm(
+        $return,
+        $context['warehouse']->id,
+        $context['user'],
+    );
+
+    expect($confirmed->status)->toBe(InvoiceStatus::Confirmed)
+        ->and($confirmed->items()->firstOrFail()->base_quantity)->toBe('5.000');
+});

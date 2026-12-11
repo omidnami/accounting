@@ -43,6 +43,11 @@ class InventoryCostLayerService
             throw new DomainException('حرکت منبع برگشت باید خروجی باشد.');
         }
 
+        if ($costSourceMovement !== null
+            && (int) $costSourceMovement->product_id !== (int) $movement->product_id) {
+            throw new DomainException('حرکت منبع برگشت باید متعلق به همین کالا باشد.');
+        }
+
         $batchAssignments = $product->track_batches
             ? $movement->batchAssignments()->get()
             : collect();
@@ -134,42 +139,35 @@ class InventoryCostLayerService
             throw new DomainException('حرکت منبع هزینه برای خروج باید ورودی باشد.');
         }
 
+        if ($costSourceMovement !== null
+            && (int) $costSourceMovement->product_id !== (int) $product->id) {
+            throw new DomainException('حرکت منبع هزینه باید متعلق به همین کالا باشد.');
+        }
+
         $batchQuantities = $this->normalizeBatchQuantities($batchQuantities, $quantity);
 
-        $layers = $costSourceMovement !== null
-            ? $costSourceMovement->costLayers()
-                ->where('warehouse_id', $warehouse->id)
+        if ($costSourceMovement !== null) {
+            $sourceLayerIds = $costSourceMovement->costLayers()
                 ->where('product_id', $product->id)
-                ->where('status', 'open')
-                ->where('quantity_remaining', '>', 0)
-                ->orderBy('received_at')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get()
-            : InventoryCostLayer::query()
-                ->where('warehouse_id', $warehouse->id)
-                ->where('product_id', $product->id)
-                ->where('status', 'open')
-                ->where('quantity_remaining', '>', 0)
-                ->orderBy('received_at')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+                ->pluck('id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->all();
 
-        if ($costSourceMovement !== null && $layers->isEmpty()) {
-            if ($costSourceMovement->costLayers()->exists()) {
-                throw new DomainException('لایهٔ هزینهٔ باز برای برگشت پیدا نشد.');
+            if ($sourceLayerIds !== []) {
+                $layers = $this->openLineageLayers(
+                    $sourceLayerIds,
+                    $warehouse,
+                    $product,
+                );
+
+                if ($layers->isEmpty()) {
+                    throw new DomainException('لایهٔ هزینهٔ باز برای برگشت پیدا نشد.');
+                }
+            } else {
+                $layers = $this->openProductLayers($warehouse, $product);
             }
-
-            $layers = InventoryCostLayer::query()
-                ->where('warehouse_id', $warehouse->id)
-                ->where('product_id', $product->id)
-                ->where('status', 'open')
-                ->where('quantity_remaining', '>', 0)
-                ->orderBy('received_at')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+        } else {
+            $layers = $this->openProductLayers($warehouse, $product);
         }
 
         [$allocations, $remaining] = $this->takeForBatchQuantities(
@@ -220,6 +218,67 @@ class InventoryCostLayerService
                 'total_cost' => $allocation['total_cost'],
             ]);
         }
+    }
+
+    /**
+     * @return Collection<int, InventoryCostLayer>
+     */
+    private function openProductLayers(Warehouse $warehouse, Product $product): Collection
+    {
+        return InventoryCostLayer::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->where('status', 'open')
+            ->where('quantity_remaining', '>', 0)
+            ->orderBy('received_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+    }
+
+    /**
+     * Collect open layers that belong to the source movement directly or
+     * through a chain of reversed/transferred layers. The traversal ignores
+     * warehouses so a purchase returned after an inter-warehouse round trip
+     * still finds its descendants; the final query is scoped to the movement
+     * warehouse.
+     *
+     * @param  array<int, int>  $sourceLayerIds
+     * @return Collection<int, InventoryCostLayer>
+     */
+    private function openLineageLayers(
+        array $sourceLayerIds,
+        Warehouse $warehouse,
+        Product $product,
+    ): Collection {
+        $allLayerIds = array_values(array_unique($sourceLayerIds));
+
+        while (true) {
+            $childIds = InventoryCostLayer::query()
+                ->whereIn('source_layer_id', $allLayerIds)
+                ->where('product_id', $product->id)
+                ->pluck('id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->all();
+            $newIds = array_values(array_diff($childIds, $allLayerIds));
+
+            if ($newIds === []) {
+                break;
+            }
+
+            $allLayerIds = [...$allLayerIds, ...$newIds];
+        }
+
+        return InventoryCostLayer::query()
+            ->whereIn('id', $allLayerIds)
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->where('status', 'open')
+            ->where('quantity_remaining', '>', 0)
+            ->orderBy('received_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
     }
 
     /**
@@ -454,7 +513,7 @@ class InventoryCostLayerService
         if ($source->direction === InventoryDirection::Out) {
             return $source->costAllocations()
                 ->with('layer')
-                ->orderBy('inventory_cost_layer_id', $reverseSource ? 'desc' : 'asc')
+                ->orderBy('id', $reverseSource ? 'desc' : 'asc')
                 ->get()
                 ->filter(fn (InventoryMovementCostAllocation $allocation): bool => $allocation->layer !== null)
                 ->map(fn (InventoryMovementCostAllocation $allocation): array => [
@@ -609,6 +668,12 @@ class InventoryCostLayerService
                 Decimal::QUANTITY_SCALE,
             ) === 0;
 
+            $remainingValue = Decimal::subtract(
+                $layer->value_remaining,
+                $allocation['total_cost'],
+                Decimal::MONEY_SCALE,
+            );
+
             if (! Decimal::isPositive($allocation['total_cost'])
                 || Decimal::compare(
                     $allocation['total_cost'],
@@ -620,7 +685,8 @@ class InventoryCostLayerService
                         $allocation['total_cost'],
                         $layer->value_remaining,
                         Decimal::MONEY_SCALE,
-                    ) !== 0)) {
+                    ) !== 0)
+                || (! $isFullLayer && Decimal::isZero($remainingValue))) {
                 throw new DomainException('تخصیص هزینه با ارزش لایهٔ موجود سازگار نیست.');
             }
         }

@@ -474,16 +474,35 @@ class OpeningBatchService
                 throw new DomainException('سند حسابداری افتتاحیه پیدا نشد.');
             }
 
+            $inventoryMovements = InventoryMovement::query()
+                ->where('source_type', $locked->getMorphClass())
+                ->where('source_id', $locked->id)
+                ->where('direction', InventoryDirection::In)
+                ->where('movement_type', InventoryMovementType::Opening)
+                ->orderBy('id')
+                ->get();
+            $usedMovementIds = [];
+
             foreach ($locked->lines()->where('line_type', 'inventory')->get() as $line) {
-                $sourceMovement = InventoryMovement::query()
-                    ->where('source_type', $locked->getMorphClass())
-                    ->where('source_id', $locked->id)
-                    ->where('warehouse_id', $line->warehouse_id)
-                    ->where('product_id', $line->product_id)
-                    ->where('direction', InventoryDirection::In)
-                    ->where('movement_type', InventoryMovementType::Opening)
-                    ->orderBy('id')
-                    ->first();
+                $sourceMovement = $inventoryMovements->first(
+                    fn (InventoryMovement $movement): bool => ! in_array($movement->id, $usedMovementIds, true)
+                        && (int) $movement->warehouse_id === (int) $line->warehouse_id
+                        && (int) $movement->product_id === (int) $line->product_id
+                        && Decimal::compare($movement->quantity, (string) $line->quantity, Decimal::QUANTITY_SCALE) === 0
+                        && Decimal::compare($movement->unit_cost, (string) $line->unit_cost, Decimal::UNIT_COST_SCALE) === 0,
+                );
+
+                if ($sourceMovement === null) {
+                    $sourceMovement = $inventoryMovements->first(
+                        fn (InventoryMovement $movement): bool => ! in_array($movement->id, $usedMovementIds, true)
+                            && (int) $movement->warehouse_id === (int) $line->warehouse_id
+                            && (int) $movement->product_id === (int) $line->product_id,
+                    );
+                }
+
+                if ($sourceMovement !== null) {
+                    $usedMovementIds[] = $sourceMovement->id;
+                }
 
                 $this->inventory->issue(
                     warehouseId: (int) $line->warehouse_id,

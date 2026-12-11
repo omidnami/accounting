@@ -630,6 +630,7 @@ class SalesReturnService
                         $original,
                         $product,
                         $baseQuantity,
+                        $originalItem,
                     );
 
                     $this->inventory->receive(
@@ -641,6 +642,7 @@ class SalesReturnService
                         idempotencyKey: "sales-return:{$return->id}:item:{$item->id}:warehouse:{$warehouseId}",
                         movementType: InventoryMovementType::SalesReturn,
                         source: $return,
+                        sourceItem: $item,
                         createdBy: $approver->id,
                         reference: $return->invoice_number,
                         description: 'ورود انبار از برگشت فروش',
@@ -751,16 +753,22 @@ class SalesReturnService
         Invoice $original,
         Product $product,
         string $returnQuantity,
+        ?InvoiceItem $originalItem = null,
     ): array {
-        $saleMovement = InventoryMovement::query()
+        $saleMovementQuery = InventoryMovement::query()
             ->where('source_type', $original->getMorphClass())
             ->where('source_id', $original->id)
             ->where('product_id', $product->id)
             ->where('direction', 'out')
             ->where('movement_type', InventoryMovementType::Sale)
             ->with(['batchAssignments.batch', 'serialAssignments.serial'])
-            ->lockForUpdate()
-            ->first();
+            ->lockForUpdate();
+        $saleMovement = $originalItem === null
+            ? null
+            : (clone $saleMovementQuery)
+                ->where('source_item_id', $originalItem->id)
+                ->first();
+        $saleMovement ??= $saleMovementQuery->first();
 
         if (! $saleMovement) {
             throw new DomainException('حرکت انبار فروش برای ردیابی برگشت پیدا نشد.');

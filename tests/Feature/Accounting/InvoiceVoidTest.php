@@ -414,3 +414,129 @@ it('consumes fifo layers when voiding a confirmed purchase invoice', function ()
         ->and($balance->quantity)->toBe('0.000')
         ->and($balance->inventory_value)->toBe('0.00');
 });
+
+it('voids a fifo invoice with multiple lines for the same product', function () {
+    $context = invoiceVoidContext(true);
+    $service = app(SalesService::class);
+    $invoice = $service->createDraft([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['fiscalYear']->id,
+        'customer_id' => $context['customer']->id,
+        'invoice_date' => $context['fiscalYear']->starts_on->toDateString(),
+        'created_by' => $context['manager']->id,
+    ], [
+        [
+            'product_id' => $context['salesProduct']->id,
+            'quantity' => 2,
+            'unit_price' => 200,
+            'tax_rate' => 10,
+        ],
+        [
+            'product_id' => $context['salesProduct']->id,
+            'quantity' => 3,
+            'unit_price' => 200,
+            'tax_rate' => 10,
+        ],
+    ], 'void-fifo-multi-line');
+    $invoice = $service->confirm($invoice, $context['warehouse']->id, $context['manager']);
+    $saleMovements = InventoryMovement::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('movement_type', InventoryMovementType::Sale)
+        ->orderBy('id')
+        ->get();
+
+    expect($saleMovements)->toHaveCount(2)
+        ->and($saleMovements[0]->total_cost)->toBe('200.00')
+        ->and($saleMovements[0]->source_item_id)->toBe($invoice->items->first()->id)
+        ->and($saleMovements[1]->total_cost)->toBe('300.00')
+        ->and($saleMovements[1]->source_item_id)->toBe($invoice->items->last()->id);
+
+    $void = app(InvoiceVoidService::class)->void(
+        $invoice,
+        'ابطال FIFO چندخطی',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['salesProduct']->id)
+        ->firstOrFail();
+    $layer = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['salesProduct']->id)
+        ->firstOrFail();
+    $returnMovements = InventoryMovement::query()
+        ->where('source_type', $void->getMorphClass())
+        ->where('source_id', $void->id)
+        ->where('movement_type', InventoryMovementType::SalesReturn)
+        ->count();
+
+    expect($returnMovements)->toBe(2)
+        ->and($layer->quantity_remaining)->toBe('10.000')
+        ->and($layer->value_remaining)->toBe('1000.00')
+        ->and($balance->quantity)->toBe('10.000')
+        ->and($balance->inventory_value)->toBe('1000.00');
+});
+
+it('voids a fifo purchase invoice with multiple lines for the same product', function () {
+    $context = invoiceVoidContext(true);
+    $service = app(PurchaseService::class);
+    $invoice = $service->createDraft([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'fiscal_year_id' => $context['fiscalYear']->id,
+        'supplier_id' => $context['supplier']->id,
+        'invoice_date' => $context['fiscalYear']->starts_on->toDateString(),
+        'created_by' => $context['manager']->id,
+    ], [
+        [
+            'product_id' => $context['purchaseProduct']->id,
+            'quantity' => 2,
+            'unit_price' => 100,
+            'tax_rate' => 10,
+        ],
+        [
+            'product_id' => $context['purchaseProduct']->id,
+            'quantity' => 3,
+            'unit_price' => 100,
+            'tax_rate' => 10,
+        ],
+    ], 'void-fifo-purchase-multi-line');
+    $invoice = $service->confirm($invoice, $context['warehouse']->id, $context['manager']);
+    $purchaseMovements = InventoryMovement::query()
+        ->where('source_type', $invoice->getMorphClass())
+        ->where('source_id', $invoice->id)
+        ->where('movement_type', InventoryMovementType::Purchase)
+        ->orderBy('id')
+        ->get();
+
+    expect($purchaseMovements)->toHaveCount(2)
+        ->and($purchaseMovements[0]->total_cost)->toBe('200.00')
+        ->and($purchaseMovements[0]->source_item_id)->toBe($invoice->items->first()->id)
+        ->and($purchaseMovements[1]->total_cost)->toBe('300.00')
+        ->and($purchaseMovements[1]->source_item_id)->toBe($invoice->items->last()->id);
+
+    $void = app(InvoiceVoidService::class)->void(
+        $invoice,
+        'ابطال FIFO خرید چندخطی',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['purchaseProduct']->id)
+        ->firstOrFail();
+    $layers = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['purchaseProduct']->id)
+        ->get();
+
+    expect($layers)->toHaveCount(2)
+        ->and($layers->every(fn (InventoryCostLayer $layer): bool => $layer->status === 'exhausted'))->toBeTrue()
+        ->and($balance->quantity)->toBe('0.000')
+        ->and($balance->inventory_value)->toBe('0.00');
+});

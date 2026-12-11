@@ -592,6 +592,7 @@ class PurchaseService
                         idempotencyKey: "purchase:{$lockedInvoice->id}:item:{$item->id}:warehouse:{$warehouseId}",
                         movementType: InventoryMovementType::Purchase,
                         source: $lockedInvoice,
+                        sourceItem: $item,
                         createdBy: $approver->id,
                         reference: $lockedInvoice->invoice_number,
                         description: 'ورود انبار از فاکتور خرید',

@@ -43,6 +43,7 @@ class InventoryService
         string $idempotencyKey,
         InventoryMovementType $movementType = InventoryMovementType::Purchase,
         ?Model $source = null,
+        ?Model $sourceItem = null,
         ?int $createdBy = null,
         ?string $reference = null,
         ?string $description = null,
@@ -63,6 +64,7 @@ class InventoryService
             movementDate: $movementDate,
             idempotencyKey: $idempotencyKey,
             source: $source,
+            sourceItem: $sourceItem,
             createdBy: $createdBy,
             reference: $reference,
             description: $description,
@@ -87,6 +89,7 @@ class InventoryService
         string $idempotencyKey,
         InventoryMovementType $movementType = InventoryMovementType::Sale,
         ?Model $source = null,
+        ?Model $sourceItem = null,
         ?int $createdBy = null,
         ?string $reference = null,
         ?string $description = null,
@@ -105,6 +108,7 @@ class InventoryService
             movementDate: $movementDate,
             idempotencyKey: $idempotencyKey,
             source: $source,
+            sourceItem: $sourceItem,
             createdBy: $createdBy,
             reference: $reference,
             description: $description,
@@ -164,6 +168,7 @@ class InventoryService
                 movementDate: $movementDate,
                 idempotencyKey: $idempotencyKey.':out',
                 source: $source,
+                sourceItem: null,
                 createdBy: $createdBy,
                 reference: $reference,
                 description: $description,
@@ -200,6 +205,7 @@ class InventoryService
                 movementDate: $movementDate,
                 idempotencyKey: $idempotencyKey.':in',
                 source: $source,
+                sourceItem: null,
                 createdBy: $createdBy,
                 reference: $reference,
                 description: $description,
@@ -230,6 +236,7 @@ class InventoryService
         string $movementDate,
         string $idempotencyKey,
         ?Model $source,
+        ?Model $sourceItem,
         ?int $createdBy,
         ?string $reference,
         ?string $description,
@@ -430,6 +437,7 @@ class InventoryService
             'movement_date' => $normalizedMovementDate,
             'source_type' => $source?->getMorphClass(),
             'source_id' => $source?->getKey(),
+            'source_item_id' => $sourceItem?->getKey(),
             'idempotency_key' => $idempotencyKey,
             'idempotency_request_hash' => $requestHash,
             'created_by' => $createdBy,
@@ -466,6 +474,7 @@ class InventoryService
                 selectedSerials: $selectedSerials,
                 batchQuantities: $batchQuantities,
                 batchCosts: $fifoCost['batch_costs'] ?? [],
+                requireLayerBatchCosts: $fifoCost !== null,
             );
         }
 
@@ -508,6 +517,13 @@ class InventoryService
             InventoryMovementType::SalesReturn,
         ], true)) {
             throw new DomainException('ورود سریال با شناسه فقط برای انتقال یا برگشت فروش مجاز است.');
+        }
+
+        if ($serialNumbers !== [] && in_array($movementType, [
+            InventoryMovementType::Transfer,
+            InventoryMovementType::SalesReturn,
+        ], true)) {
+            throw new DomainException('برای انتقال یا برگشت فروش باید شناسهٔ سریال ارسال شود.');
         }
 
         $serialIdCount = count($serialIds);
@@ -840,9 +856,15 @@ class InventoryService
             return [];
         }
 
-        $hasExplicitCosts = collect($normalized)->every(
-            fn (array $allocation): bool => $allocation['total_cost'] !== null,
-        );
+        $providedCostCount = collect($normalized)
+            ->filter(fn (array $allocation): bool => $allocation['total_cost'] !== null)
+            ->count();
+
+        if ($providedCostCount > 0 && $providedCostCount < count($normalized)) {
+            throw new DomainException('هزینهٔ همهٔ تخصیص‌های سری ساخت باید مشخص باشد.');
+        }
+
+        $hasExplicitCosts = $providedCostCount === count($normalized);
 
         if ($hasExplicitCosts) {
             $allocatedCost = '0.00';
@@ -859,7 +881,7 @@ class InventoryService
         }
 
         foreach ($normalized as &$allocation) {
-            $allocation['unit_cost'] ??= Decimal::divide(
+            $allocation['unit_cost'] = Decimal::divide(
                 $allocation['total_cost'],
                 $allocation['quantity'],
                 Decimal::UNIT_COST_SCALE,
@@ -1099,6 +1121,7 @@ class InventoryService
         Collection $selectedSerials,
         array $batchQuantities,
         array $batchCosts,
+        bool $requireLayerBatchCosts,
     ): void {
         if ($product->track_batches) {
             $hasAllBatchCosts = $batchQuantities !== []
@@ -1106,6 +1129,10 @@ class InventoryService
                     fn (array $batchQuantity): bool => isset($batchCosts[$batchQuantity['product_batch_id']])
                         && Decimal::isPositive($batchCosts[$batchQuantity['product_batch_id']]),
                 );
+
+            if (! $hasAllBatchCosts && $requireLayerBatchCosts) {
+                throw new DomainException('هزینهٔ لایهٔ سری ساخت برای خروج پیدا نشد.');
+            }
 
             if (! $hasAllBatchCosts) {
                 $batchCosts = [];

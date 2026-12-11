@@ -7,6 +7,7 @@ use App\Models\InventoryBatchBalance;
 use App\Models\InventoryCostLayer;
 use App\Models\InventoryMovement;
 use App\Models\InventoryMovementBatch;
+use App\Models\InventoryMovementCostAllocation;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
@@ -30,6 +31,20 @@ function fifoValuationContext(): array
     ]);
 
     return compact('store', 'branch', 'warehouse', 'product');
+}
+
+function fifoAllocationValue(InventoryMovement $movement): string
+{
+    return $movement->costAllocations()
+        ->get()
+        ->reduce(
+            fn (string $sum, InventoryMovementCostAllocation $allocation): string => Decimal::add(
+                $sum,
+                $allocation->total_cost,
+                Decimal::MONEY_SCALE,
+            ),
+            '0.00',
+        );
 }
 
 function fifoLayerValue(Warehouse $warehouse, Product $product): string
@@ -696,4 +711,363 @@ it('picks serials from the explicitly selected lot on issue', function () {
             ->where('product_batch_id', $batchB->id)
             ->firstOrFail()
             ->quantity)->toBe('1.000');
+});
+
+it('rejects a sales return whose cost source belongs to another product', function () {
+    ['warehouse' => $warehouse, 'product' => $product] = fifoValuationContext();
+    $service = app(InventoryService::class);
+    $other = Product::query()->create([
+        'code' => 'FIFO-OTHER-SOURCE',
+        'name' => 'کالای منبع دیگر',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 10,
+        unitCost: 100,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-source-guard-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $otherMovement = $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $other->id,
+        quantity: 5,
+        unitCost: 80,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-source-guard-other',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    expect(fn () => $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: '2026-10-23',
+        idempotencyKey: 'fifo-source-guard-return',
+        movementType: InventoryMovementType::SalesReturn,
+        exactTotalCost: '100.00',
+        costSourceMovement: $otherMovement,
+    ))->toThrow(DomainException::class);
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $warehouse->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+
+    expect($balance->quantity)->toBe('10.000')
+        ->and($balance->inventory_value)->toBe('1000.00')
+        ->and(fifoLayerValue($warehouse, $product))->toBe('1000.00');
+});
+
+it('rejects a purchase return whose cost source belongs to another product', function () {
+    ['warehouse' => $warehouse, 'product' => $product] = fifoValuationContext();
+    $service = app(InventoryService::class);
+    $other = Product::query()->create([
+        'code' => 'FIFO-OTHER-PURCHASE-SOURCE',
+        'name' => 'کالای منبع خرید دیگر',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 10,
+        unitCost: 100,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-source-guard-purchase-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $otherMovement = $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $other->id,
+        quantity: 5,
+        unitCost: 80,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-source-guard-purchase-other',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    expect(fn () => $service->issue(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: '2026-10-23',
+        idempotencyKey: 'fifo-source-guard-purchase-return',
+        movementType: InventoryMovementType::PurchaseReturn,
+        costSourceMovement: $otherMovement,
+    ))->toThrow(DomainException::class);
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $warehouse->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+
+    expect($balance->quantity)->toBe('10.000')
+        ->and($balance->inventory_value)->toBe('1000.00')
+        ->and(fifoLayerValue($warehouse, $product))->toBe('1000.00');
+});
+
+it('finds the original purchase lineage after sale, return, and transfer round trip', function () {
+    ['store' => $store, 'branch' => $branch, 'warehouse' => $source, 'product' => $product] = fifoValuationContext();
+    $destination = Warehouse::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'code' => 'WH-FIFO-ROUNDTRIP',
+        'name' => 'انبار رفت و برگشت FIFO',
+        'is_default' => false,
+        'is_active' => true,
+    ]);
+    $service = app(InventoryService::class);
+    $purchase = $service->receive(
+        warehouseId: $source->id,
+        productId: $product->id,
+        quantity: 10,
+        unitCost: 100,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-lineage-purchase',
+        movementType: InventoryMovementType::Purchase,
+    );
+    $sale = $service->issue(
+        warehouseId: $source->id,
+        productId: $product->id,
+        quantity: 10,
+        movementDate: '2026-10-23',
+        idempotencyKey: 'fifo-lineage-sale',
+        movementType: InventoryMovementType::Sale,
+    );
+    $service->receive(
+        warehouseId: $source->id,
+        productId: $product->id,
+        quantity: 2,
+        unitCost: 100,
+        movementDate: '2026-10-24',
+        idempotencyKey: 'fifo-lineage-sales-return',
+        movementType: InventoryMovementType::SalesReturn,
+        exactTotalCost: '200.00',
+        costSourceMovement: $sale,
+    );
+    $service->transfer(
+        sourceWarehouseId: $source->id,
+        destinationWarehouseId: $destination->id,
+        productId: $product->id,
+        quantity: 2,
+        movementDate: '2026-10-25',
+        idempotencyKey: 'fifo-lineage-transfer-out',
+    );
+    $service->transfer(
+        sourceWarehouseId: $destination->id,
+        destinationWarehouseId: $source->id,
+        productId: $product->id,
+        quantity: 2,
+        movementDate: '2026-10-26',
+        idempotencyKey: 'fifo-lineage-transfer-back',
+    );
+
+    $return = $service->issue(
+        warehouseId: $source->id,
+        productId: $product->id,
+        quantity: 2,
+        movementDate: '2026-10-27',
+        idempotencyKey: 'fifo-lineage-purchase-return',
+        movementType: InventoryMovementType::PurchaseReturn,
+        costSourceMovement: $purchase,
+    );
+
+    $layer = InventoryCostLayer::query()
+        ->where('warehouse_id', $source->id)
+        ->where('product_id', $product->id)
+        ->orderByDesc('id')
+        ->firstOrFail();
+    $sourceLayer = InventoryCostLayer::query()->findOrFail($layer->source_layer_id);
+    $allocation = $return->costAllocations()->firstOrFail();
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $source->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+
+    expect($return->total_cost)->toBe('200.00')
+        ->and($return->cost_source_movement_id)->toBe($purchase->id)
+        ->and($allocation->inventory_cost_layer_id)->toBe($layer->id)
+        ->and($sourceLayer->warehouse_id)->toBe($destination->id)
+        ->and($layer->quantity_remaining)->toBe('0.000')
+        ->and($layer->value_remaining)->toBe('0.00')
+        ->and($balance->quantity)->toBe('0.000')
+        ->and($balance->inventory_value)->toBe('0.00');
+});
+
+it('rejects a sub-cent fifo partial issue without corrupting the layer', function () {
+    ['warehouse' => $warehouse, 'product' => $product] = fifoValuationContext();
+    $service = app(InventoryService::class);
+    $service->receive(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 2,
+        unitCost: 0.005,
+        movementDate: '2026-10-22',
+        idempotencyKey: 'fifo-sub-cent-in',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    expect(fn () => $service->issue(
+        warehouseId: $warehouse->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: '2026-10-23',
+        idempotencyKey: 'fifo-sub-cent-out',
+    ))->toThrow(DomainException::class);
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $warehouse->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $layer = InventoryCostLayer::query()->firstOrFail();
+
+    expect($balance->quantity)->toBe('2.000')
+        ->and($balance->inventory_value)->toBe('0.01')
+        ->and($layer->quantity_remaining)->toBe('2.000')
+        ->and($layer->value_remaining)->toBe('0.01')
+        ->and(InventoryMovement::query()->where('idempotency_key', 'fifo-sub-cent-out')->exists())->toBeFalse();
+});
+
+it('keeps fifo layer parity across purchases, returns, transfers, and sales returns', function () {
+    ['store' => $store, 'branch' => $branch, 'warehouse' => $main, 'product' => $product] = fifoValuationContext();
+    $secondary = Warehouse::query()->create([
+        'store_id' => $store->id,
+        'branch_id' => $branch->id,
+        'code' => 'WH-FIFO-PARITY-2',
+        'name' => 'انبار دوم parity',
+        'is_default' => false,
+        'is_active' => true,
+    ]);
+    $service = app(InventoryService::class);
+    $firstPurchase = $service->receive(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 100,
+        unitCost: 10,
+        movementDate: '2026-10-01',
+        idempotencyKey: 'fifo-parity-purchase-1',
+        movementType: InventoryMovementType::Purchase,
+    );
+    $secondPurchase = $service->receive(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 50,
+        unitCost: 12,
+        movementDate: '2026-10-02',
+        idempotencyKey: 'fifo-parity-purchase-2',
+        movementType: InventoryMovementType::Purchase,
+    );
+    $firstSale = $service->issue(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 70,
+        movementDate: '2026-10-03',
+        idempotencyKey: 'fifo-parity-sale-1',
+        movementType: InventoryMovementType::Sale,
+    );
+    $service->receive(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 20,
+        unitCost: 10,
+        movementDate: '2026-10-04',
+        idempotencyKey: 'fifo-parity-sales-return',
+        movementType: InventoryMovementType::SalesReturn,
+        exactTotalCost: '200.00',
+        costSourceMovement: $firstSale,
+    );
+    $secondSale = $service->issue(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 60,
+        movementDate: '2026-10-05',
+        idempotencyKey: 'fifo-parity-sale-2',
+        movementType: InventoryMovementType::Sale,
+    );
+    $service->issue(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 10,
+        movementDate: '2026-10-06',
+        idempotencyKey: 'fifo-parity-purchase-return',
+        movementType: InventoryMovementType::PurchaseReturn,
+        costSourceMovement: $secondPurchase,
+    );
+    $service->transfer(
+        sourceWarehouseId: $main->id,
+        destinationWarehouseId: $secondary->id,
+        productId: $product->id,
+        quantity: 20,
+        movementDate: '2026-10-07',
+        idempotencyKey: 'fifo-parity-transfer-out',
+    );
+    $service->transfer(
+        sourceWarehouseId: $secondary->id,
+        destinationWarehouseId: $main->id,
+        productId: $product->id,
+        quantity: 15,
+        movementDate: '2026-10-08',
+        idempotencyKey: 'fifo-parity-transfer-back',
+    );
+    $service->receive(
+        warehouseId: $main->id,
+        productId: $product->id,
+        quantity: 5,
+        unitCost: 10,
+        movementDate: '2026-10-09',
+        idempotencyKey: 'fifo-parity-sales-return-2',
+        movementType: InventoryMovementType::SalesReturn,
+        exactTotalCost: '60.00',
+        costSourceMovement: $secondSale,
+    );
+
+    $mainBalance = InventoryBalance::query()
+        ->where('warehouse_id', $main->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $secondaryBalance = InventoryBalance::query()
+        ->where('warehouse_id', $secondary->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $mainLayers = InventoryCostLayer::query()
+        ->where('warehouse_id', $main->id)
+        ->orderBy('id')
+        ->get();
+    $secondaryLayers = InventoryCostLayer::query()
+        ->where('warehouse_id', $secondary->id)
+        ->orderBy('id')
+        ->get();
+
+    $outboundMovements = InventoryMovement::query()
+        ->whereIn('warehouse_id', [$main->id, $secondary->id])
+        ->where('direction', 'out')
+        ->get();
+
+    foreach ($outboundMovements as $movement) {
+        expect(fifoAllocationValue($movement))->toBe($movement->total_cost);
+    }
+
+    expect($mainBalance->quantity)->toBe('30.000')
+        ->and($mainBalance->inventory_value)->toBe('360.00')
+        ->and($secondaryBalance->quantity)->toBe('5.000')
+        ->and($secondaryBalance->inventory_value)->toBe('60.00')
+        ->and(fifoLayerValue($main, $product))->toBe('360.00')
+        ->and(fifoLayerValue($secondary, $product))->toBe('60.00')
+        ->and($mainLayers)->toHaveCount(3)
+        ->and($mainLayers[0]->status)->toBe('exhausted')
+        ->and($mainLayers[0]->value_remaining)->toBe('0.00')
+        ->and($mainLayers[1]->quantity_remaining)->toBe('15.000')
+        ->and($mainLayers[1]->value_remaining)->toBe('180.00')
+        ->and($mainLayers[2]->quantity_remaining)->toBe('15.000')
+        ->and($mainLayers[2]->value_remaining)->toBe('180.00')
+        ->and($secondaryLayers)->toHaveCount(1)
+        ->and($secondaryLayers[0]->quantity_remaining)->toBe('5.000')
+        ->and($secondaryLayers[0]->value_remaining)->toBe('60.00')
+        ->and($firstPurchase->cost_source_movement_id)->toBeNull()
+        ->and($secondPurchase->cost_source_movement_id)->toBeNull();
 });

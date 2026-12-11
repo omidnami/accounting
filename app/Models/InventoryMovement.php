@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property InventoryDirection $direction
  * @property InventoryMovementType $movement_type
  * @property CarbonImmutable $movement_date
+ * @property int|null $source_item_id
  */
 class InventoryMovement extends Model
 {
@@ -44,6 +45,7 @@ class InventoryMovement extends Model
         'movement_date',
         'source_type',
         'source_id',
+        'source_item_id',
         'idempotency_key',
         'idempotency_request_hash',
         'created_by',
@@ -112,6 +114,12 @@ class InventoryMovement extends Model
     public function source(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /** @return BelongsTo<InvoiceItem, $this> */
+    public function sourceItem(): BelongsTo
+    {
+        return $this->belongsTo(InvoiceItem::class, 'source_item_id');
     }
 
     /** @return HasMany<InventoryMovementBatch, $this> */

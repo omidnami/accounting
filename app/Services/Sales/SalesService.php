@@ -573,6 +573,7 @@ class SalesService
                         idempotencyKey: "sale:{$locked->id}:item:{$item->id}:warehouse:{$warehouseId}",
                         movementType: InventoryMovementType::Sale,
                         source: $locked,
+                        sourceItem: $item,
                         createdBy: $approver->id,
                         reference: $locked->invoice_number,
                         description: 'خروج انبار برای فروش',

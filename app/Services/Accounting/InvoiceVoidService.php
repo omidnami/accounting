@@ -254,6 +254,18 @@ class InvoiceVoidService
                                 ->where('id', '>', $movement->id);
                         });
                 })
+                ->where(function ($query) use ($invoice): void {
+                    $query->whereNull('source_type')
+                        ->orWhere('source_type', '!=', $invoice->getMorphClass())
+                        ->orWhereNull('source_id')
+                        ->orWhere('source_id', '!=', $invoice->id);
+                })
+                ->where(function ($query) use ($void): void {
+                    $query->whereNull('source_type')
+                        ->orWhere('source_type', '!=', $void->getMorphClass())
+                        ->orWhereNull('source_id')
+                        ->orWhere('source_id', '!=', $void->id);
+                })
                 ->exists();
 
             if ($laterExists) {

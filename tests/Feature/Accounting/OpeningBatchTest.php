@@ -1,9 +1,12 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Enums\ValuationMethod;
 use App\Models\Account;
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\InventoryBalance;
+use App\Models\InventoryCostLayer;
 use App\Models\InventoryMovement;
 use App\Models\OpeningBatch;
 use App\Models\Product;
@@ -312,4 +315,51 @@ it('enforces one opening batch per logical scope', function () {
         'request_hash' => str_repeat('a', 64),
         'created_by' => $context['manager']->id,
     ]))->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('reverses duplicate inventory opening lines against their own fifo layers', function () {
+    $context = openingBatchContext();
+    $context['branch']->update(['valuation_method' => ValuationMethod::Fifo]);
+    $service = app(OpeningBatchService::class);
+    $batch = $service->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscalYear'],
+        $context['fiscalYear']->starts_on->toDateString(),
+        [
+            [
+                'type' => 'inventory',
+                'warehouse_id' => $context['warehouse']->id,
+                'product_id' => $context['product']->id,
+                'quantity' => '2',
+                'unit_cost' => '100',
+            ],
+            [
+                'type' => 'inventory',
+                'warehouse_id' => $context['warehouse']->id,
+                'product_id' => $context['product']->id,
+                'quantity' => '3',
+                'unit_cost' => '200',
+            ],
+            ['type' => 'gl', 'account_id' => $context['capital']->id, 'debit' => '0', 'credit' => '800'],
+        ],
+        $context['manager'],
+        'batch-reverse-duplicate-lines',
+    );
+
+    $service->reverse($batch, $context['manager']);
+
+    $balance = InventoryBalance::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['product']->id)
+        ->firstOrFail();
+    $layers = InventoryCostLayer::query()
+        ->where('warehouse_id', $context['warehouse']->id)
+        ->where('product_id', $context['product']->id)
+        ->get();
+
+    expect($layers)->toHaveCount(2)
+        ->and($layers->every(fn (InventoryCostLayer $layer): bool => $layer->status === 'exhausted'))->toBeTrue()
+        ->and($balance->quantity)->toBe('0.000')
+        ->and($balance->inventory_value)->toBe('0.00');
 });

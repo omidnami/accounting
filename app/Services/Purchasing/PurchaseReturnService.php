@@ -615,6 +615,8 @@ class PurchaseReturnService
                         $original,
                         $product,
                         $baseQuantity,
+                        $originalItem,
+                        $warehouseId,
                     );
                     $movement = $this->inventory->issue(
                         warehouseId: $warehouseId,
@@ -624,6 +626,7 @@ class PurchaseReturnService
                         idempotencyKey: "purchase-return:{$return->id}:item:{$item->id}:warehouse:{$warehouseId}",
                         movementType: InventoryMovementType::PurchaseReturn,
                         source: $return,
+                        sourceItem: $item,
                         createdBy: $approver->id,
                         reference: $return->invoice_number,
                         description: 'خروج انبار برای برگشت خرید',
@@ -772,16 +775,23 @@ class PurchaseReturnService
         Invoice $original,
         Product $product,
         string $returnQuantity,
+        ?InvoiceItem $originalItem = null,
+        ?int $warehouseId = null,
     ): array {
-        $purchaseMovement = InventoryMovement::query()
+        $purchaseMovementQuery = InventoryMovement::query()
             ->where('source_type', $original->getMorphClass())
             ->where('source_id', $original->id)
             ->where('product_id', $product->id)
             ->where('direction', 'in')
             ->where('movement_type', InventoryMovementType::Purchase)
             ->with(['batchAssignments.batch', 'serialAssignments.serial'])
-            ->lockForUpdate()
-            ->first();
+            ->lockForUpdate();
+        $purchaseMovement = $originalItem === null
+            ? null
+            : (clone $purchaseMovementQuery)
+                ->where('source_item_id', $originalItem->id)
+                ->first();
+        $purchaseMovement ??= $purchaseMovementQuery->first();
 
         if (! $purchaseMovement) {
             throw new DomainException('حرکت انبار خرید برای ردیابی برگشت پیدا نشد.');
@@ -793,13 +803,20 @@ class PurchaseReturnService
             $serialIds = $purchaseMovement->serialAssignments
                 ->map(fn ($assignment): ?ProductSerial => $assignment->serial)
                 ->filter(
-                    fn (?ProductSerial $serial): bool => $serial?->status === ProductSerialStatus::Available,
+                    fn (?ProductSerial $serial): bool => $serial?->status === ProductSerialStatus::Available
+                        && ($warehouseId === null || (int) $serial->warehouse_id === $warehouseId),
                 )
                 ->take((int) round((float) $returnQuantity))
                 ->pluck('id')
                 ->map(fn ($id): int => (int) $id)
                 ->values()
                 ->all();
+
+            if (count($serialIds) !== (int) round((float) $returnQuantity)) {
+                throw new DomainException(
+                    'تعداد سریال قابل برگشت این فاکتور با مقدار درخواستی برابر نیست.',
+                );
+            }
         }
 
         if (! $product->track_batches) {
