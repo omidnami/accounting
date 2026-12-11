@@ -80,6 +80,16 @@ const props = defineProps<{
         allow_negative_cash: boolean;
         allow_negative_bank: boolean;
     };
+    valuation: {
+        locked: boolean;
+        locked_since: string | null;
+        current_fiscal_year_id: number | null;
+        current_fiscal_year_title: string | null;
+        exception_available: boolean;
+        blockers: string[];
+        changed_in_current_year: boolean;
+        last_changed_at: string | null;
+    };
     valuation_methods: Array<{
         value: 'moving_average' | 'fifo';
         label: string;
@@ -122,10 +132,15 @@ const form = useForm({
     invoice_print_format: props.print.format,
     thermal_copies: props.print.copies,
     invoice_header_note: props.print.header_note ?? '',
+    valuation_change_approved: false,
+    valuation_change_reason: '',
 });
 
 const branchError = computed(
     () => (form.errors as Record<string, string>).branch,
+);
+const valuationChanged = computed(
+    () => form.valuation_method !== props.branch.valuation_method,
 );
 const accountsFor = (type: TreasuryAccountRow['type']) =>
     props.treasury.accounts.filter(
@@ -234,7 +249,10 @@ defineOptions({
                         <select
                             id="valuation_method"
                             v-model="form.valuation_method"
-                            :disabled="branch.valuation_locked"
+                            :disabled="
+                                valuation.locked &&
+                                !valuation.exception_available
+                            "
                             class="h-11 rounded-xl border border-input bg-background px-3 text-sm disabled:opacity-60"
                         >
                             <option
@@ -250,12 +268,83 @@ defineOptions({
                     <div
                         class="rounded-xl border border-border/70 bg-muted/20 p-4 text-xs leading-6 text-muted-foreground"
                     >
-                        <template v-if="branch.valuation_locked">
+                        <template v-if="valuation.locked">
                             <span class="font-semibold text-foreground">
-                                این شعبه گردش انبار دارد.
+                                روش ارزش‌گذاری قفل است.
                             </span>
-                            روش ارزش‌گذاری قفل است و در `C14b` کنترل کامل قفل و
-                            استثنای سال جدید اعمال می‌شود.
+                            <span v-if="valuation.locked_since">
+                                از تاریخ {{ valuation.locked_since }} گردش انبار
+                                ثبت شده است.
+                            </span>
+                            <div
+                                v-if="!valuation.exception_available"
+                                class="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-amber-800"
+                            >
+                                <p class="mb-1 font-semibold">
+                                    استثنای سال جدید فعال نیست:
+                                </p>
+                                <ul class="list-inside list-disc space-y-1">
+                                    <li
+                                        v-for="blocker in valuation.blockers"
+                                        :key="blocker"
+                                    >
+                                        {{ blocker }}
+                                    </li>
+                                </ul>
+                            </div>
+                            <div v-else class="mt-3 space-y-3">
+                                <p class="font-semibold text-emerald-700">
+                                    استثنای سال مالی جدید
+                                    {{ valuation.current_fiscal_year_title }}
+                                    در دسترس است.
+                                </p>
+                                <label class="flex items-start gap-2">
+                                    <input
+                                        v-model="form.valuation_change_approved"
+                                        type="checkbox"
+                                        class="mt-1 size-4 rounded border-input"
+                                    />
+                                    <span>
+                                        تأیید مدیر مالی برای تغییر روش در سال
+                                        جدید
+                                        <span
+                                            v-if="valuationChanged"
+                                            class="font-semibold text-foreground"
+                                        >
+                                            (برای این تغییر الزامی است)
+                                        </span>
+                                    </span>
+                                </label>
+                                <div class="grid gap-1.5">
+                                    <Label for="valuation_change_reason">
+                                        دلیل تغییر
+                                    </Label>
+                                    <textarea
+                                        id="valuation_change_reason"
+                                        v-model="form.valuation_change_reason"
+                                        rows="2"
+                                        class="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+                                        placeholder="حداقل ۱۰ نویسه"
+                                    />
+                                    <InputError
+                                        :message="
+                                            form.errors.valuation_change_reason
+                                        "
+                                    />
+                                </div>
+                                <InputError
+                                    :message="
+                                        form.errors.valuation_change_approved
+                                    "
+                                />
+                            </div>
+                            <p
+                                v-if="valuation.last_changed_at"
+                                class="mt-2 text-[10px]"
+                            >
+                                آخرین تغییر روش:
+                                {{ valuation.last_changed_at }}
+                            </p>
                         </template>
                         <template v-else>
                             تا قبل از اولین گردش انبار، روش ارزش‌گذاری قابل

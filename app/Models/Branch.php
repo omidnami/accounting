@@ -24,6 +24,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property BranchStatus $lifecycle_status
  * @property BranchOpeningStatus $opening_status
  * @property ValuationMethod $valuation_method
+ * @property CarbonImmutable|null $valuation_locked_at
+ * @property CarbonImmutable|null $valuation_method_changed_at
+ * @property int|null $valuation_method_changed_by
+ * @property int|null $valuation_method_changed_fiscal_year_id
+ * @property string|null $valuation_method_change_reason
  * @property bool $allow_presale
  * @property bool $allow_negative_cash
  * @property bool $allow_negative_bank
@@ -54,6 +59,11 @@ class Branch extends Model
         'lifecycle_status',
         'opening_status',
         'valuation_method',
+        'valuation_locked_at',
+        'valuation_method_changed_at',
+        'valuation_method_changed_by',
+        'valuation_method_changed_fiscal_year_id',
+        'valuation_method_change_reason',
         'allow_presale',
         'allow_negative_cash',
         'allow_negative_bank',
@@ -73,6 +83,10 @@ class Branch extends Model
             'lifecycle_status' => BranchStatus::class,
             'opening_status' => BranchOpeningStatus::class,
             'valuation_method' => ValuationMethod::class,
+            'valuation_locked_at' => 'immutable_datetime',
+            'valuation_method_changed_at' => 'immutable_datetime',
+            'valuation_method_changed_by' => 'integer',
+            'valuation_method_changed_fiscal_year_id' => 'integer',
             'allow_presale' => 'boolean',
             'allow_negative_cash' => 'boolean',
             'allow_negative_bank' => 'boolean',
@@ -105,6 +119,18 @@ class Branch extends Model
     public function warehouses(): HasMany
     {
         return $this->hasMany(Warehouse::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function valuationMethodChangedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'valuation_method_changed_by');
+    }
+
+    /** @return BelongsTo<FiscalYear, $this> */
+    public function valuationMethodChangedFiscalYear(): BelongsTo
+    {
+        return $this->belongsTo(FiscalYear::class, 'valuation_method_changed_fiscal_year_id');
     }
 
     /** @return BelongsTo<Supplier, $this> */

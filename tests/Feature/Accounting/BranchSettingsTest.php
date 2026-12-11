@@ -1,11 +1,15 @@
 <?php
 
 use App\Enums\InventoryMovementType;
+use App\Enums\InventoryReservationStatus;
 use App\Enums\TreasuryAccountType;
 use App\Enums\UserRole;
 use App\Models\Account;
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\FiscalYear;
+use App\Models\InventoryReservation;
+use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
@@ -213,4 +217,246 @@ it('rejects a default treasury account from another branch', function () {
         ->assertSessionHasErrors('default_cash_account_id');
 
     expect($context['cash']->refresh()->is_default)->toBeTrue();
+});
+
+it('locks the valuation timestamp on the first inventory movement', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-LOCK-TS',
+        'name' => 'کالای قفل زمان‌دار',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscal_year']->starts_on->toDateString(),
+        idempotencyKey: 'branch-valuation-lock-timestamp',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    expect($context['branch']->refresh()->valuation_locked_at)->not->toBeNull();
+});
+
+it('allows the controlled new-year valuation exception with zero stock and approval', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-EXCEPTION',
+        'name' => 'کالای استثنای سال جدید',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $priorDate = $context['fiscal_year']->starts_on->subMonth()->toDateString();
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $priorDate,
+        idempotencyKey: 'branch-valuation-exception-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $inventory->issue(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: $context['fiscal_year']->starts_on->subDay()->toDateString(),
+        idempotencyKey: 'branch-valuation-exception-out',
+        movementType: InventoryMovementType::Sale,
+    );
+
+    $this->actingAs($context['manager'])
+        ->get(route('branches.settings.edit', $context['branch']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('valuation.locked', true)
+            ->where('valuation.exception_available', true)
+            ->where('valuation.blockers', []));
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'fifo',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تغییر روش در ابتدای سال جدید با موجودی صفر',
+        ]))
+        ->assertRedirect(route('branches.settings.edit', $context['branch']))
+        ->assertSessionHasNoErrors();
+
+    $context['branch']->refresh();
+
+    expect($context['branch']->valuation_method->value)->toBe('fifo')
+        ->and($context['branch']->valuation_method_changed_by)->toBe($context['manager']->id)
+        ->and($context['branch']->valuation_method_changed_fiscal_year_id)->toBe($context['fiscal_year']->id)
+        ->and($context['branch']->valuation_method_change_reason)->toBe('تغییر روش در ابتدای سال جدید با موجودی صفر')
+        ->and(AuditLog::query()
+            ->where('event', 'branch_valuation_method_changed')
+            ->where('auditable_id', $context['branch']->id)
+            ->exists())->toBeTrue();
+});
+
+it('does not allow a second valuation change in the same fiscal year', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-REPEAT',
+        'name' => 'کالای تغییر مکرر روش',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $priorDate = $context['fiscal_year']->starts_on->subMonth()->toDateString();
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $priorDate,
+        idempotencyKey: 'branch-valuation-repeat-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $inventory->issue(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: $context['fiscal_year']->starts_on->subDay()->toDateString(),
+        idempotencyKey: 'branch-valuation-repeat-out',
+        movementType: InventoryMovementType::Sale,
+    );
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'fifo',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تغییر اول روش در سال جدید با تأیید مالی',
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'moving_average',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تلاش برای تغییر دوم در همان سال مالی',
+        ]))
+        ->assertSessionHasErrors('branch');
+
+    expect($context['branch']->refresh()->valuation_method->value)->toBe('fifo');
+});
+
+it('blocks the valuation exception while stock is not zero', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-STOCK',
+        'name' => 'کالای موجود در استثنا',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscal_year']->starts_on->subMonth()->toDateString(),
+        idempotencyKey: 'branch-valuation-stock-in',
+        movementType: InventoryMovementType::Opening,
+    );
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'fifo',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تلاش برای تغییر با موجودی غیرصفر',
+        ]))
+        ->assertSessionHasErrors('branch');
+
+    expect($context['branch']->refresh()->valuation_method->value)->toBe('moving_average');
+});
+
+it('blocks the valuation exception while an active reservation exists', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-RESERVED',
+        'name' => 'کالای رزروشده در استثنا',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $priorDate = $context['fiscal_year']->starts_on->subMonth()->toDateString();
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $priorDate,
+        idempotencyKey: 'branch-valuation-reserved-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $inventory->issue(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: $context['fiscal_year']->starts_on->subDay()->toDateString(),
+        idempotencyKey: 'branch-valuation-reserved-out',
+        movementType: InventoryMovementType::Sale,
+    );
+    InventoryReservation::query()->create([
+        'store_id' => $context['store']->id,
+        'branch_id' => $context['branch']->id,
+        'warehouse_id' => $context['warehouse']->id,
+        'product_id' => $product->id,
+        'source_type' => Invoice::class,
+        'source_id' => 1,
+        'quantity' => 1,
+        'status' => InventoryReservationStatus::Active,
+        'created_by' => $context['manager']->id,
+    ]);
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'fifo',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تلاش برای تغییر با رزرو فعال',
+        ]))
+        ->assertSessionHasErrors('branch');
+
+    expect($context['branch']->refresh()->valuation_method->value)->toBe('moving_average');
+});
+
+it('blocks the new-year exception when the first movement is in the current year', function () {
+    $context = branchSettingsContext();
+    $product = Product::query()->create([
+        'code' => 'BRANCH-VALUATION-CURRENT-YEAR',
+        'name' => 'کالای گردش سال جاری',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscal_year']->starts_on->toDateString(),
+        idempotencyKey: 'branch-valuation-current-year-in',
+        movementType: InventoryMovementType::Opening,
+    );
+    $inventory->issue(
+        warehouseId: $context['warehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        movementDate: $context['fiscal_year']->starts_on->addDay()->toDateString(),
+        idempotencyKey: 'branch-valuation-current-year-out',
+        movementType: InventoryMovementType::Sale,
+    );
+
+    $this->actingAs($context['manager'])
+        ->patch(route('branches.settings.update', $context['branch']), branchSettingsPayload([
+            'valuation_method' => 'fifo',
+            'valuation_change_approved' => true,
+            'valuation_change_reason' => 'تلاش برای تغییر در همان سال اولین گردش',
+        ]))
+        ->assertSessionHasErrors('branch');
+
+    expect($context['branch']->refresh()->valuation_method->value)->toBe('moving_average');
 });

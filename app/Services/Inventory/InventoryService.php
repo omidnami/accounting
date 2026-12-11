@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Enums\InventoryDirection;
 use App\Enums\InventoryMovementType;
 use App\Enums\ProductSerialStatus;
+use App\Models\Branch;
 use App\Models\InventoryBalance;
 use App\Models\InventoryBatchBalance;
 use App\Models\InventoryMovement;
@@ -444,6 +445,13 @@ class InventoryService
             'reference' => $reference,
             'description' => $description,
         ]);
+
+        if ($warehouse->branch?->valuation_locked_at === null) {
+            Branch::query()
+                ->whereKey($warehouse->branch_id)
+                ->whereNull('valuation_locked_at')
+                ->update(['valuation_locked_at' => now()]);
+        }
 
         if ($fifoCost !== null) {
             $this->costLayers->persistAllocations($movement, $fifoCost['allocations']);

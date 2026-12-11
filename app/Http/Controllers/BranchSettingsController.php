@@ -73,6 +73,8 @@ class BranchSettingsController extends Controller
             'invoice_print_format' => ['required', Rule::enum(InvoicePrintFormat::class)],
             'thermal_copies' => ['required', 'integer', 'between:1,5'],
             'invoice_header_note' => ['nullable', 'string', 'max:255'],
+            'valuation_change_approved' => ['sometimes', 'boolean'],
+            'valuation_change_reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         try {

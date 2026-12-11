@@ -8,8 +8,6 @@ use App\Enums\ValuationMethod;
 use App\Models\Branch;
 use App\Models\DocumentSequence;
 use App\Models\FiscalYear;
-use App\Models\InventoryCostLayer;
-use App\Models\InventoryMovement;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -17,7 +15,6 @@ use App\Services\Accounting\DocumentSequenceProvisioningService;
 use App\Services\Audit\AuditLogService;
 use App\Services\Printing\PrintSettingsService;
 use App\Services\Treasury\TreasuryAccountService;
-use DomainException;
 use Illuminate\Support\Facades\DB;
 
 class BranchSettingsService
@@ -46,6 +43,7 @@ class BranchSettingsService
         private readonly PrintSettingsService $printSettings,
         private readonly TreasuryAccountService $treasuryAccounts,
         private readonly DocumentSequenceProvisioningService $sequences,
+        private readonly BranchValuationService $valuation,
         private readonly AuditLogService $audit,
     ) {}
 
@@ -105,6 +103,8 @@ class BranchSettingsService
                 ->all();
         }
 
+        $valuationStatus = $this->valuation->status($branch);
+
         $warehouses = $branch->warehouses()
             ->withCount(['inventoryMovements', 'inventoryBalances'])
             ->orderByDesc('is_default')
@@ -138,10 +138,11 @@ class BranchSettingsService
                 'opening_status_label' => $branch->opening_status->label(),
                 'activated_on' => $branch->activated_on?->toDateString(),
                 'valuation_method' => $branch->valuation_method->value,
-                'valuation_locked' => $this->valuationLocked($branch),
+                'valuation_locked' => $valuationStatus['locked'],
                 'allow_negative_cash' => $branch->allow_negative_cash,
                 'allow_negative_bank' => $branch->allow_negative_bank,
             ],
+            'valuation' => $valuationStatus,
             'valuation_methods' => collect(ValuationMethod::cases())
                 ->map(fn (ValuationMethod $method): array => [
                     'value' => $method->value,
@@ -201,22 +202,29 @@ class BranchSettingsService
      *     default_card_account_id?: int|null,
      *     invoice_print_format: string,
      *     thermal_copies: int,
-     *     invoice_header_note?: string|null
+     *     invoice_header_note?: string|null,
+     *     valuation_change_approved?: bool,
+     *     valuation_change_reason?: string|null
      * }  $data
      */
     public function update(Branch $branch, array $data, User $actor): Branch
     {
-        return DB::transaction(function () use ($branch, $data): Branch {
+        return DB::transaction(function () use ($branch, $data, $actor): Branch {
             $locked = Branch::query()
                 ->whereKey($branch->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
             $requestedValuation = ValuationMethod::from($data['valuation_method']);
+            $valuationChanged = $requestedValuation !== $locked->valuation_method;
+            $usedException = false;
 
-            if ($requestedValuation !== $locked->valuation_method
-                && $this->valuationLocked($locked)) {
-                throw new DomainException(
-                    'روش ارزش‌گذاری پس از ثبت اولین گردش انبار قابل تغییر نیست.',
+            if ($valuationChanged) {
+                $usedException = $this->valuation->assertChangeAllowed(
+                    $locked,
+                    $requestedValuation,
+                    $actor,
+                    (bool) ($data['valuation_change_approved'] ?? false),
+                    $data['valuation_change_reason'] ?? null,
                 );
             }
 
@@ -228,11 +236,23 @@ class BranchSettingsService
                 'treasury_defaults' => $this->currentTreasuryDefaults($locked),
             ];
 
-            $locked->update([
+            $updatedFields = [
                 'valuation_method' => $requestedValuation,
                 'allow_negative_cash' => (bool) $data['allow_negative_cash'],
                 'allow_negative_bank' => (bool) $data['allow_negative_bank'],
-            ]);
+            ];
+
+            if ($usedException) {
+                $valuationStatus = $this->valuation->status($locked);
+                $updatedFields += [
+                    'valuation_method_changed_at' => now(),
+                    'valuation_method_changed_by' => $actor->id,
+                    'valuation_method_changed_fiscal_year_id' => $valuationStatus['current_fiscal_year_id'],
+                    'valuation_method_change_reason' => trim((string) ($data['valuation_change_reason'] ?? '')),
+                ];
+            }
+
+            $locked->update($updatedFields);
 
             $this->printSettings->update($locked, [
                 'format' => InvoicePrintFormat::from($data['invoice_print_format']),
@@ -270,6 +290,24 @@ class BranchSettingsService
                 'treasury_defaults' => $this->currentTreasuryDefaults($locked),
             ];
 
+            if ($valuationChanged) {
+                $this->audit->record(
+                    'branch_valuation_method_changed',
+                    $locked,
+                    ['valuation_method' => $old['valuation_method']],
+                    [
+                        'valuation_method' => $new['valuation_method'],
+                        'used_new_year_exception' => $usedException,
+                        'approved_by' => $usedException ? $actor->id : null,
+                        'reason' => $usedException
+                            ? trim((string) ($data['valuation_change_reason'] ?? ''))
+                            : null,
+                        'fiscal_year_id' => $locked->valuation_method_changed_fiscal_year_id,
+                    ],
+                    "تغییر روش ارزش‌گذاری شعبه {$locked->name}",
+                );
+            }
+
             if ($old !== $new) {
                 $this->audit->record(
                     'branch_settings_updated',
@@ -282,16 +320,6 @@ class BranchSettingsService
 
             return $locked;
         }, attempts: 3);
-    }
-
-    public function valuationLocked(Branch $branch): bool
-    {
-        return InventoryMovement::query()
-            ->where('branch_id', $branch->id)
-            ->exists()
-            || InventoryCostLayer::query()
-                ->where('branch_id', $branch->id)
-                ->exists();
     }
 
     /**
