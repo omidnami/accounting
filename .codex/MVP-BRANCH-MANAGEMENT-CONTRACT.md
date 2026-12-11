@@ -250,7 +250,7 @@ Draft → Active → Inactive
 | Routeهای مدیریت شعبه | ❌ پشت middleware `single-location-only` → 404 |
 | BranchContextService::switch | ❌ همیشه خطا می‌دهد |
 | سوئیچ شعبه در UI | ❌ وجود ندارد |
-| تنظیمات شعبه | ❌ وجود ندارد |
+| تنظیمات شعبه | ✅ B04 |
 | دسترسی چندشعبه‌ای | ❌ وجود ندارد |
 | شماره‌گذاری خودکار شعبهٔ جدید | ⚠️ فقط در Opening/محدود |
 | Branch Inception | ✅ پایه انجام شده |
