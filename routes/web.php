@@ -5,6 +5,7 @@ use App\Http\Controllers\ActiveBranchController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BankReconciliationController;
 use App\Http\Controllers\BranchManagementController;
+use App\Http\Controllers\BranchSettingsController;
 use App\Http\Controllers\CapitalTransactionController;
 use App\Http\Controllers\CheckController;
 use App\Http\Controllers\CustomerReceiptController;
@@ -189,6 +190,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         BranchManagementController::class,
         'declareZeroOpening',
     ])->name('branches.zero-opening');
+    Route::get('branches/{branch}/settings', [
+        BranchSettingsController::class,
+        'edit',
+    ])->name('branches.settings.edit');
+    Route::patch('branches/{branch}/settings', [
+        BranchSettingsController::class,
+        'update',
+    ])->name('branches.settings.update');
     Route::get('audit-logs/export', [AuditLogController::class, 'export'])
         ->name('audit-logs.export');
     Route::get('audit-logs', AuditLogController::class)->name('audit-logs.index');

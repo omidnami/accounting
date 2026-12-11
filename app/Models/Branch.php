@@ -25,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property BranchOpeningStatus $opening_status
  * @property ValuationMethod $valuation_method
  * @property bool $allow_presale
+ * @property bool $allow_negative_cash
+ * @property bool $allow_negative_bank
  * @property int|null $default_supplier_id
  * @property CarbonImmutable|null $activated_on
  * @property int|null $thermal_paper_width
@@ -53,6 +55,8 @@ class Branch extends Model
         'opening_status',
         'valuation_method',
         'allow_presale',
+        'allow_negative_cash',
+        'allow_negative_bank',
         'default_supplier_id',
         'activated_on',
         'thermal_paper_width',
@@ -70,6 +74,8 @@ class Branch extends Model
             'opening_status' => BranchOpeningStatus::class,
             'valuation_method' => ValuationMethod::class,
             'allow_presale' => 'boolean',
+            'allow_negative_cash' => 'boolean',
+            'allow_negative_bank' => 'boolean',
             'default_supplier_id' => 'integer',
             'activated_on' => 'immutable_date',
             'thermal_paper_width' => 'integer',

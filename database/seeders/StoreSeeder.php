@@ -48,6 +48,8 @@ class StoreSeeder extends Seeder
                     'name' => 'شعبه اصلی',
                     'is_default' => true,
                     'is_active' => true,
+                    'allow_negative_cash' => true,
+                    'allow_negative_bank' => true,
                 ],
             );
 

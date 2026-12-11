@@ -155,6 +155,61 @@ class TreasuryAccountService
         }, attempts: 3);
     }
 
+    public function setBranchDefault(
+        Branch $branch,
+        TreasuryAccountType $type,
+        ?int $accountId,
+    ): ?TreasuryAccount {
+        return DB::transaction(function () use ($branch, $type, $accountId): ?TreasuryAccount {
+            $store = Store::query()->findOrFail($branch->store_id);
+            $this->assertBranch($store, $branch);
+
+            $accounts = TreasuryAccount::query()
+                ->where('branch_id', $branch->id)
+                ->where('type', $type)
+                ->lockForUpdate()
+                ->get();
+            $selected = $accountId === null
+                ? null
+                : $accounts->firstWhere('id', $accountId);
+
+            if ($accountId !== null && $selected === null) {
+                throw new DomainException('حساب خزانهٔ انتخاب‌شده متعلق به این شعبه و نوع نیست.');
+            }
+
+            if ($selected !== null) {
+                if (! $selected->is_active) {
+                    throw new DomainException('حساب خزانهٔ غیرفعال را نمی‌توان پیش‌فرض کرد.');
+                }
+
+                if (! $selected->glAccount()->where('is_active', true)->exists()) {
+                    throw new DomainException('حساب دفتر کل حساب خزانهٔ انتخاب‌شده فعال نیست.');
+                }
+            }
+
+            TreasuryAccount::query()
+                ->where('branch_id', $branch->id)
+                ->where('type', $type)
+                ->update([
+                    'is_default' => false,
+                    'default_slot' => null,
+                    'version' => DB::raw('version + 1'),
+                ]);
+
+            if ($selected === null) {
+                return null;
+            }
+
+            $selected->forceFill([
+                'is_default' => true,
+                'default_slot' => $type->value,
+                'version' => $selected->version + 1,
+            ])->save();
+
+            return $selected->refresh();
+        }, attempts: 3);
+    }
+
     private function assertBranch(Store $store, Branch $branch): void
     {
         if ((int) $branch->store_id !== (int) $store->id || ! $branch->is_active) {

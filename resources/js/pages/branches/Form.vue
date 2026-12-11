@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ArrowRight, Building2, Save } from '@lucide/vue';
+import { ArrowRight, Building2, Save, Settings2 } from '@lucide/vue';
 import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
 import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
@@ -13,6 +13,7 @@ import {
     store as storeBranch,
     update as updateBranch,
 } from '@/routes/branches';
+import { edit as branchSettings } from '@/routes/branches/settings';
 
 const props = defineProps<{
     branch: {
@@ -85,11 +86,23 @@ defineOptions({
                         ساخته می‌شود.
                     </p>
                 </div>
-                <Button as-child variant="outline" class="rounded-xl">
-                    <Link :href="branchesIndex()">
-                        <ArrowRight class="size-4" /> بازگشت
-                    </Link>
-                </Button>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        v-if="branch"
+                        as-child
+                        variant="outline"
+                        class="rounded-xl"
+                    >
+                        <Link :href="branchSettings(branch.id)">
+                            <Settings2 class="size-4" /> تنظیمات شعبه
+                        </Link>
+                    </Button>
+                    <Button as-child variant="outline" class="rounded-xl">
+                        <Link :href="branchesIndex()">
+                            <ArrowRight class="size-4" /> بازگشت
+                        </Link>
+                    </Button>
+                </div>
             </div>
         </section>
 

@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\Contracts\PostingAuthorizationContext;
 use App\Services\Parties\PartySnapshotService;
+use App\Services\Treasury\TreasuryNegativeBalanceGuard;
 use App\Support\Decimal;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -33,6 +34,7 @@ class PostingService
         private readonly CurrencyService $currencies,
         private readonly DimensionService $dimensions,
         private readonly SettingService $settings,
+        private readonly TreasuryNegativeBalanceGuard $treasuryBalances,
     ) {}
 
     /**
@@ -158,8 +160,11 @@ class PostingService
             }
 
             $store = Store::query()->findOrFail($entry->store_id);
+            $lines = $entry->lines()->get();
 
-            foreach ($entry->lines()->get() as $line) {
+            $this->treasuryBalances->assertAllowed($entry, $lines);
+
+            foreach ($lines as $line) {
                 $this->dimensions->syncLine($line);
                 $this->dimensions->enforceLine($line, $store, $entry->entry_date->toDateString());
             }

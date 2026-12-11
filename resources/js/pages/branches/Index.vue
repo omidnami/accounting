@@ -8,6 +8,7 @@ import {
     PencilLine,
     Plus,
     Power,
+    Settings2,
     Star,
     Trash2,
     UsersRound,
@@ -24,6 +25,7 @@ import {
     status as updateBranchStatus,
     zeroOpening as declareZeroOpening,
 } from '@/routes/branches';
+import { edit as branchSettings } from '@/routes/branches/settings';
 import { index as openingBatches } from '@/routes/opening-batches';
 
 type BranchRow = {
@@ -225,6 +227,11 @@ defineOptions({
                 </p>
 
                 <div class="mt-5 flex flex-wrap gap-2">
+                    <Button as-child variant="outline" size="sm">
+                        <Link :href="branchSettings(branch.id)">
+                            <Settings2 class="size-3.5" /> تنظیمات
+                        </Link>
+                    </Button>
                     <Button as-child variant="outline" size="sm">
                         <Link :href="editBranch(branch.id)">
                             <PencilLine class="size-3.5" /> ویرایش
