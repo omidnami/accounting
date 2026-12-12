@@ -37,6 +37,7 @@ use App\Http\Controllers\ProductTrackingController;
 use App\Http\Controllers\PurchaseInvoiceController;
 use App\Http\Controllers\PurchaseLookupController;
 use App\Http\Controllers\QuotationController;
+use App\Http\Controllers\ReconciliationController;
 use App\Http\Controllers\ReportExportController;
 use App\Http\Controllers\ReturnRefundController;
 use App\Http\Controllers\SalesInvoiceController;
@@ -95,6 +96,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('reports', FinancialReportsController::class)->name('reports.index');
     Route::get('reports/operations', OperationalReportsController::class)
         ->name('reports.operations');
+    Route::get('reports/reconciliation', ReconciliationController::class)
+        ->name('reports.reconciliation');
     Route::get('reports/tax', TaxReportController::class)->name('reports.tax');
     Route::get('reports/analytics', InventorySalesAnalyticsController::class)
         ->name('reports.analytics');

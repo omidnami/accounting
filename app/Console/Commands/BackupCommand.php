@@ -15,7 +15,7 @@ class BackupCommand extends Command
     public function handle(BackupService $backups): int
     {
         try {
-            $path = $backups->create();
+            $path = $backups->create(trigger: 'command');
             $this->info("Encrypted backup created: {$path}");
 
             return self::SUCCESS;

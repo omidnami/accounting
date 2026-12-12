@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\BackupRun;
 use App\Services\Backup\BackupService;
 use App\Services\Backup\EncryptedArchiveService;
 use Illuminate\Support\Facades\Artisan;
@@ -45,7 +46,11 @@ it('creates an encrypted backup and restores both database and files', function 
 
     expect(is_file($backup))->toBeTrue()
         ->and(is_file($backup.'.meta.json'))->toBeTrue()
-        ->and(file_get_contents($backup))->not->toContain('Original store');
+        ->and(file_get_contents($backup))->not->toContain('Original store')
+        ->and(BackupRun::query()
+            ->where('status', 'succeeded')
+            ->where('file_name', basename($backup))
+            ->exists())->toBeTrue();
 
     DB::connection('backup_test')->table('stores')->where('code', 'BACKUP-STORE')->update(['name' => 'Changed store']);
     File::put($files.'/sample.txt', 'changed-file');

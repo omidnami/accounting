@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers\Settings;
+
+use App\Http\Controllers\Controller;
+use App\Models\BackupRun;
+use App\Models\Store;
+use App\Services\Backup\BackupService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Throwable;
+
+class BackupSettingsController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $store = $this->mainStore();
+        $runs = BackupRun::query()
+            ->where(fn ($query) => $query
+                ->whereNull('store_id')
+                ->orWhere('store_id', $store->id))
+            ->with('actor:id,name')
+            ->latest('started_at')
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString()
+            ->through(fn (BackupRun $run): array => [
+                'id' => $run->id,
+                'status' => $run->status,
+                'trigger' => $run->trigger,
+                'actor' => $run->actor?->name,
+                'file_name' => $run->file_name,
+                'file_size' => $run->file_size,
+                'checksum' => $run->checksum,
+                'started_at' => $run->started_at->toIso8601String(),
+                'finished_at' => $run->finished_at?->toIso8601String(),
+                'duration_seconds' => $run->finished_at === null
+                    ? null
+                    : (int) $run->finished_at->diffInSeconds($run->started_at, true),
+                'error_message' => $run->error_message,
+            ]);
+        $latestSuccess = BackupRun::query()
+            ->where('status', 'succeeded')
+            ->where(fn ($query) => $query
+                ->whereNull('store_id')
+                ->orWhere('store_id', $store->id))
+            ->latest('started_at')
+            ->first();
+        $latestFailure = BackupRun::query()
+            ->where('status', 'failed')
+            ->where(fn ($query) => $query
+                ->whereNull('store_id')
+                ->orWhere('store_id', $store->id))
+            ->latest('started_at')
+            ->first();
+
+        if ($latestSuccess !== null
+            && $latestFailure !== null
+            && $latestFailure->started_at->lte($latestSuccess->started_at)) {
+            $latestFailure = null;
+        }
+        $staleAfterHours = 26;
+
+        return Inertia::render('settings/Backups', [
+            'runs' => $runs,
+            'status' => [
+                'stale' => $latestSuccess === null
+                    || $latestSuccess->started_at->lt(now()->subHours($staleAfterHours)),
+                'stale_after_hours' => $staleAfterHours,
+                'latest_success_at' => $latestSuccess?->started_at->toIso8601String(),
+                'latest_success_file' => $latestSuccess?->file_name,
+                'latest_failure_at' => $latestFailure?->started_at->toIso8601String(),
+                'latest_failure_message' => $latestFailure?->error_message,
+                'retention_days' => (int) config('backup.retention_days', 30),
+                'schedule' => 'روزانه ۰۲:۰۰',
+                'restore_command' => 'php artisan backup:restore <file> --database --files',
+            ],
+        ]);
+    }
+
+    public function run(Request $request, BackupService $backups): RedirectResponse
+    {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $store = $this->mainStore();
+
+        try {
+            $path = $backups->create($request->user(), $store, 'manual');
+        } catch (Throwable $exception) {
+            throw ValidationException::withMessages(['backup' => $exception->getMessage()]);
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'پشتیبان‌گیری رمزگذاری‌شده با موفقیت انجام شد: '.basename($path),
+        ]);
+
+        return to_route('backup-settings.index');
+    }
+
+    private function mainStore(): Store
+    {
+        return Store::query()->where('code', 'MAIN')->firstOrFail();
+    }
+}

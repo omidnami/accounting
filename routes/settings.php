@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Settings\AccountPackSettingsController;
+use App\Http\Controllers\Settings\BackupSettingsController;
 use App\Http\Controllers\Settings\CompanySettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\DimensionSettingsController;
@@ -88,6 +89,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('currency-settings.base');
     Route::post('settings/currency/rates', [CurrencySettingsController::class, 'storeRate'])
         ->name('currency-settings.rates.store');
+
+    Route::get('settings/backups', [BackupSettingsController::class, 'index'])
+        ->name('backup-settings.index');
+    Route::post('settings/backups', [BackupSettingsController::class, 'run'])
+        ->middleware('throttle:3,1')
+        ->name('backup-settings.run');
 
     Route::get('settings/print', [PrintSettingsController::class, 'edit'])
         ->name('print-settings.edit');

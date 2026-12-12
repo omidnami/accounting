@@ -2,14 +2,19 @@
 
 namespace App\Services\Backup;
 
+use App\Models\BackupRun;
+use App\Models\Store;
+use App\Models\User;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Phar;
 use PharData;
 use RuntimeException;
+use Throwable;
 
 class BackupService
 {
@@ -17,45 +22,78 @@ class BackupService
         private readonly EncryptedArchiveService $archive,
     ) {}
 
-    public function create(): string
-    {
-        $passphrase = (string) config('backup.passphrase');
-
-        if ($passphrase === '') {
-            throw new RuntimeException('BACKUP_PASSPHRASE is required.');
-        }
-
+    public function create(
+        ?User $actor = null,
+        ?Store $store = null,
+        string $trigger = 'command',
+    ): string {
+        $run = Schema::hasTable('backup_runs')
+            ? BackupRun::query()->create([
+                'store_id' => $store?->id,
+                'triggered_by' => $actor?->id,
+                'trigger' => $trigger,
+                'status' => 'running',
+                'started_at' => now(),
+            ])
+            : null;
         $backupPath = rtrim((string) config('backup.path'), DIRECTORY_SEPARATOR);
-        File::ensureDirectoryExists($backupPath);
-        $temp = $backupPath.'/.tmp-'.bin2hex(random_bytes(8));
-        File::ensureDirectoryExists($temp.'/work');
-        $databaseFile = $this->dumpDatabase($temp.'/work');
-        $files = $this->copyFiles($temp.'/work/files');
-        $manifest = [
-            'version' => 1,
-            'created_at' => now()->toIso8601String(),
-            'database_driver' => DB::connection()->getDriverName(),
-            'database_file' => $databaseFile,
-            'files' => $files,
-        ];
-        file_put_contents(
-            $temp.'/work/manifest.json',
-            json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
-        );
-        $tar = $temp.'/archive.tar';
-        $phar = new PharData($tar);
-        $phar->buildFromDirectory($temp.'/work');
-        $phar->compress(Phar::GZ);
-        unset($phar);
-        $destination = $backupPath.'/backup-'.now()->format('Ymd-His').'-'.Str::random(8).'.bak.enc';
+        $temp = null;
 
         try {
+            $passphrase = (string) config('backup.passphrase');
+
+            if ($passphrase === '') {
+                throw new RuntimeException('BACKUP_PASSPHRASE is required.');
+            }
+
+            File::ensureDirectoryExists($backupPath);
+            $temp = $backupPath.'/.tmp-'.bin2hex(random_bytes(8));
+            File::ensureDirectoryExists($temp.'/work');
+            $databaseFile = $this->dumpDatabase($temp.'/work');
+            $files = $this->copyFiles($temp.'/work/files');
+            $manifest = [
+                'version' => 1,
+                'created_at' => now()->toIso8601String(),
+                'database_driver' => DB::connection()->getDriverName(),
+                'database_file' => $databaseFile,
+                'files' => $files,
+            ];
+            file_put_contents(
+                $temp.'/work/manifest.json',
+                json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
+            );
+            $tar = $temp.'/archive.tar';
+            $phar = new PharData($tar);
+            $phar->buildFromDirectory($temp.'/work');
+            $phar->compress(Phar::GZ);
+            unset($phar);
+            $destination = $backupPath.'/backup-'.now()->format('Ymd-His').'-'.Str::random(8).'.bak.enc';
             $this->archive->encrypt($tar.'.gz', $destination, $passphrase);
             $this->applyRetention($backupPath);
+            $size = filesize($destination);
+            $checksum = hash_file('sha256', $destination);
+            $run?->update([
+                'status' => 'succeeded',
+                'file_name' => basename($destination),
+                'file_size' => $size === false ? null : $size,
+                'checksum' => $checksum === false ? null : $checksum,
+                'finished_at' => now(),
+                'error_message' => null,
+            ]);
 
             return $destination;
+        } catch (Throwable $exception) {
+            $run?->update([
+                'status' => 'failed',
+                'finished_at' => now(),
+                'error_message' => mb_substr($exception->getMessage(), 0, 2000),
+            ]);
+
+            throw $exception;
         } finally {
-            File::deleteDirectory($temp);
+            if ($temp !== null) {
+                File::deleteDirectory($temp);
+            }
         }
     }
 
