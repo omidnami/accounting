@@ -150,7 +150,7 @@ defineOptions({
                     <Link
                         :href="
                             transfersIndex({
-                                query: { status: 'in_transit' },
+                                query: { status: 'open_transit' },
                             })
                         "
                     >
@@ -188,6 +188,9 @@ defineOptions({
                 class="h-10 rounded-xl border bg-background px-3 text-sm"
             >
                 <option value="">همه وضعیت‌ها</option>
+                <option value="open_transit">
+                    کالای در راه (شامل دریافت جزئی)
+                </option>
                 <option value="in_transit">در راه</option>
                 <option value="partially_received">دریافت جزئی</option>
                 <option value="received">دریافت‌شده</option>

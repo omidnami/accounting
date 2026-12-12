@@ -34,6 +34,7 @@ class InventoryTransferController extends Controller
             ],
             'status' => ['nullable', Rule::in([
                 'in_transit',
+                'open_transit',
                 'partially_received',
                 'received',
                 'discrepancy',
@@ -195,7 +196,7 @@ class InventoryTransferController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.transfer_item_id' => ['required', 'integer'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
+            'items.*.quantity' => ['required', 'numeric', 'gte:0', 'decimal:0,3'],
         ]);
 
         try {

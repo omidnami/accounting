@@ -243,13 +243,35 @@ it('supports partial destination receipts and clears goods in transit gradually'
 
     $partialBlockers = app(BranchValuationService::class)
         ->status($context['sourceBranch'])['blockers'];
+    $destinationBlockers = app(BranchValuationService::class)
+        ->status($context['destinationBranch'])['blockers'];
+    $transitAccountAfterPartial = Account::query()
+        ->where('store_id', $context['store']->id)
+        ->where('code', '1109')
+        ->firstOrFail();
+    $transitAfterPartial = JournalEntryLine::query()
+        ->where('account_id', $transitAccountAfterPartial->id)
+        ->whereHas('journalEntry', fn ($query) => $query->where('status', JournalEntryStatus::Posted))
+        ->selectRaw('COALESCE(SUM(debit - credit), 0) AS net')
+        ->value('net');
 
     expect($partial->status)->toBe('partially_received')
         ->and(InventoryBalance::query()
             ->where('warehouse_id', $context['destinationWarehouse']->id)
             ->where('product_id', $product->id)
             ->value('quantity'))->toBe('2.000')
-        ->and($partialBlockers)->toContain('کالای در راه مربوط به شعبه وجود دارد.');
+        ->and((string) $transitAfterPartial)->toBe('300')
+        ->and($partial->items()->firstOrFail()->remainingCost())->toBe('300.00')
+        ->and($partialBlockers)->toContain('کالای در راه مربوط به شعبه وجود دارد.')
+        ->and($destinationBlockers)->toContain('کالای در راه مربوط به شعبه وجود دارد.');
+
+    expect(fn () => app(InventoryTransferService::class)->receive(
+        $transfer,
+        [['transfer_item_id' => $item->id, 'quantity' => '4']],
+        $context['fiscalYear']->starts_on->toDateString(),
+        $context['manager'],
+        'cross-partial-over',
+    ))->toThrow(DomainException::class);
 
     $complete = app(InventoryTransferService::class)->receive(
         $transfer,
@@ -397,10 +419,21 @@ it('records a controlled discrepancy for the remaining goods in transit', functi
         ->where('account_id', $lossAccount->id)
         ->whereHas('journalEntry', fn ($query) => $query->where('status', JournalEntryStatus::Posted))
         ->sum('debit');
+    $discrepancyTransitAccount = Account::query()
+        ->where('store_id', $context['store']->id)
+        ->where('code', '1109')
+        ->firstOrFail();
+
+    $transitAfterDiscrepancy = JournalEntryLine::query()
+        ->where('account_id', $discrepancyTransitAccount->id)
+        ->whereHas('journalEntry', fn ($query) => $query->where('status', JournalEntryStatus::Posted))
+        ->selectRaw('COALESCE(SUM(debit - credit), 0) AS net')
+        ->value('net');
 
     expect($resolved->status)->toBe('discrepancy')
         ->and($resolved->discrepancies)->toHaveCount(1)
-        ->and((string) $loss)->toBe('200');
+        ->and((string) $loss)->toBe('200')
+        ->and((string) $transitAfterDiscrepancy)->toBe('0');
 });
 
 it('requires the receiver to be on the destination branch', function () {
@@ -648,6 +681,13 @@ it('requires manager approval to record a transfer discrepancy', function () {
     app(BranchContextService::class)->switch($context['manager'], $context['destinationBranch']);
 
     $this->actingAs($context['manager'])
+        ->post(route('inventory-transfers.discrepancy', $transfer), [
+            ...$payload,
+            'discrepancy_date' => $context['fiscalYear']->starts_on->subDay()->toDateString(),
+        ])
+        ->assertSessionHasErrors('discrepancy');
+
+    $this->actingAs($context['manager'])
         ->post(route('inventory-transfers.discrepancy', $transfer), $payload)
         ->assertRedirect(route('inventory-transfers.show', $transfer))
         ->assertSessionHasNoErrors();
@@ -755,4 +795,97 @@ it('voids in-transit serials when a discrepancy is approved', function () {
 
     expect($serial->status)->toBe(ProductSerialStatus::Void)
         ->and($serial->warehouse_id)->toBeNull();
+});
+
+it('accepts zero lines as a skipped partial receipt and reports all open in-transit rows', function () {
+    $context = crossBranchTransferContext();
+    $first = Product::query()->create([
+        'code' => 'CROSS-P-ZERO-A',
+        'name' => 'کالای دریافت‌شده',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $second = Product::query()->create([
+        'code' => 'CROSS-P-ZERO-B',
+        'name' => 'کالای باقی‌مانده در راه',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $inventory = app(InventoryService::class);
+
+    foreach ([$first, $second] as $index => $product) {
+        $inventory->receive(
+            warehouseId: $context['sourceWarehouse']->id,
+            productId: $product->id,
+            quantity: 2,
+            unitCost: 100,
+            movementDate: $context['fiscalYear']->starts_on->toDateString(),
+            idempotencyKey: 'cross-zero-opening-'.$index,
+            movementType: InventoryMovementType::Opening,
+        );
+    }
+
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [
+                ['product_id' => $first->id, 'quantity' => '2'],
+                ['product_id' => $second->id, 'quantity' => '2'],
+            ],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $items = $transfer->items()->get()->keyBy('product_id');
+
+    $partial = app(InventoryTransferService::class)->receive(
+        $transfer,
+        [
+            ['transfer_item_id' => $items[$first->id]->id, 'quantity' => '2'],
+            ['transfer_item_id' => $items[$second->id]->id, 'quantity' => '0'],
+        ],
+        $context['fiscalYear']->starts_on->toDateString(),
+        $context['manager'],
+        'cross-zero-receive',
+    );
+    $openRows = app(InventoryTransferService::class)->paginate(
+        $context['store'],
+        ['status' => 'open_transit'],
+        $context['destinationBranch']->id,
+        false,
+    )->items();
+
+    expect($partial->status)->toBe('partially_received')
+        ->and($partial->receipts()->count())->toBe(1)
+        ->and($partial->receipts()->firstOrFail()->items()->count())->toBe(1)
+        ->and((string) InventoryBalance::query()
+            ->where('warehouse_id', $context['destinationWarehouse']->id)
+            ->where('product_id', $first->id)
+            ->value('quantity'))->toBe('2.000')
+        ->and(InventoryBalance::query()
+            ->where('warehouse_id', $context['destinationWarehouse']->id)
+            ->where('product_id', $second->id)
+            ->exists())->toBeFalse()
+        ->and($items[$second->id]->refresh()->remainingQuantity())->toBe('2.000')
+        ->and($openRows)->toHaveCount(1)
+        ->and($openRows[0]['status'])->toBe('partially_received');
+
+    $complete = app(InventoryTransferService::class)->receive(
+        $transfer,
+        [['transfer_item_id' => $items[$second->id]->id, 'quantity' => '2']],
+        $context['fiscalYear']->starts_on->toDateString(),
+        $context['manager'],
+        'cross-zero-receive-complete',
+    );
+
+    expect($complete->status)->toBe('received')
+        ->and(app(InventoryTransferService::class)->paginate(
+            $context['store'],
+            ['status' => 'open_transit'],
+            $context['destinationBranch']->id,
+            false,
+        )->items())->toBe([]);
 });

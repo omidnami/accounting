@@ -835,6 +835,8 @@ class InventoryTransferService
         int $branchId,
         bool $includeCosts,
     ): LengthAwarePaginator {
+        $status = $filters['status'] ?? null;
+
         return InventoryTransfer::query()
             ->where('store_id', $store->id)
             ->where(fn ($query) => $query
@@ -853,7 +855,10 @@ class InventoryTransferService
                 ->where(fn ($query) => $query
                     ->where('source_warehouse_id', $warehouseId)
                     ->orWhere('destination_warehouse_id', $warehouseId)))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($status === 'open_transit', fn ($query) => $query
+                ->whereIn('status', ['in_transit', 'partially_received']))
+            ->when($status !== null && $status !== 'open_transit', fn ($query) => $query
+                ->where('status', $status))
             ->orderByDesc('transfer_date')
             ->orderByDesc('id')
             ->paginate(20)
@@ -1012,15 +1017,28 @@ class InventoryTransferService
             $itemId = (int) $item['transfer_item_id'];
             $quantity = Decimal::normalize($item['quantity'], 3);
 
-            if ($itemId <= 0 || isset($seen[$itemId]) || ! Decimal::isPositive($quantity)) {
+            if ($itemId <= 0 || isset($seen[$itemId])) {
                 throw new DomainException('ردیف‌های دریافت معتبر نیستند.');
             }
 
             $seen[$itemId] = true;
+
+            if (Decimal::isZero($quantity)) {
+                continue;
+            }
+
+            if (! Decimal::isPositive($quantity)) {
+                throw new DomainException('مقدار دریافت نمی‌تواند منفی باشد.');
+            }
+
             $normalized[] = [
                 'transfer_item_id' => $itemId,
                 'quantity' => $quantity,
             ];
+        }
+
+        if ($normalized === []) {
+            throw new DomainException('دریافت باید حداقل یک ردیف با مقدار مثبت داشته باشد.');
         }
 
         usort($normalized, fn (array $left, array $right): int => $left['transfer_item_id'] <=> $right['transfer_item_id']);

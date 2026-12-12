@@ -8,7 +8,7 @@ import {
     PackageCheck,
     Send,
 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import JalaliDatePicker from '@/components/JalaliDatePicker.vue';
 import { Button } from '@/components/ui/button';
@@ -101,12 +101,26 @@ const receiveForm = useForm({
         quantity: item.remaining_quantity,
     })),
 });
+const refreshReceiveForm = () => {
+    receiveForm.items = receivableItems.value.map((item) => ({
+        transfer_item_id: item.id,
+        quantity: item.remaining_quantity,
+    }));
+    receiveForm.receipt_date = props.today;
+    receiveForm.notes = '';
+    receiveForm.submission_token = crypto.randomUUID();
+    receiveForm.clearErrors();
+};
+watch(() => props.transfer, refreshReceiveForm, { deep: true });
 const discrepancyForm = useForm({
     discrepancy_date: props.today,
     reason: '',
 });
 const receiveError = computed(
     () => (receiveForm.errors as Record<string, string>).receive,
+);
+const receiveItemsError = computed(
+    () => (receiveForm.errors as Record<string, string>).items,
 );
 const discrepancyError = computed(
     () => (discrepancyForm.errors as Record<string, string>).discrepancy,
@@ -287,7 +301,8 @@ defineOptions({
                 <div>
                     <h2 class="text-base font-black">تأیید دریافت</h2>
                     <p class="mt-1 text-xs text-muted-foreground">
-                        دریافت کامل یا جزئی اقلام این انتقال.
+                        دریافت کامل یا جزئی اقلام این انتقال. برای عدم دریافت یک
+                        قلم در این مرحله، مقدار آن را صفر بگذارید.
                     </p>
                 </div>
             </div>
@@ -330,17 +345,16 @@ defineOptions({
                                 v-if="receivableItems[index]?.is_tracked"
                                 class="mt-1 text-[10px] text-amber-700"
                             >
-                                کالای لات/سریال‌دار باید کامل دریافت شود.
+                                کالای لات/سریال‌دار فقط کامل یا صفر (عدم دریافت)
+                                قابل ثبت است.
                             </p>
                         </span>
                         <div>
                             <input
                                 v-model="line.quantity"
                                 inputmode="decimal"
-                                :readonly="
-                                    receivableItems[index]?.is_tracked ?? false
-                                "
-                                class="h-10 w-full rounded-lg border bg-background px-2 text-left text-xs tabular-nums read-only:bg-muted/40"
+                                min="0"
+                                class="h-10 w-full rounded-lg border bg-background px-2 text-left text-xs tabular-nums"
                             />
                             <InputError :message="lineError(index)" />
                         </div>
@@ -351,6 +365,12 @@ defineOptions({
                     class="rounded-xl bg-red-500/10 p-3 text-xs text-red-700"
                 >
                     {{ receiveError }}
+                </div>
+                <div
+                    v-if="receiveItemsError"
+                    class="rounded-xl bg-red-500/10 p-3 text-xs text-red-700"
+                >
+                    {{ receiveItemsError }}
                 </div>
                 <Button
                     type="submit"
