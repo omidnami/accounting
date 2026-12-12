@@ -38,26 +38,37 @@ class InventoryTransferController extends Controller
                 'partially_received',
                 'received',
                 'discrepancy',
+                'reversed',
                 'posted',
             ])],
+            'branch_scope' => ['nullable', Rule::in(['active', 'all'])],
         ]);
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'گزارش تجمیعی انتقال‌ها فقط برای مدیر مجاز است.');
+        }
+
         $filters = [
             'warehouse_id' => isset($validated['warehouse_id'])
                 ? (int) $validated['warehouse_id']
                 : null,
             'status' => $validated['status'] ?? null,
+            'branch_scope' => $branchScope,
         ];
+        $branchId = $branchScope === 'all' ? null : $branch->id;
 
         return Inertia::render('inventory/transfers/Index', [
             'transfers' => $transfers->paginate(
                 $store,
                 $filters,
-                $branch->id,
+                $branchId,
                 $request->user()->canViewInventoryCosts(),
             ),
             'filters' => $filters,
             'warehouses' => $this->warehouses($store),
             'can_view_costs' => $request->user()->canViewInventoryCosts(),
+            'can_aggregate_branches' => $request->user()->canManageBranches(),
             'active_branch_id' => $branch->id,
         ]);
     }
@@ -176,6 +187,7 @@ class InventoryTransferController extends Controller
                 $request->user()->canViewInventoryCosts(),
             ),
             'can_manage_discrepancy' => $request->user()->canManageStoreSettings(),
+            'can_manage_reversal' => $request->user()->canManageStoreSettings(),
             'today' => now()->toDateString(),
         ]);
     }
@@ -244,6 +256,35 @@ class InventoryTransferController extends Controller
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'مغایرت انتقال ثبت شد.']);
+
+        return to_route('inventory-transfers.show', $transfer);
+    }
+
+    public function requestReversal(
+        Request $request,
+        InventoryTransfer $transfer,
+        InventoryTransferService $transfers,
+    ): RedirectResponse {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $store = $this->mainStore();
+        abort_unless((int) $transfer->store_id === (int) $store->id, 404);
+        $branch = app(BranchContextService::class)->active($request->user(), $store);
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:10', 'max:2000'],
+        ]);
+
+        try {
+            $transfers->requestReversal(
+                $transfer,
+                $branch,
+                (string) $validated['reason'],
+                $request->user(),
+            );
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['reversal' => $exception->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'تأیید ابطال انتقال ثبت شد.']);
 
         return to_route('inventory-transfers.show', $transfer);
     }

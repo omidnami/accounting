@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Enums\BranchOpeningStatus;
 use App\Enums\BranchStatus;
 use App\Enums\DocumentType;
+use App\Enums\InventoryDirection;
 use App\Enums\InventoryMovementType;
 use App\Enums\ProductSerialStatus;
 use App\Models\Branch;
@@ -25,6 +26,7 @@ use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\DocumentNumberService;
 use App\Services\Accounting\PostingService;
 use App\Services\Accounting\SettingService;
+use App\Services\Audit\AuditLogService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
@@ -42,6 +44,7 @@ class InventoryTransferService
         private readonly PostingService $posting,
         private readonly DimensionService $dimensions,
         private readonly SettingService $settings,
+        private readonly AuditLogService $audit,
     ) {}
 
     /**
@@ -212,6 +215,14 @@ class InventoryTransferService
             $transfer->recordCostSnapshot(null, $totalCost);
         }
 
+        $this->audit->record(
+            'inventory_transfer_completed',
+            $transfer,
+            [],
+            $this->auditSnapshot($transfer),
+            "انتقال انبار {$transfer->transfer_number}",
+        );
+
         return $this->detailModel($transfer->refresh());
     }
 
@@ -319,6 +330,15 @@ class InventoryTransferService
             $creator,
         );
         $transfer->recordDispatch($entry, $creator);
+        $this->audit->record(
+            'inventory_transfer_dispatched',
+            $transfer,
+            [],
+            $this->auditSnapshot($transfer) + [
+                'journal_entry_id' => $entry->id,
+            ],
+            "ارسال انتقال بین شعب {$transfer->transfer_number}",
+        );
 
         return $this->detailModel($transfer->refresh());
     }
@@ -575,6 +595,20 @@ class InventoryTransferService
                 );
                 $receipt->update(['journal_entry_id' => $entry->id]);
                 $locked->recordReceipt($receiver);
+                $this->audit->record(
+                    'inventory_transfer_received',
+                    $receipt,
+                    [],
+                    [
+                        'transfer_id' => $locked->id,
+                        'receipt_date' => $receipt->receipt_date->toDateString(),
+                        'quantity' => (string) $receipt->quantity,
+                        'total_cost' => (string) $receipt->total_cost,
+                        'status' => $locked->status,
+                        'journal_entry_id' => $entry->id,
+                    ],
+                    "دریافت انتقال بین شعب {$locked->transfer_number}",
+                );
 
                 return $this->detailModel($locked->refresh());
             }, attempts: 3);
@@ -775,9 +809,301 @@ class InventoryTransferService
             }
 
             $locked->recordDiscrepancy($actor);
+            $this->audit->record(
+                'inventory_transfer_discrepancy_recorded',
+                $locked,
+                [],
+                [
+                    'quantity' => $totalQuantity,
+                    'total_cost' => $totalCost,
+                    'reason' => $reason,
+                    'journal_entry_id' => $entry?->id,
+                ],
+                "ثبت مغایرت انتقال بین شعب {$locked->transfer_number}",
+            );
 
             return $this->detailModel($locked->refresh());
         }, attempts: 3);
+    }
+
+    public function requestReversal(
+        InventoryTransfer $transfer,
+        Branch $activeBranch,
+        string $reason,
+        User $actor,
+    ): InventoryTransfer {
+        if (! $actor->canManageStoreSettings()) {
+            throw new DomainException('ابطال انتقال بین شعب نیازمند تأیید مدیر است.');
+        }
+
+        $reason = trim($reason);
+
+        if (mb_strlen($reason) < 10) {
+            throw new DomainException('دلیل ابطال انتقال باید حداقل ۱۰ نویسه باشد.');
+        }
+
+        return DB::transaction(function () use ($transfer, $activeBranch, $reason, $actor): InventoryTransfer {
+            $locked = InventoryTransfer::query()
+                ->whereKey($transfer->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === 'reversed') {
+                return $this->detailModel($locked->refresh());
+            }
+
+            if (! in_array($locked->status, ['in_transit', 'partially_received', 'received'], true)) {
+                throw new DomainException('ابطال این انتقال در وضعیت فعلی مجاز نیست.');
+            }
+
+            $sourceBranchId = (int) $locked->branch_id;
+            $destinationBranchId = (int) $locked->destination_branch_id;
+
+            if (! in_array((int) $activeBranch->id, [$sourceBranchId, $destinationBranchId], true)) {
+                throw new DomainException('تأیید ابطال باید از شعبهٔ مبدأ یا مقصد ثبت شود.');
+            }
+
+            if ($locked->reversal_reason !== null && $locked->reversal_reason !== $reason) {
+                throw new DomainException('دلیل ابطال با درخواست قبلی این انتقال یکسان نیست.');
+            }
+
+            if ($locked->reversal_requested_at === null) {
+                $locked->recordReversalRequest($reason, $actor);
+            }
+
+            $side = (int) $activeBranch->id === $sourceBranchId ? 'source' : 'destination';
+            $approvedAt = $locked->getAttribute("reversal_{$side}_approved_at");
+
+            if ($approvedAt === null) {
+                $locked->approveReversal($side, $actor);
+                $this->audit->record(
+                    'inventory_transfer_reversal_approved',
+                    $locked,
+                    [],
+                    [
+                        'side' => $side,
+                        'reason' => $reason,
+                        'approved_by' => $actor->id,
+                    ],
+                    "تأیید ابطال انتقال بین شعب {$locked->transfer_number} از سمت {$side}",
+                );
+            }
+
+            $locked->refresh();
+
+            if ($locked->reversal_source_approved_at !== null
+                && $locked->reversal_destination_approved_at !== null) {
+                $this->executeReversal($locked, $actor);
+            }
+
+            return $this->detailModel($locked->refresh());
+        }, attempts: 3);
+    }
+
+    private function executeReversal(InventoryTransfer $transfer, User $actor): void
+    {
+        $this->assertReversalChronology($transfer);
+        $oldStatus = $transfer->status;
+        $source = Warehouse::query()->findOrFail($transfer->source_warehouse_id);
+        $receipts = $transfer->receipts()
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($receipts as $receipt) {
+            $movements = InventoryMovement::query()
+                ->where('source_type', $receipt->getMorphClass())
+                ->where('source_id', $receipt->id)
+                ->where('direction', InventoryDirection::In)
+                ->where('movement_type', InventoryMovementType::Transfer)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($movements as $movement) {
+                $batchAllocations = $movement->batchAssignments()
+                    ->get()
+                    ->map(fn ($assignment): array => [
+                        'product_batch_id' => (int) $assignment->product_batch_id,
+                        'quantity' => (string) $assignment->quantity,
+                        'unit_cost' => (string) $assignment->unit_cost,
+                        'total_cost' => (string) $assignment->total_cost,
+                    ])
+                    ->all();
+                $serialIds = $movement->serialAssignments()
+                    ->pluck('product_serial_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->all();
+
+                $this->inventory->issue(
+                    warehouseId: (int) $movement->warehouse_id,
+                    productId: (int) $movement->product_id,
+                    quantity: (string) $movement->quantity,
+                    movementDate: $movement->movement_date->toDateString(),
+                    idempotencyKey: "inventory-transfer:{$transfer->id}:reversal:receipt:{$receipt->id}:movement:{$movement->id}",
+                    movementType: InventoryMovementType::Transfer,
+                    source: $transfer,
+                    createdBy: $actor->id,
+                    reference: $transfer->transfer_number,
+                    description: 'برگشت موجودی دریافت‌شده در ابطال انتقال بین شعب',
+                    serialIds: $serialIds,
+                    batchAllocations: $batchAllocations,
+                    exactTotalCost: (string) $movement->total_cost,
+                    costSourceMovement: $movement,
+                );
+            }
+
+            if ($receipt->journal_entry_id !== null) {
+                $receiptEntry = JournalEntry::query()->find($receipt->journal_entry_id);
+
+                if ($receiptEntry !== null && ! $receiptEntry->reversal()->exists()) {
+                    $this->posting->postReversal($receiptEntry, $actor, [
+                        'description' => "ابطال دریافت انتقال بین شعب {$transfer->transfer_number}",
+                    ]);
+                }
+            }
+        }
+
+        $items = $transfer->items()
+            ->with('sourceMovement')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($items as $item) {
+            $sourceMovement = $item->sourceMovement;
+
+            if ($sourceMovement === null) {
+                throw new DomainException('حرکت مبدأ برای ابطال انتقال پیدا نشد.');
+            }
+
+            $batchAllocations = $sourceMovement->batchAssignments()
+                ->get()
+                ->map(fn ($assignment): array => [
+                    'product_batch_id' => (int) $assignment->product_batch_id,
+                    'quantity' => (string) $assignment->quantity,
+                    'unit_cost' => (string) $assignment->unit_cost,
+                    'total_cost' => (string) $assignment->total_cost,
+                ])
+                ->all();
+            $serialIds = $sourceMovement->serialAssignments()
+                ->pluck('product_serial_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            $this->inventory->receive(
+                warehouseId: $source->id,
+                productId: (int) $item->product_id,
+                quantity: (string) $item->quantity,
+                unitCost: (string) $sourceMovement->unit_cost,
+                movementDate: $sourceMovement->movement_date->toDateString(),
+                idempotencyKey: "inventory-transfer:{$transfer->id}:reversal:item:{$item->id}",
+                movementType: InventoryMovementType::Transfer,
+                source: $transfer,
+                createdBy: $actor->id,
+                reference: $transfer->transfer_number,
+                description: 'برگشت موجودی مبدأ در ابطال انتقال بین شعب',
+                exactTotalCost: (string) $item->total_cost,
+                serialIds: $serialIds,
+                batchAllocations: $batchAllocations,
+                costSourceMovement: $sourceMovement,
+            );
+        }
+
+        $dispatchEntry = $transfer->source_journal_entry_id === null
+            ? null
+            : JournalEntry::query()->find($transfer->source_journal_entry_id);
+
+        if ($dispatchEntry === null) {
+            throw new DomainException('سند ارسال انتقال برای ابطال پیدا نشد.');
+        }
+
+        $reversalEntry = $dispatchEntry->reversal()->exists()
+            ? $dispatchEntry->reversal()->firstOrFail()
+            : $this->posting->postReversal($dispatchEntry, $actor, [
+                'description' => "ابطال انتقال بین شعبه {$transfer->transfer_number}",
+            ]);
+
+        $transfer->recordReversal($reversalEntry, $actor);
+        $this->audit->record(
+            'inventory_transfer_reversed',
+            $transfer,
+            ['status' => $oldStatus],
+            [
+                'status' => 'reversed',
+                'reason' => $transfer->reversal_reason,
+                'reversal_journal_entry_id' => $reversalEntry->id,
+            ],
+            "ابطال انتقال بین شعبه {$transfer->transfer_number}",
+        );
+    }
+
+    private function assertReversalChronology(InventoryTransfer $transfer): void
+    {
+        $receiptIds = $transfer->receipts()->pluck('id')->all();
+        $sourceMovements = InventoryMovement::query()
+            ->where('source_type', $transfer->getMorphClass())
+            ->where('source_id', $transfer->id)
+            ->where('direction', InventoryDirection::Out)
+            ->where('movement_type', InventoryMovementType::Transfer)
+            ->get();
+
+        foreach ($sourceMovements as $movement) {
+            $laterExists = InventoryMovement::query()
+                ->where('warehouse_id', $movement->warehouse_id)
+                ->where('product_id', $movement->product_id)
+                ->where('id', '!=', $movement->id)
+                ->where(function ($query) use ($movement): void {
+                    $query->whereDate('movement_date', '>', $movement->movement_date)
+                        ->orWhere(function ($query) use ($movement): void {
+                            $query->whereDate('movement_date', $movement->movement_date)
+                                ->where('id', '>', $movement->id);
+                        });
+                })
+                ->where(function ($query) use ($transfer): void {
+                    $query->whereNull('source_type')
+                        ->orWhere('source_type', '!=', $transfer->getMorphClass())
+                        ->orWhereNull('source_id')
+                        ->orWhere('source_id', '!=', $transfer->id);
+                })
+                ->exists();
+
+            if ($laterExists) {
+                throw new DomainException('ابطال انتقال فقط زمانی مجاز است که برای کالاهای آن در مبدأ گردش بعدی ثبت نشده باشد.');
+            }
+        }
+
+        $receiptMovements = InventoryMovement::query()
+            ->where('source_type', InventoryTransferReceipt::class)
+            ->whereIn('source_id', $receiptIds)
+            ->where('direction', InventoryDirection::In)
+            ->where('movement_type', InventoryMovementType::Transfer)
+            ->get();
+
+        foreach ($receiptMovements as $movement) {
+            $laterExists = InventoryMovement::query()
+                ->where('warehouse_id', $movement->warehouse_id)
+                ->where('product_id', $movement->product_id)
+                ->where('id', '!=', $movement->id)
+                ->where(function ($query) use ($movement): void {
+                    $query->whereDate('movement_date', '>', $movement->movement_date)
+                        ->orWhere(function ($query) use ($movement): void {
+                            $query->whereDate('movement_date', $movement->movement_date)
+                                ->where('id', '>', $movement->id);
+                        });
+                })
+                ->where(function ($query) use ($receiptIds): void {
+                    $query->whereNull('source_type')
+                        ->orWhere('source_type', '!=', InventoryTransferReceipt::class)
+                        ->orWhereNull('source_id')
+                        ->orWhereNotIn('source_id', $receiptIds);
+                })
+                ->exists();
+
+            if ($laterExists) {
+                throw new DomainException('ابطال انتقال فقط زمانی مجاز است که برای کالاهای دریافت‌شده در مقصد گردش بعدی ثبت نشده باشد.');
+            }
+        }
     }
 
     private function postDiscrepancyEntry(
@@ -832,16 +1158,17 @@ class InventoryTransferService
     public function paginate(
         Store $store,
         array $filters,
-        int $branchId,
+        ?int $branchId,
         bool $includeCosts,
     ): LengthAwarePaginator {
         $status = $filters['status'] ?? null;
 
         return InventoryTransfer::query()
             ->where('store_id', $store->id)
-            ->where(fn ($query) => $query
-                ->where('branch_id', $branchId)
-                ->orWhere('destination_branch_id', $branchId))
+            ->when($branchId !== null, fn ($query) => $query
+                ->where(fn ($query) => $query
+                    ->where('branch_id', $branchId)
+                    ->orWhere('destination_branch_id', $branchId)))
             ->with([
                 'sourceBranch:id,code,name',
                 'sourceWarehouse:id,code,name',
@@ -912,6 +1239,10 @@ class InventoryTransferService
             'dispatcher',
             'receiver',
             'sourceJournalEntry',
+            'reversalRequester',
+            'reversalSourceApprover',
+            'reversalDestinationApprover',
+            'reversalJournalEntry',
             'receipts.items',
             'discrepancies',
         ]);
@@ -920,7 +1251,7 @@ class InventoryTransferService
     /**
      * @return array<string, mixed>
      */
-    private function row(InventoryTransfer $transfer, int $activeBranchId, bool $includeCosts): array
+    private function row(InventoryTransfer $transfer, ?int $activeBranchId, bool $includeCosts): array
     {
         $items = $transfer->items->map(function (InventoryTransferItem $item) use ($includeCosts): array {
             $row = [
@@ -969,6 +1300,26 @@ class InventoryTransferService
             'dispatcher' => $transfer->dispatcher?->name,
             'receiver' => $transfer->receiver?->name,
             'source_journal_entry_id' => $transfer->source_journal_entry_id,
+            'active_branch_side' => (int) $transfer->branch_id === $activeBranchId
+                ? 'source'
+                : ((int) $transfer->destination_branch_id === $activeBranchId ? 'destination' : null),
+            'reversal_requested_at' => $transfer->reversal_requested_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->reversal_requested_at)->toDateTimeString(),
+            'reversal_requested_by' => $transfer->reversalRequester?->name,
+            'reversal_reason' => $transfer->reversal_reason,
+            'reversal_source_approved_at' => $transfer->reversal_source_approved_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->reversal_source_approved_at)->toDateTimeString(),
+            'reversal_source_approved_by' => $transfer->reversalSourceApprover?->name,
+            'reversal_destination_approved_at' => $transfer->reversal_destination_approved_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->reversal_destination_approved_at)->toDateTimeString(),
+            'reversal_destination_approved_by' => $transfer->reversalDestinationApprover?->name,
+            'reversed_at' => $transfer->reversed_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->reversed_at)->toDateTimeString(),
+            'reversal_journal_entry_id' => $transfer->reversal_journal_entry_id,
             'can_receive' => (int) $transfer->destination_branch_id === $activeBranchId
                 && in_array($transfer->status, ['in_transit', 'partially_received'], true),
             'can_record_discrepancy' => (int) $transfer->destination_branch_id === $activeBranchId
@@ -996,8 +1347,26 @@ class InventoryTransferService
             'partially_received' => 'دریافت جزئی',
             'received' => 'دریافت‌شده',
             'discrepancy' => 'دارای مغایرت',
+            'reversed' => 'ابطال‌شده',
             default => 'ثبت‌شده',
         };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function auditSnapshot(InventoryTransfer $transfer): array
+    {
+        return [
+            'status' => $transfer->status,
+            'source_branch_id' => (int) $transfer->branch_id,
+            'destination_branch_id' => (int) $transfer->destination_branch_id,
+            'source_warehouse_id' => (int) $transfer->source_warehouse_id,
+            'destination_warehouse_id' => (int) $transfer->destination_warehouse_id,
+            'quantity' => $transfer->quantity === null ? null : (string) $transfer->quantity,
+            'total_cost' => $transfer->total_cost === null ? null : (string) $transfer->total_cost,
+            'transfer_date' => $transfer->transfer_date->toDateString(),
+        ];
     }
 
     /**

@@ -175,6 +175,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-transfers.receive');
     Route::post('inventory/transfers/{transfer}/discrepancy', [InventoryTransferController::class, 'recordDiscrepancy'])
         ->name('inventory-transfers.discrepancy');
+    Route::post('inventory/transfers/{transfer}/reversal', [InventoryTransferController::class, 'requestReversal'])
+        ->name('inventory-transfers.reversal');
     Route::patch('active-branch', [ActiveBranchController::class, 'update'])
         ->name('branches.switch');
     Route::resource('warehouses', WarehouseController::class)

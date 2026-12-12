@@ -17,6 +17,7 @@ import {
     discrepancy as recordDiscrepancy,
     index as transfersIndex,
     receive as receiveTransfer,
+    reversal as requestReversal,
 } from '@/routes/inventory-transfers';
 
 type TransferItem = {
@@ -58,6 +59,16 @@ const props = defineProps<{
         receiver: string | null;
         can_receive: boolean;
         can_record_discrepancy: boolean;
+        active_branch_side: 'source' | 'destination' | null;
+        reversal_requested_at: string | null;
+        reversal_requested_by: string | null;
+        reversal_reason: string | null;
+        reversal_source_approved_at: string | null;
+        reversal_source_approved_by: string | null;
+        reversal_destination_approved_at: string | null;
+        reversal_destination_approved_by: string | null;
+        reversed_at: string | null;
+        reversal_journal_entry_id: number | null;
         total_cost?: string | null;
         receipts: Array<{
             id: number;
@@ -75,6 +86,7 @@ const props = defineProps<{
         }>;
     };
     can_manage_discrepancy: boolean;
+    can_manage_reversal: boolean;
     today: string;
 }>();
 
@@ -110,12 +122,16 @@ const refreshReceiveForm = () => {
     receiveForm.notes = '';
     receiveForm.submission_token = crypto.randomUUID();
     receiveForm.clearErrors();
+    reversalForm.reason = props.transfer.reversal_reason ?? '';
 };
-watch(() => props.transfer, refreshReceiveForm, { deep: true });
 const discrepancyForm = useForm({
     discrepancy_date: props.today,
     reason: '',
 });
+const reversalForm = useForm({
+    reason: props.transfer.reversal_reason ?? '',
+});
+watch(() => props.transfer, refreshReceiveForm, { deep: true });
 const receiveError = computed(
     () => (receiveForm.errors as Record<string, string>).receive,
 );
@@ -124,6 +140,25 @@ const receiveItemsError = computed(
 );
 const discrepancyError = computed(
     () => (discrepancyForm.errors as Record<string, string>).discrepancy,
+);
+const reversalError = computed(
+    () => (reversalForm.errors as Record<string, string>).reversal,
+);
+const canApproveReversal = computed(
+    () =>
+        props.can_manage_reversal &&
+        ['in_transit', 'partially_received', 'received'].includes(
+            props.transfer.status,
+        ) &&
+        props.transfer.active_branch_side !== null &&
+        (props.transfer.active_branch_side === 'source'
+            ? props.transfer.reversal_source_approved_at === null
+            : props.transfer.reversal_destination_approved_at === null),
+);
+const reversalPending = computed(
+    () =>
+        props.transfer.reversal_requested_at !== null &&
+        props.transfer.status !== 'reversed',
 );
 const lineError = (index: number) =>
     (receiveForm.errors as Record<string, string | undefined>)[
@@ -137,6 +172,11 @@ const submitReceive = () => {
 };
 const submitDiscrepancy = () => {
     discrepancyForm.post(recordDiscrepancy(props.transfer.id).url, {
+        preserveScroll: true,
+    });
+};
+const submitReversal = () => {
+    reversalForm.post(requestReversal(props.transfer.id).url, {
         preserveScroll: true,
     });
 };
@@ -482,6 +522,129 @@ defineOptions({
                 </p>
                 <p class="mt-1 text-muted-foreground">{{ row.reason }}</p>
             </div>
+        </section>
+
+        <section
+            v-if="transfer.status === 'reversed'"
+            class="rounded-2xl border border-red-500/20 bg-red-500/5 p-5 text-sm sm:p-6"
+        >
+            <h2 class="flex items-center gap-2 font-black text-red-800">
+                <CircleAlert class="size-4" /> این انتقال ابطال شده است
+            </h2>
+            <p class="mt-2 text-xs text-muted-foreground">
+                تاریخ ابطال:
+                {{
+                    transfer.reversed_at
+                        ? formatDate(transfer.reversed_at.slice(0, 10))
+                        : '—'
+                }}
+                <span v-if="transfer.reversal_journal_entry_id">
+                    — سند معکوس:
+                    {{ transfer.reversal_journal_entry_id }}
+                </span>
+            </p>
+        </section>
+
+        <section
+            v-else-if="reversalPending || canApproveReversal"
+            class="rounded-2xl border border-orange-500/20 bg-orange-500/5 p-5 text-xs sm:p-6"
+        >
+            <h2
+                class="mb-2 flex items-center gap-2 text-sm font-black text-orange-800"
+            >
+                <CircleAlert class="size-4" /> ابطال کنترل‌شدهٔ انتقال
+            </h2>
+            <p class="text-muted-foreground">
+                ابطال پس از ارسال فقط با تأیید مدیر شعبهٔ مبدأ و مقصد و از طریق
+                سند معکوس انجام می‌شود. تا زمانی که کالا در مقصد مصرف نشده باشد
+                قابل اجرا است.
+            </p>
+            <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                <div class="rounded-xl border bg-card px-3 py-2">
+                    <p class="font-bold text-muted-foreground">
+                        تأیید شعبهٔ مبدأ
+                    </p>
+                    <p class="mt-1">
+                        {{
+                            transfer.reversal_source_approved_at
+                                ? `${transfer.reversal_source_approved_by ?? 'مدیر'} — ${formatDate(transfer.reversal_source_approved_at.slice(0, 10))}`
+                                : 'در انتظار'
+                        }}
+                    </p>
+                </div>
+                <div class="rounded-xl border bg-card px-3 py-2">
+                    <p class="font-bold text-muted-foreground">
+                        تأیید شعبهٔ مقصد
+                    </p>
+                    <p class="mt-1">
+                        {{
+                            transfer.reversal_destination_approved_at
+                                ? `${transfer.reversal_destination_approved_by ?? 'مدیر'} — ${formatDate(transfer.reversal_destination_approved_at.slice(0, 10))}`
+                                : 'در انتظار'
+                        }}
+                    </p>
+                </div>
+            </div>
+            <p
+                v-if="transfer.reversal_reason"
+                class="mt-3 rounded-xl bg-card px-3 py-2"
+            >
+                <span class="font-bold">دلیل: </span>
+                {{ transfer.reversal_reason }}
+            </p>
+            <p
+                v-if="
+                    transfer.reversal_source_approved_at &&
+                    transfer.reversal_destination_approved_at
+                "
+                class="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-emerald-800"
+            >
+                هر دو شعبه تأیید کرده‌اند؛ سند معکوس در حال ثبت است.
+            </p>
+            <form
+                v-if="canApproveReversal"
+                class="mt-3 space-y-2"
+                @submit.prevent="submitReversal"
+            >
+                <textarea
+                    v-model="reversalForm.reason"
+                    rows="2"
+                    class="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+                    :readonly="reversalPending"
+                    placeholder="دلیل ابطال (حداقل ۱۰ نویسه)"
+                />
+                <InputError :message="reversalForm.errors.reason" />
+                <div
+                    v-if="reversalError"
+                    class="rounded-xl bg-red-500/10 p-3 text-red-700"
+                >
+                    {{ reversalError }}
+                </div>
+                <Button
+                    type="submit"
+                    variant="outline"
+                    class="rounded-xl border-orange-500/30 text-orange-800"
+                    :disabled="reversalForm.processing"
+                >
+                    {{
+                        reversalPending
+                            ? 'تأیید ابطال از این شعبه'
+                            : 'درخواست و تأیید ابطال از این شعبه'
+                    }}
+                </Button>
+            </form>
+            <p
+                v-else-if="reversalPending && transfer.active_branch_side"
+                class="mt-3 font-semibold text-orange-800"
+            >
+                تأیید این شعبه ثبت شده است؛ تأیید شعبهٔ دیگر لازم است.
+            </p>
+            <p
+                v-else-if="reversalPending"
+                class="mt-3 font-semibold text-orange-800"
+            >
+                برای ثبت تأیید، شعبهٔ فعال را به مبدأ یا مقصد تغییر دهید.
+            </p>
         </section>
     </div>
 </template>

@@ -62,7 +62,12 @@ const props = defineProps<{
         total: number;
         links: Array<{ url: string | null; label: string; active: boolean }>;
     };
-    filters: { warehouse_id: number | null; status: string | null };
+    filters: {
+        warehouse_id: number | null;
+        status: string | null;
+        branch_scope: 'active' | 'all';
+    };
+    can_aggregate_branches: boolean;
     active_branch_id: number;
     warehouses: Array<{
         id: number;
@@ -76,6 +81,7 @@ const props = defineProps<{
 const filters = reactive({
     warehouse_id: props.filters.warehouse_id?.toString() ?? '',
     status: props.filters.status ?? '',
+    branch_scope: props.filters.branch_scope,
 });
 const quantity = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 });
 const money = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
@@ -91,6 +97,7 @@ const applyFilters = () => {
         {
             warehouse_id: filters.warehouse_id || undefined,
             status: filters.status || undefined,
+            branch_scope: filters.branch_scope === 'all' ? 'all' : undefined,
         },
         { preserveState: true, preserveScroll: true, replace: true },
     );
@@ -150,7 +157,13 @@ defineOptions({
                     <Link
                         :href="
                             transfersIndex({
-                                query: { status: 'open_transit' },
+                                query: {
+                                    status: 'open_transit',
+                                    branch_scope:
+                                        filters.branch_scope === 'all'
+                                            ? 'all'
+                                            : undefined,
+                                },
                             })
                         "
                     >
@@ -184,6 +197,14 @@ defineOptions({
                 </option>
             </select>
             <select
+                v-if="can_aggregate_branches"
+                v-model="filters.branch_scope"
+                class="h-10 rounded-xl border bg-background px-3 text-sm"
+            >
+                <option value="active">شعبهٔ فعال</option>
+                <option value="all">همهٔ شعب</option>
+            </select>
+            <select
                 v-model="filters.status"
                 class="h-10 rounded-xl border bg-background px-3 text-sm"
             >
@@ -195,6 +216,7 @@ defineOptions({
                 <option value="partially_received">دریافت جزئی</option>
                 <option value="received">دریافت‌شده</option>
                 <option value="discrepancy">دارای مغایرت</option>
+                <option value="reversed">ابطال‌شده</option>
                 <option value="posted">ثبت‌شده</option>
             </select>
             <Button type="submit" class="h-10 rounded-xl">

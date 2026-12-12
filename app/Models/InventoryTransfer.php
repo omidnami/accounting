@@ -15,6 +15,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable $transfer_date
  * @property CarbonImmutable|null $dispatched_at
  * @property CarbonImmutable|null $received_at
+ * @property CarbonImmutable|null $reversal_requested_at
+ * @property CarbonImmutable|null $reversal_source_approved_at
+ * @property CarbonImmutable|null $reversal_destination_approved_at
+ * @property CarbonImmutable|null $reversed_at
  * @property string $status
  * @property int|null $destination_branch_id
  * @property-read Collection<int, InventoryTransferReceipt> $receipts
@@ -49,6 +53,15 @@ class InventoryTransfer extends Model
         'received_at',
         'received_by',
         'source_journal_entry_id',
+        'reversal_requested_at',
+        'reversal_requested_by',
+        'reversal_reason',
+        'reversal_source_approved_at',
+        'reversal_source_approved_by',
+        'reversal_destination_approved_at',
+        'reversal_destination_approved_by',
+        'reversed_at',
+        'reversal_journal_entry_id',
         'idempotency_key',
         'idempotency_request_hash',
         'created_by',
@@ -60,6 +73,10 @@ class InventoryTransfer extends Model
             'transfer_date' => 'immutable_date',
             'dispatched_at' => 'immutable_datetime',
             'received_at' => 'immutable_datetime',
+            'reversal_requested_at' => 'immutable_datetime',
+            'reversal_source_approved_at' => 'immutable_datetime',
+            'reversal_destination_approved_at' => 'immutable_datetime',
+            'reversed_at' => 'immutable_datetime',
             'quantity' => 'decimal:3',
             'unit_cost' => 'decimal:4',
             'total_cost' => 'decimal:2',
@@ -152,6 +169,30 @@ class InventoryTransfer extends Model
         return $this->belongsTo(JournalEntry::class, 'source_journal_entry_id');
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function reversalRequester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reversal_requested_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function reversalSourceApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reversal_source_approved_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function reversalDestinationApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reversal_destination_approved_by');
+    }
+
+    /** @return BelongsTo<JournalEntry, $this> */
+    public function reversalJournalEntry(): BelongsTo
+    {
+        return $this->belongsTo(JournalEntry::class, 'reversal_journal_entry_id');
+    }
+
     /** @return HasMany<InventoryTransferReceipt, $this> */
     public function receipts(): HasMany
     {
@@ -211,6 +252,61 @@ class InventoryTransfer extends Model
             $this->forceFill([
                 'status' => 'discrepancy',
                 'received_at' => now(),
+                'received_by' => $actor->id,
+            ])->save();
+        } finally {
+            $this->completionAuthorized = false;
+        }
+
+        return $this;
+    }
+
+    public function recordReversalRequest(string $reason, User $actor): self
+    {
+        $this->completionAuthorized = true;
+
+        try {
+            $this->forceFill([
+                'reversal_requested_at' => now(),
+                'reversal_requested_by' => $actor->id,
+                'reversal_reason' => $reason,
+            ])->save();
+        } finally {
+            $this->completionAuthorized = false;
+        }
+
+        return $this;
+    }
+
+    public function approveReversal(string $side, User $actor): self
+    {
+        if (! in_array($side, ['source', 'destination'], true)) {
+            throw new DomainException('سمت تأیید ابطال انتقال معتبر نیست.');
+        }
+
+        $this->completionAuthorized = true;
+
+        try {
+            $this->forceFill([
+                "reversal_{$side}_approved_at" => now(),
+                "reversal_{$side}_approved_by" => $actor->id,
+            ])->save();
+        } finally {
+            $this->completionAuthorized = false;
+        }
+
+        return $this;
+    }
+
+    public function recordReversal(JournalEntry $entry, User $actor): self
+    {
+        $this->completionAuthorized = true;
+
+        try {
+            $this->forceFill([
+                'status' => 'reversed',
+                'reversed_at' => now(),
+                'reversal_journal_entry_id' => $entry->id,
                 'received_by' => $actor->id,
             ])->save();
         } finally {

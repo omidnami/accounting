@@ -5,6 +5,7 @@ namespace App\Services\Branches;
 use App\Enums\BranchOpeningStatus;
 use App\Enums\BranchStatus;
 use App\Models\Branch;
+use App\Models\InventoryTransfer;
 use App\Models\OpeningBatch;
 use App\Models\Store;
 use App\Models\User;
@@ -203,6 +204,16 @@ class BranchManagementService
 
         if ($branch->users()->exists()) {
             throw new DomainException('ابتدا کارمندان این شعبه را به شعبهٔ دیگری منتقل کنید.');
+        }
+
+        if (InventoryTransfer::query()
+            ->whereIn('status', ['in_transit', 'partially_received'])
+            ->where(function ($query) use ($branch): void {
+                $query->where('branch_id', $branch->id)
+                    ->orWhere('destination_branch_id', $branch->id);
+            })
+            ->exists()) {
+            throw new DomainException('شعبه دارای انتقال در راه یا دریافت جزئی است و قابل غیرفعال‌سازی نیست.');
         }
 
         $activeBranches = Branch::query()

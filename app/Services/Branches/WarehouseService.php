@@ -189,6 +189,16 @@ class WarehouseService
             return;
         }
 
+        if (InventoryTransfer::query()
+            ->whereIn('status', ['in_transit', 'partially_received'])
+            ->where(function ($query) use ($warehouse): void {
+                $query->where('source_warehouse_id', $warehouse->id)
+                    ->orWhere('destination_warehouse_id', $warehouse->id);
+            })
+            ->exists()) {
+            throw new DomainException('انبار دارای انتقال در راه یا دریافت جزئی است و قابل غیرفعال‌سازی نیست.');
+        }
+
         $otherActive = Warehouse::query()
             ->where('branch_id', $branch->id)
             ->where('is_active', true)

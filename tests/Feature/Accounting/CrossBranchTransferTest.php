@@ -21,12 +21,15 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Branches\BranchContextService;
+use App\Services\Branches\BranchManagementService;
 use App\Services\Branches\BranchValuationService;
+use App\Services\Branches\WarehouseService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\InventoryTransferService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Database\Seeders\StoreSeeder;
+use Inertia\Testing\AssertableInertia as Assert;
 
 /**
  * @return array{
@@ -150,7 +153,12 @@ it('dispatches cross-branch inventory to goods in transit and receives it at des
         ->and($dispatchLine->dimensions()->where('dimension_value_id', $branchValue->id)->exists())->toBeTrue()
         ->and($inTransitRows)->toHaveCount(1)
         ->and($inTransitRows[0]['source_branch']['id'])->toBe($context['sourceBranch']->id)
-        ->and($inTransitRows[0]['items'][0]['remaining_quantity'])->toBe('4.000');
+        ->and($inTransitRows[0]['items'][0]['remaining_quantity'])->toBe('4.000')
+        ->and(DB::table('audit_logs')
+            ->where('event', 'inventory_transfer_dispatched')
+            ->where('auditable_type', InventoryTransfer::class)
+            ->where('auditable_id', $transfer->id)
+            ->exists())->toBeTrue();
 
     $item = $transfer->items()->firstOrFail();
     $received = app(InventoryTransferService::class)->receive(
@@ -185,6 +193,11 @@ it('dispatches cross-branch inventory to goods in transit and receives it at des
         ->and((int) $receiptEntry->branch_id)->toBe($context['destinationBranch']->id)
         ->and($receiptTransitLine->dimensions()
             ->where('dimension_value_id', $branchValue->id)
+            ->exists())->toBeTrue()
+        ->and(DB::table('audit_logs')
+            ->where('event', 'inventory_transfer_received')
+            ->where('auditable_type', $receipt->getMorphClass())
+            ->where('auditable_id', $receipt->id)
             ->exists())->toBeTrue();
 
     $repeat = app(InventoryTransferService::class)->receive(
@@ -433,7 +446,12 @@ it('records a controlled discrepancy for the remaining goods in transit', functi
     expect($resolved->status)->toBe('discrepancy')
         ->and($resolved->discrepancies)->toHaveCount(1)
         ->and((string) $loss)->toBe('200')
-        ->and((string) $transitAfterDiscrepancy)->toBe('0');
+        ->and((string) $transitAfterDiscrepancy)->toBe('0')
+        ->and(DB::table('audit_logs')
+            ->where('event', 'inventory_transfer_discrepancy_recorded')
+            ->where('auditable_type', InventoryTransfer::class)
+            ->where('auditable_id', $transfer->id)
+            ->exists())->toBeTrue();
 });
 
 it('requires the receiver to be on the destination branch', function () {
@@ -888,4 +906,382 @@ it('accepts zero lines as a skipped partial receipt and reports all open in-tran
             $context['destinationBranch']->id,
             false,
         )->items())->toBe([]);
+});
+
+it('reverses a partially received transfer with approvals from both branches', function () {
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-REVERSAL',
+        'name' => 'کالای ابطال انتقال',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 5,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-reversal-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '5']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $item = $transfer->items()->firstOrFail();
+    app(InventoryTransferService::class)->receive(
+        $transfer,
+        [['transfer_item_id' => $item->id, 'quantity' => '2']],
+        $context['fiscalYear']->starts_on->toDateString(),
+        $context['manager'],
+        'cross-reversal-receive',
+    );
+    $receipt = $transfer->receipts()->firstOrFail();
+    $this->actingAs($context['manager']);
+    $reason = 'ابطال انتقال به دلیل توقف عملیات شعبه مقصد';
+
+    $first = app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['sourceBranch'],
+        $reason,
+        $context['manager'],
+    );
+
+    expect($first->status)->toBe('partially_received')
+        ->and($first->reversal_requested_at)->not->toBeNull()
+        ->and($first->reversal_source_approved_at)->not->toBeNull()
+        ->and($first->reversal_destination_approved_at)->toBeNull()
+        ->and($first->reversed_at)->toBeNull();
+
+    app(BranchContextService::class)->switch($context['manager'], $context['destinationBranch']);
+
+    $second = app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['destinationBranch'],
+        $reason,
+        $context['manager'],
+    );
+    $sourceBalance = InventoryBalance::query()
+        ->where('warehouse_id', $context['sourceWarehouse']->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $destinationBalance = InventoryBalance::query()
+        ->where('warehouse_id', $context['destinationWarehouse']->id)
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+    $transitAccount = Account::query()
+        ->where('store_id', $context['store']->id)
+        ->where('code', '1109')
+        ->firstOrFail();
+    $transitNet = JournalEntryLine::query()
+        ->where('account_id', $transitAccount->id)
+        ->whereHas('journalEntry', fn ($query) => $query->where('status', JournalEntryStatus::Posted))
+        ->selectRaw('COALESCE(SUM(debit - credit), 0) AS net')
+        ->value('net');
+    $dispatchEntry = JournalEntry::query()->findOrFail($second->source_journal_entry_id);
+    $receiptEntry = JournalEntry::query()->findOrFail($receipt->journal_entry_id);
+
+    expect($second->status)->toBe('reversed')
+        ->and($second->reversed_at)->not->toBeNull()
+        ->and($second->reversal_journal_entry_id)->not->toBeNull()
+        ->and($sourceBalance->quantity)->toBe('5.000')
+        ->and($destinationBalance->quantity)->toBe('0.000')
+        ->and((string) $transitNet)->toBe('0')
+        ->and($dispatchEntry->reversal()->exists())->toBeTrue()
+        ->and($receiptEntry->reversal()->exists())->toBeTrue()
+        ->and(DB::table('audit_logs')
+            ->where('event', 'inventory_transfer_reversal_approved')
+            ->where('auditable_type', InventoryTransfer::class)
+            ->where('auditable_id', $transfer->id)
+            ->count())->toBe(2)
+        ->and(DB::table('audit_logs')
+            ->where('event', 'inventory_transfer_reversed')
+            ->where('auditable_type', InventoryTransfer::class)
+            ->where('auditable_id', $transfer->id)
+            ->exists())->toBeTrue();
+});
+
+it('lets managers view aggregate transfer reports and forbids non-managers', function () {
+    $this->withoutVite();
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-AGGREGATE',
+        'name' => 'کالای گزارش تجمیعی انتقال',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-aggregate-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $otherBranch = Branch::query()->create([
+        'store_id' => $context['store']->id,
+        'code' => 'CROSS-REPORT-OTHER',
+        'name' => 'شعبه گزارش دیگر',
+        'is_default' => false,
+        'is_active' => true,
+    ]);
+    app(BranchContextService::class)->switch($context['manager'], $otherBranch);
+
+    $this->actingAs($context['manager'])
+        ->get(route('inventory-transfers.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('inventory/transfers/Index')
+            ->where('filters.branch_scope', 'active')
+            ->where('can_aggregate_branches', true)
+            ->where('transfers.total', 0));
+
+    $this->actingAs($context['manager'])
+        ->get(route('inventory-transfers.index', ['branch_scope' => 'all']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.branch_scope', 'all')
+            ->where('transfers.total', 1));
+
+    $accountant = User::factory()->create();
+    $accountant->forceFill([
+        'role' => UserRole::Accountant,
+        'branch_id' => $context['sourceBranch']->id,
+        'email_verified_at' => now(),
+    ])->save();
+
+    $this->actingAs($accountant)
+        ->get(route('inventory-transfers.index', ['branch_scope' => 'all']))
+        ->assertForbidden();
+});
+
+it('requires manager authorization and both branch approvals on the reversal endpoint', function () {
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-REVERSAL-HTTP',
+        'name' => 'کالای ابطال از مسیر HTTP',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-reversal-http-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $accountant = User::factory()->create();
+    $accountant->forceFill([
+        'role' => UserRole::Accountant,
+        'branch_id' => $context['sourceBranch']->id,
+        'email_verified_at' => now(),
+    ])->save();
+    $payload = ['reason' => 'ابطال انتقال از مسیر کنترل‌شده HTTP'];
+
+    $this->actingAs($accountant)
+        ->post(route('inventory-transfers.reversal', $transfer), $payload)
+        ->assertForbidden();
+
+    $this->actingAs($context['manager'])
+        ->post(route('inventory-transfers.reversal', $transfer), $payload)
+        ->assertRedirect(route('inventory-transfers.show', $transfer))
+        ->assertSessionHasNoErrors();
+
+    expect($transfer->refresh()->reversal_source_approved_at)->not->toBeNull()
+        ->and($transfer->reversal_destination_approved_at)->toBeNull()
+        ->and($transfer->status)->toBe('in_transit');
+
+    app(BranchContextService::class)->switch($context['manager'], $context['destinationBranch']);
+
+    $this->actingAs($context['manager'])
+        ->post(route('inventory-transfers.reversal', $transfer), $payload)
+        ->assertRedirect(route('inventory-transfers.show', $transfer))
+        ->assertSessionHasNoErrors();
+
+    expect($transfer->refresh()->status)->toBe('reversed');
+});
+
+it('restores serials to the source branch when an in-transit transfer is reversed', function () {
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-REVERSAL-SERIAL',
+        'name' => 'کالای سریال‌دار ابطال',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+        'track_serials' => true,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-reversal-serial-opening',
+        movementType: InventoryMovementType::Opening,
+        serialNumbers: ['CROSS-REVERSAL-SN'],
+    );
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $reason = 'ابطال انتقال سریال‌دار در مسیر';
+
+    app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['sourceBranch'],
+        $reason,
+        $context['manager'],
+    );
+    app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['destinationBranch'],
+        $reason,
+        $context['manager'],
+    );
+    $serial = ProductSerial::query()
+        ->where('product_id', $product->id)
+        ->firstOrFail();
+
+    expect($transfer->refresh()->status)->toBe('reversed')
+        ->and($serial->status)->toBe(ProductSerialStatus::Available)
+        ->and((int) $serial->warehouse_id)->toBe((int) $context['sourceWarehouse']->id);
+});
+
+it('blocks reversal when later stock movement exists for the transferred product', function () {
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-REVERSAL-LATER',
+        'name' => 'کالای دارای گردش بعدی',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    $inventory = app(InventoryService::class);
+    $inventory->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 2,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-later-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $inventory->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 110,
+        movementDate: $context['fiscalYear']->starts_on->addDay()->toDateString(),
+        idempotencyKey: 'cross-later-purchase',
+        movementType: InventoryMovementType::Purchase,
+    );
+    $reason = 'ابطال انتقال با وجود گردش بعدی کالا';
+    app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['sourceBranch'],
+        $reason,
+        $context['manager'],
+    );
+
+    expect(fn () => app(InventoryTransferService::class)->requestReversal(
+        $transfer,
+        $context['destinationBranch'],
+        $reason,
+        $context['manager'],
+    ))->toThrow(DomainException::class);
+
+    $transfer->refresh();
+
+    expect($transfer->status)->toBe('in_transit')
+        ->and($transfer->reversal_destination_approved_at)->toBeNull();
+});
+
+it('blocks deactivating a destination branch or warehouse while a transfer is open', function () {
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-DEACTIVATE',
+        'name' => 'کالای کنترل غیرفعال‌سازی',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 1,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-deactivate-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+
+    expect(fn () => app(WarehouseService::class)->setActive(
+        $context['destinationWarehouse'],
+        false,
+        $context['manager'],
+    ))->toThrow(DomainException::class)
+        ->and(fn () => app(BranchManagementService::class)->updateStatus(
+            $context['destinationBranch'],
+            false,
+        ))->toThrow(DomainException::class);
 });
