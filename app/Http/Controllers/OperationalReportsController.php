@@ -90,6 +90,7 @@ class OperationalReportsController extends Controller
                 'name' => $branch->name,
                 'code' => $branch->code,
             ])->values()->all(),
+            'can_aggregate_branches' => $request->user()->canManageBranches(),
             'parties' => $parties->map(fn (Party $party): array => [
                 'id' => $party->id,
                 'code' => $party->code,

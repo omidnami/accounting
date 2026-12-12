@@ -146,6 +146,7 @@ class FinancialReportsController extends Controller
                 'name' => $branch->name,
                 'code' => $branch->code,
             ])->values()->all(),
+            'can_aggregate_branches' => $request->user()->canManageBranches(),
             'accounts' => $accounts,
             'dimensionTypes' => $dimensionTypes,
             'trialBalance' => $trialBalance->report($store->id, $from, $to, $branchId, $dimensionTypeId, $dimensionValueId),

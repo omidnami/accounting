@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
+    BookOpen,
     Building2,
     CheckCircle2,
     MapPin,
@@ -227,6 +228,22 @@ defineOptions({
                 </p>
 
                 <div class="mt-5 flex flex-wrap gap-2">
+                    <Button
+                        v-if="branch.opening_status === 'pending'"
+                        as-child
+                        variant="outline"
+                        size="sm"
+                    >
+                        <Link
+                            :href="
+                                openingBatches({
+                                    query: { branch_id: branch.id },
+                                })
+                            "
+                        >
+                            <BookOpen class="size-3.5" /> ثبت افتتاحیه
+                        </Link>
+                    </Button>
                     <Button as-child variant="outline" size="sm">
                         <Link :href="branchSettings(branch.id)">
                             <Settings2 class="size-3.5" /> تنظیمات

@@ -33,6 +33,7 @@ class TaxReportController extends Controller
             'direction' => ['nullable', Rule::in(['sales', 'purchase'])],
             'invoice_page' => ['nullable', 'integer', 'min:1'],
             'line_page' => ['nullable', 'integer', 'min:1'],
+            'branch_scope' => ['nullable', 'string', 'in:active,all'],
         ]);
         $from = $validated['from'] ?? $fiscalYear->starts_on->toDateString();
         $to = $validated['to'] ?? $fiscalYear->ends_on->toDateString();
@@ -43,23 +44,39 @@ class TaxReportController extends Controller
             throw ValidationException::withMessages(['to' => $exception->getMessage()]);
         }
 
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'گزارش تجمیعی همهٔ شعبه‌ها فقط برای مدیر مجاز است.');
+        }
+
+        $allowedBranches = $branches->allowedBranches($request->user(), $store);
         $branch = $branches->active($request->user(), $store);
+        $branchId = $branchScope === 'all' ? null : $branch->id;
 
         return Inertia::render('reports/Tax', [
             'filters' => [
                 'from' => $range->from,
                 'to' => $range->to,
                 'direction' => $validated['direction'] ?? null,
+                'branch_scope' => $branchScope,
+                'active_branch_id' => $branch->id,
             ],
             'branch' => [
                 'id' => $branch->id,
                 'name' => $branch->name,
             ],
+            'branches' => $allowedBranches->map(fn ($allowed): array => [
+                'id' => $allowed->id,
+                'name' => $allowed->name,
+                'code' => $allowed->code,
+            ])->values()->all(),
+            'can_aggregate_branches' => $request->user()->canManageBranches(),
             'report' => $taxes->pageReport(
                 $store->id,
                 $range->from,
                 $range->to,
-                $branch->id,
+                $branchId,
                 $validated['direction'] ?? null,
                 (int) ($validated['invoice_page'] ?? 1),
                 (int) ($validated['line_page'] ?? 1),

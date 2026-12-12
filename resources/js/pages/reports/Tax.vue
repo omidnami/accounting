@@ -60,8 +60,12 @@ const props = defineProps<{
         from: string;
         to: string;
         direction: 'sales' | 'purchase' | null;
+        branch_scope: 'active' | 'all';
+        active_branch_id: number;
     };
     branch: { id: number; name: string };
+    branches: Array<{ id: number; code: string; name: string }>;
+    can_aggregate_branches: boolean;
     report: {
         summary: {
             taxable_sales: string;
@@ -89,6 +93,7 @@ const props = defineProps<{
 const from = ref(props.filters.from);
 const to = ref(props.filters.to);
 const direction = ref(props.filters.direction ?? '');
+const branchScope = ref<'active' | 'all'>(props.filters.branch_scope);
 
 const money = new Intl.NumberFormat('fa-IR', {
     minimumFractionDigits: 2,
@@ -113,6 +118,7 @@ const applyFilters = () => {
             from: from.value,
             to: to.value,
             direction: direction.value || undefined,
+            branch_scope: branchScope.value,
         },
         { preserveState: true, preserveScroll: true, replace: true },
     );
@@ -129,6 +135,7 @@ const changePage = (key: 'invoice_page' | 'line_page', page: number) => {
             from: props.filters.from,
             to: props.filters.to,
             direction: props.filters.direction ?? undefined,
+            branch_scope: props.filters.branch_scope,
             invoice_page:
                 key === 'invoice_page'
                     ? page
@@ -169,7 +176,12 @@ defineOptions({
                     <h1 class="text-lg font-bold">گزارش مالیات</h1>
                     <p class="mt-1 text-xs text-muted-foreground">
                         مالیات فروش، خرید، برگشت‌ها، تخفیف و تعدیل در سطح سند و
-                        ردیف — شعبهٔ {{ props.branch.name }}
+                        ردیف —
+                        {{
+                            props.filters.branch_scope === 'all'
+                                ? 'همهٔ شعبه‌ها'
+                                : `شعبهٔ ${props.branch.name}`
+                        }}
                     </p>
                 </div>
             </div>
@@ -179,6 +191,21 @@ defineOptions({
             class="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4"
             @submit.prevent="applyFilters"
         >
+            <label
+                v-if="branches.length > 1 && can_aggregate_branches"
+                class="grid gap-1.5"
+            >
+                <span class="text-xs font-semibold text-muted-foreground"
+                    >دامنهٔ شعبه</span
+                >
+                <select
+                    v-model="branchScope"
+                    class="h-10 rounded-xl border bg-background px-3 text-sm"
+                >
+                    <option value="active">شعبهٔ فعال</option>
+                    <option value="all">تجمیعی همهٔ شعبه‌ها</option>
+                </select>
+            </label>
             <div class="grid gap-1.5">
                 <label class="text-[10px] text-muted-foreground"
                     >از تاریخ</label

@@ -103,6 +103,7 @@ const props = defineProps<{
         active_branch_id: number;
     };
     branches: Array<{ id: number; code: string; name: string }>;
+    can_aggregate_branches: boolean;
     parties: Array<{
         id: number;
         code: string;
@@ -360,7 +361,7 @@ defineOptions({
             @submit.prevent="applyFilters"
         >
             <select
-                v-if="branches.length > 1"
+                v-if="branches.length > 1 && can_aggregate_branches"
                 v-model="branchScope"
                 class="h-11 rounded-xl border bg-background px-3 text-sm"
             >

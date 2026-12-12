@@ -379,3 +379,25 @@ it('denies aggregate reports to users without branch management permission', fun
         ->get(route('reports.index', ['branch_scope' => 'all']))
         ->assertForbidden();
 });
+
+it('aggregates tax reports across branches for managers and denies others', function () {
+    $context = branchScopeContext();
+
+    $this->actingAs($context['manager'])
+        ->get(route('reports.tax', [
+            'from' => $context['year']->starts_on->toDateString(),
+            'to' => $context['year']->ends_on->toDateString(),
+            'branch_scope' => 'all',
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('filters.branch_scope', 'all')
+            ->has('branches', 2)
+            ->has('report.summary'));
+
+    $accountant = User::factory()->create(['role' => UserRole::Accountant]);
+
+    $this->actingAs($accountant)
+        ->get(route('reports.tax', ['branch_scope' => 'all']))
+        ->assertForbidden();
+});

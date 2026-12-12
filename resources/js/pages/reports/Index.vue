@@ -64,6 +64,7 @@ type Props = {
         active_branch_id: number;
     };
     branches: Array<{ id: number; code: string; name: string }>;
+    can_aggregate_branches: boolean;
     dimensionTypes: Array<{
         id: number;
         code: string;
@@ -491,7 +492,10 @@ defineOptions({
             class="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-7 print:hidden"
             @submit.prevent="applyFilters"
         >
-            <label v-if="branches.length > 1" class="space-y-1.5">
+            <label
+                v-if="branches.length > 1 && can_aggregate_branches"
+                class="space-y-1.5"
+            >
                 <span class="text-xs font-semibold text-muted-foreground"
                     >دامنهٔ شعبه</span
                 >
