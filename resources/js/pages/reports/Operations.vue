@@ -99,7 +99,10 @@ const props = defineProps<{
         from: string;
         to: string;
         party_id: number | null;
+        branch_scope: 'active' | 'all';
+        active_branch_id: number;
     };
+    branches: Array<{ id: number; code: string; name: string }>;
     parties: Array<{
         id: number;
         code: string;
@@ -145,6 +148,7 @@ const agingSide = ref<'receivable' | 'payable'>('receivable');
 const from = ref(props.filters.from);
 const to = ref(props.filters.to);
 const partyId = ref(props.filters.party_id?.toString() ?? '');
+const branchScope = ref<'active' | 'all'>(props.filters.branch_scope);
 const money = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
 const quantity = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 });
 const date = new Intl.DateTimeFormat('fa-IR', {
@@ -201,6 +205,7 @@ const applyFilters = () => {
             from: from.value,
             to: to.value,
             party_id: partyId.value || undefined,
+            branch_scope: branchScope.value,
         },
         { preserveState: true, preserveScroll: true, replace: true },
     );
@@ -213,6 +218,7 @@ const exportHref = (report: string, format: 'csv' | 'xlsx' | 'pdf' = 'csv') =>
             from: props.filters.from,
             to: props.filters.to,
             party_id: props.filters.party_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
         },
     }).url;
 const printReport = () => window.print();
@@ -227,6 +233,7 @@ const changePage = (key: string, page: number) => {
             from: props.filters.from,
             to: props.filters.to,
             party_id: props.filters.party_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
             [key]: page,
         },
         {
@@ -349,9 +356,17 @@ defineOptions({
         </section>
 
         <form
-            class="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr_auto] print:hidden"
+            class="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 xl:grid-cols-5 print:hidden"
             @submit.prevent="applyFilters"
         >
+            <select
+                v-if="branches.length > 1"
+                v-model="branchScope"
+                class="h-11 rounded-xl border bg-background px-3 text-sm"
+            >
+                <option value="active">شعبهٔ فعال</option>
+                <option value="all">تجمیعی همهٔ شعبه‌ها</option>
+            </select>
             <JalaliDatePicker v-model="from" />
             <JalaliDatePicker v-model="to" />
             <select

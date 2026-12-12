@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property array<int, string>|null $roles
+ * @property string $type
+ * @property string|null $route_name
+ */
 class MenuItem extends Model
 {
     protected $fillable = [
@@ -18,6 +23,7 @@ class MenuItem extends Model
         'route_name',
         'is_active',
         'permission_logic',
+        'roles',
         'source_version',
         'version',
     ];
@@ -26,6 +32,7 @@ class MenuItem extends Model
     {
         return [
             'is_active' => 'boolean',
+            'roles' => 'array',
             'source_version' => 'integer',
             'version' => 'integer',
         ];

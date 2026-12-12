@@ -224,3 +224,33 @@ it('tracks navigation versions and bumps module state on lifecycle changes', fun
 
     expect($after['module_state_version'])->toBeGreaterThan($before['module_state_version']);
 });
+
+it('serves the core menu from the database with role visibility', function () {
+    syncNavigationCatalog();
+    $store = navigationStore();
+    $navigation = app(NavigationService::class);
+    $manager = navigationUser(UserRole::Manager);
+    $cashier = navigationUser(UserRole::Cashier);
+    $warehouse = navigationUser(UserRole::Warehouse);
+
+    $managerCodes = collect($navigation->forUser($store, $manager)['sidebar'])
+        ->pluck('code')
+        ->all();
+    $cashierCodes = collect($navigation->forUser($store, $cashier)['sidebar'])
+        ->pluck('code')
+        ->all();
+    $warehouseCodes = collect($navigation->forUser($store, $warehouse)['sidebar'])
+        ->pluck('code')
+        ->all();
+
+    expect($managerCodes)->toContain('core.dashboard')
+        ->and($managerCodes)->toContain('core.inventory')
+        ->and($managerCodes)->toContain('core.treasury')
+        ->and($managerCodes)->toContain('core.reports')
+        ->and($managerCodes)->toContain('core.management')
+        ->and($cashierCodes)->toContain('core.sales')
+        ->and($cashierCodes)->not->toContain('core.management')
+        ->and($cashierCodes)->not->toContain('core.treasury')
+        ->and($warehouseCodes)->toContain('core.inventory')
+        ->and($warehouseCodes)->not->toContain('core.sales');
+});

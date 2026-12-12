@@ -51,6 +51,7 @@ class FinancialReportsController extends Controller
             'account_id' => ['nullable', 'integer', 'exists:accounts,id'],
             'dimension_type_id' => ['nullable', 'integer', 'exists:dimension_types,id'],
             'dimension_value_id' => ['nullable', 'integer', 'exists:dimension_values,id'],
+            'branch_scope' => ['nullable', 'string', 'in:active,all'],
         ]);
         $from = $validated['from'] ?? $fiscalYear->starts_on->toDateString();
         $to = $validated['to'] ?? $fiscalYear->ends_on->toDateString();
@@ -63,7 +64,15 @@ class FinancialReportsController extends Controller
 
         $from = $range->from;
         $to = $range->to;
-        $branchId = $branches->active($request->user(), $store)->id;
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'گزارش تجمیعی همهٔ شعبه‌ها فقط برای مدیر مجاز است.');
+        }
+
+        $allowedBranches = $branches->allowedBranches($request->user(), $store);
+        $activeBranch = $branches->active($request->user(), $store);
+        $branchId = $branchScope === 'all' ? null : $activeBranch->id;
         $dimensionTypeId = isset($validated['dimension_type_id']) ? (int) $validated['dimension_type_id'] : null;
         $dimensionValueId = isset($validated['dimension_value_id']) ? (int) $validated['dimension_value_id'] : null;
 
@@ -129,7 +138,14 @@ class FinancialReportsController extends Controller
                 'account_id' => $account?->id,
                 'dimension_type_id' => $dimensionTypeId,
                 'dimension_value_id' => $dimensionValueId,
+                'branch_scope' => $branchScope,
+                'active_branch_id' => $activeBranch->id,
             ],
+            'branches' => $allowedBranches->map(fn ($branch): array => [
+                'id' => $branch->id,
+                'name' => $branch->name,
+                'code' => $branch->code,
+            ])->values()->all(),
             'accounts' => $accounts,
             'dimensionTypes' => $dimensionTypes,
             'trialBalance' => $trialBalance->report($store->id, $from, $to, $branchId, $dimensionTypeId, $dimensionValueId),

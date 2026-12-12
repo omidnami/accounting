@@ -60,7 +60,10 @@ type Props = {
         account_id: number | null;
         dimension_type_id: number | null;
         dimension_value_id: number | null;
+        branch_scope: 'active' | 'all';
+        active_branch_id: number;
     };
+    branches: Array<{ id: number; code: string; name: string }>;
     dimensionTypes: Array<{
         id: number;
         code: string;
@@ -223,6 +226,7 @@ const dimensionTypeId = ref<string>(
 const dimensionValueId = ref<string>(
     props.filters.dimension_value_id?.toString() ?? '',
 );
+const branchScope = ref<'active' | 'all'>(props.filters.branch_scope);
 const money = new Intl.NumberFormat('fa-IR', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
@@ -288,6 +292,7 @@ const exportHref = (format: 'csv' | 'xlsx' | 'pdf' = 'csv') =>
             account_id: props.filters.account_id ?? undefined,
             dimension_type_id: props.filters.dimension_type_id ?? undefined,
             dimension_value_id: props.filters.dimension_value_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
         },
     }).url;
 const printReport = () => window.print();
@@ -301,6 +306,7 @@ const applyFilters = () => {
             account_id: accountId.value || undefined,
             dimension_type_id: dimensionTypeId.value || undefined,
             dimension_value_id: dimensionValueId.value || undefined,
+            branch_scope: branchScope.value,
         },
         {
             preserveState: true,
@@ -318,6 +324,7 @@ const changeJournalPage = (page: number) => {
             account_id: props.filters.account_id ?? undefined,
             dimension_type_id: props.filters.dimension_type_id ?? undefined,
             dimension_value_id: props.filters.dimension_value_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
             page,
             ledger_page: props.accountLedger?.rows.current_page,
             gl_page: props.generalLedger.rows.current_page,
@@ -339,6 +346,7 @@ const changeLedgerPage = (page: number) => {
             account_id: props.filters.account_id ?? undefined,
             dimension_type_id: props.filters.dimension_type_id ?? undefined,
             dimension_value_id: props.filters.dimension_value_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
             page: props.journal.current_page,
             ledger_page: page,
             gl_page: props.generalLedger.rows.current_page,
@@ -360,6 +368,7 @@ const changeGeneralLedgerPage = (page: number) => {
             account_id: props.filters.account_id ?? undefined,
             dimension_type_id: props.filters.dimension_type_id ?? undefined,
             dimension_value_id: props.filters.dimension_value_id ?? undefined,
+            branch_scope: props.filters.branch_scope,
             page: props.journal.current_page,
             ledger_page: props.accountLedger?.rows.current_page,
             gl_page: page,
@@ -479,9 +488,21 @@ defineOptions({
         </section>
 
         <form
-            class="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1fr_1fr_1fr_auto] print:hidden"
+            class="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-7 print:hidden"
             @submit.prevent="applyFilters"
         >
+            <label v-if="branches.length > 1" class="space-y-1.5">
+                <span class="text-xs font-semibold text-muted-foreground"
+                    >دامنهٔ شعبه</span
+                >
+                <select
+                    v-model="branchScope"
+                    class="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                    <option value="active">شعبهٔ فعال</option>
+                    <option value="all">تجمیعی همهٔ شعبه‌ها</option>
+                </select>
+            </label>
             <label class="space-y-1.5">
                 <span class="text-xs font-semibold text-muted-foreground"
                     >از تاریخ</span

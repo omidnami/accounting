@@ -57,7 +57,7 @@ class DocumentNumberService
         for ($attempt = 0; $attempt < 50; $attempt++) {
             $number = $sequence->allocate();
 
-            if (! $this->numberExists($documentType, $number)) {
+            if (! $this->numberExists($documentType, $number, $storeId, $branchId, $fiscalYearId)) {
                 return $number;
             }
         }
@@ -67,14 +67,24 @@ class DocumentNumberService
         );
     }
 
-    public function numberExists(DocumentType $type, string $number): bool
-    {
+    public function numberExists(
+        DocumentType $type,
+        string $number,
+        ?int $storeId = null,
+        ?int $branchId = null,
+        ?int $fiscalYearId = null,
+    ): bool {
         [$table, $column] = self::NUMBER_COLUMNS[$type->value];
 
         if (! Schema::hasTable($table)) {
             return false;
         }
 
-        return DB::table($table)->where($column, $number)->exists();
+        return DB::table($table)
+            ->where($column, $number)
+            ->when($storeId !== null, fn ($query) => $query->where('store_id', $storeId))
+            ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
+            ->when($fiscalYearId !== null, fn ($query) => $query->where('fiscal_year_id', $fiscalYearId))
+            ->exists();
     }
 }

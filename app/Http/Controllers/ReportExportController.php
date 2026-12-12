@@ -36,8 +36,17 @@ class ReportExportController extends Controller
                 'integer',
                 Rule::exists('accounts', 'id')->where('store_id', $store->id),
             ],
+            'branch_scope' => ['nullable', 'string', 'in:active,all'],
         ]);
-        $branchId = $branches->active($request->user(), $store)->id;
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'خروجی تجمیعی همهٔ شعبه‌ها فقط برای مدیر مجاز است.');
+        }
+
+        $branchId = $branchScope === 'all'
+            ? null
+            : $branches->active($request->user(), $store)->id;
         $accountId = isset($validated['account_id']) ? (int) $validated['account_id'] : null;
 
         return $exports->financial(
@@ -76,8 +85,17 @@ class ReportExportController extends Controller
                 'integer',
                 Rule::exists('parties', 'id')->where('store_id', $store->id),
             ],
+            'branch_scope' => ['nullable', 'string', 'in:active,all'],
         ]);
-        $branchId = $branches->active($request->user(), $store)->id;
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'خروجی تجمیعی همهٔ شعبه‌ها فقط برای مدیر مجاز است.');
+        }
+
+        $branchId = $branchScope === 'all'
+            ? null
+            : $branches->active($request->user(), $store)->id;
         $partyId = isset($validated['party_id']) ? (int) $validated['party_id'] : null;
 
         return $exports->operations(

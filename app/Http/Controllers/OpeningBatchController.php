@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Services\Accounting\OpeningBatchService;
+use App\Services\Branches\BranchContextService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -210,11 +211,7 @@ class OpeningBatchController extends Controller
                 ->findOrFail($branchId);
         }
 
-        return Branch::query()
-            ->where('store_id', $store->id)
-            ->where('is_default', true)
-            ->where('is_active', true)
-            ->firstOrFail();
+        return app(BranchContextService::class)->active($request->user(), $store);
     }
 
     private function currentFiscalYear(Store $store): FiscalYear

@@ -127,7 +127,13 @@ class DocumentNumberingSettingsController extends Controller
             $sequence->next_number,
         );
 
-        if (app(DocumentNumberService::class)->numberExists($sequence->document_type, $preview)) {
+        if (app(DocumentNumberService::class)->numberExists(
+            $sequence->document_type,
+            $preview,
+            $sequence->store_id,
+            $sequence->branch_id,
+            $sequence->fiscal_year_id,
+        )) {
             throw ValidationException::withMessages([
                 'pattern' => "شمارهٔ بعدی «{$preview}» قبلاً در اسناد استفاده شده است.",
             ]);

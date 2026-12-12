@@ -8,6 +8,7 @@ use App\Models\InventoryOpening;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Warehouse;
+use App\Services\Branches\BranchContextService;
 use App\Services\Inventory\OpeningInventoryService;
 use App\Support\BusinessClock;
 use DomainException;
@@ -135,7 +136,7 @@ class OpeningInventoryController extends Controller
 
     private function defaultBranch(Store $store): Branch
     {
-        return $store->defaultBranch;
+        return app(BranchContextService::class)->active(request()->user(), $store);
     }
 
     private function currentYear(Store $store): FiscalYear

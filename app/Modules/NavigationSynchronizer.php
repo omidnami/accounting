@@ -54,13 +54,24 @@ class NavigationSynchronizer
             $label = $definition['label'] ?? null;
             $surface = $definition['surface'] ?? null;
             $route = $definition['route'] ?? null;
+            $type = is_string($definition['type'] ?? null)
+                ? $definition['type']
+                : 'item';
+            $isGroup = $type === 'group';
 
             if (! is_string($itemCode) || $itemCode === ''
                 || ! is_string($label) || $label === ''
                 || ! is_string($surface) || ! in_array($surface, self::SURFACES, true)
-                || ! is_string($route) || ! Route::has($route)) {
+                || ! in_array($type, ['item', 'group'], true)
+                || (! $isGroup && (! is_string($route) || ! Route::has($route)))) {
                 throw new DomainException("MENU_ITEM_INVALID: {$module->code}");
             }
+
+            $roles = array_values(array_filter(
+                array_map('strval', (array) ($definition['roles'] ?? [])),
+                fn (string $role): bool => $role !== '',
+            ));
+            $roles = $roles === [] ? null : $roles;
 
             $codes[] = $itemCode;
             $parentCode = $definition['parent_code'] ?? null;
@@ -73,15 +84,16 @@ class NavigationSynchronizer
                     'store_id' => null,
                     'module_id' => $module->id,
                     'label' => $label,
-                    'type' => 'item',
+                    'type' => $type,
                     'icon_key' => is_string($definition['icon'] ?? null)
                         ? $definition['icon']
                         : null,
-                    'route_name' => $route,
+                    'route_name' => $isGroup ? null : $route,
                     'is_active' => true,
                     'permission_logic' => ($definition['permission_logic'] ?? 'any') === 'all'
                         ? 'all'
                         : 'any',
+                    'roles' => $roles,
                     'version' => 1,
                 ],
             );

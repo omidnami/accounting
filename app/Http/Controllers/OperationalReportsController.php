@@ -40,6 +40,7 @@ class OperationalReportsController extends Controller
             'aging_page' => ['nullable', 'integer', 'min:1'],
             'daily_page' => ['nullable', 'integer', 'min:1'],
             'products_page' => ['nullable', 'integer', 'min:1'],
+            'branch_scope' => ['nullable', 'string', 'in:active,all'],
         ]);
         $from = $validated['from'] ?? $fiscalYear->starts_on->toDateString();
         $to = $validated['to'] ?? $fiscalYear->ends_on->toDateString();
@@ -52,7 +53,15 @@ class OperationalReportsController extends Controller
 
         $from = $range->from;
         $to = $range->to;
-        $branchId = $branches->active($request->user(), $store)->id;
+        $branchScope = ($validated['branch_scope'] ?? 'active') === 'all' ? 'all' : 'active';
+
+        if ($branchScope === 'all' && ! $request->user()->canManageBranches()) {
+            abort(403, 'گزارش تجمیعی همهٔ شعبه‌ها فقط برای مدیر مجاز است.');
+        }
+
+        $allowedBranches = $branches->allowedBranches($request->user(), $store);
+        $activeBranch = $branches->active($request->user(), $store);
+        $branchId = $branchScope === 'all' ? null : $activeBranch->id;
 
         $parties = Party::query()
             ->where('store_id', $store->id)
@@ -73,7 +82,14 @@ class OperationalReportsController extends Controller
                 'from' => $from,
                 'to' => $to,
                 'party_id' => $party?->id,
+                'branch_scope' => $branchScope,
+                'active_branch_id' => $activeBranch->id,
             ],
+            'branches' => $allowedBranches->map(fn ($branch): array => [
+                'id' => $branch->id,
+                'name' => $branch->name,
+                'code' => $branch->code,
+            ])->values()->all(),
             'parties' => $parties->map(fn (Party $party): array => [
                 'id' => $party->id,
                 'code' => $party->code,

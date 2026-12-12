@@ -46,6 +46,13 @@ class NavigationService
                 }
             }
 
+            $roles = is_array($item->roles) ? array_values($item->roles) : [];
+
+            if ($roles !== []
+                && ($user === null || ! in_array($user->role->value, $roles, true))) {
+                continue;
+            }
+
             $permissionCodes = $item->permissions
                 ->pluck('permission.code')
                 ->filter()
@@ -66,7 +73,8 @@ class NavigationService
                 }
             }
 
-            if ($item->route_name === null || ! Route::has($item->route_name)) {
+            if ($item->type !== 'group'
+                && ($item->route_name === null || ! Route::has($item->route_name))) {
                 continue;
             }
 
@@ -85,12 +93,16 @@ class NavigationService
                     'id' => $item->id,
                     'code' => $item->code,
                     'label' => $item->label,
-                    'href' => route($item->route_name),
+                    'type' => $item->type,
+                    'href' => $item->type === 'group'
+                        ? null
+                        : route($item->route_name),
                     'icon' => $item->icon_key ?? 'sparkles',
                     'module' => $item->module?->code,
                     'parent_id' => $placement->parent_menu_item_id,
                     'sort_order' => (int) $placement->sort_order,
                     'permissions' => $permissionCodes,
+                    'roles' => $roles,
                 ];
             }
         }
@@ -126,6 +138,7 @@ class NavigationService
 
                 return $item;
             })
+            ->filter(fn (array $item): bool => $item['href'] !== null || $item['children'] !== [])
             ->values()
             ->all();
     }

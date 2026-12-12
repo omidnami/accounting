@@ -77,6 +77,14 @@ final readonly class ModuleManifest
         $permissions = self::items($code, $config['permissions'] ?? [], 'permissions');
         $ui = self::items($code, $config['ui'] ?? [], 'ui');
         $menuItems = self::items($code, $config['menu_items'] ?? [], 'menu_items');
+
+        if ($isCore) {
+            $menuItems = [
+                ...$menuItems,
+                ...self::items($code, config('core_menu.items', []), 'core_menu.items'),
+            ];
+        }
+
         $migrations = self::stringList($code, $config['migrations'] ?? [], 'migrations');
 
         $events = $config['events'] ?? [];

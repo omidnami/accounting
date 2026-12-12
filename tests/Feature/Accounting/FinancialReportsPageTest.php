@@ -34,8 +34,8 @@ it('renders financial reports for a manager', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('reports/Index')
-            ->missing('branches')
-            ->missing('filters.branch_id')
+            ->has('branches')
+            ->where('filters.branch_scope', 'active')
             ->has('trialBalance.rows')
             ->has('incomeStatement.revenues')
             ->has('balanceSheet.total_assets')

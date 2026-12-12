@@ -367,7 +367,7 @@ class OpeningInventoryService
     public function reconciliation(int $storeId, int $branchId, string $asOf): array
     {
         $inventoryAccountId = $this->settings->defaultAccountId('inventory', $storeId);
-        $gl = (string) JournalEntryLine::query()
+        $gl = (string) (JournalEntryLine::query()
             ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
             ->where('journal_entries.store_id', $storeId)
             ->where('journal_entries.branch_id', $branchId)
@@ -375,13 +375,13 @@ class OpeningInventoryService
             ->whereDate('journal_entries.entry_date', '<=', $asOf)
             ->where('journal_entry_lines.account_id', $inventoryAccountId)
             ->selectRaw('SUM(journal_entry_lines.debit - journal_entry_lines.credit) AS aggregate')
-            ->value('aggregate');
-        $subledger = (string) InventoryMovement::query()
+            ->value('aggregate') ?? '0');
+        $subledger = (string) (InventoryMovement::query()
             ->where('store_id', $storeId)
             ->where('branch_id', $branchId)
             ->whereDate('movement_date', '<=', $asOf)
             ->selectRaw("SUM(CASE WHEN direction = '".InventoryDirection::In->value."' THEN total_cost ELSE -total_cost END) AS aggregate")
-            ->value('aggregate');
+            ->value('aggregate') ?? '0');
         $gl = Decimal::normalize($gl, Decimal::MONEY_SCALE);
         $subledger = Decimal::normalize($subledger, Decimal::MONEY_SCALE);
 
