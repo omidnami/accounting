@@ -258,7 +258,7 @@ it('scopes stock count and check document numbers to branch', function () {
         ->toThrow(UniqueConstraintViolationException::class);
 });
 
-it('rejects inventory transfers using warehouses outside the active branch', function () {
+it('rejects an inventory transfer source outside the active branch but allows a cross-branch destination', function () {
     $context = branchScopeContext();
     $first = Warehouse::query()->create([
         'store_id' => $context['store']->id,
@@ -294,7 +294,8 @@ it('rejects inventory transfers using warehouses outside the active branch', fun
             ]],
             'transfer_date' => $context['year']->starts_on->toDateString(),
         ])
-        ->assertSessionHasErrors(['source_warehouse_id', 'destination_warehouse_id']);
+        ->assertSessionHasErrors(['source_warehouse_id'])
+        ->assertSessionDoesntHaveErrors(['destination_warehouse_id']);
 });
 
 it('shows opening inventory for the active branch only', function () {

@@ -2,7 +2,9 @@
 
 namespace App\Services\Accounting;
 
+use App\Models\Account;
 use App\Models\AccountDimensionRequirement;
+use App\Models\Branch;
 use App\Models\DimensionType;
 use App\Models\DimensionValue;
 use App\Models\JournalEntryLine;
@@ -47,6 +49,27 @@ class DimensionService
                 'code' => $party->code,
                 'name' => $party->name,
                 'is_active' => $party->is_active,
+                'version' => 1,
+            ],
+        );
+    }
+
+    public function branchValue(Store $store, Branch $branch): DimensionValue
+    {
+        $type = $this->type('branch');
+
+        return DimensionValue::query()->firstOrCreate(
+            [
+                'dimension_type_id' => $type->id,
+                'branch_id' => $branch->id,
+            ],
+            [
+                'store_id' => $store->id,
+                'branch_scope_id' => $branch->id,
+                'source_kind' => 'branch',
+                'code' => $branch->code,
+                'name' => $branch->name,
+                'is_active' => $branch->is_active,
                 'version' => 1,
             ],
         );
@@ -133,7 +156,12 @@ class DimensionService
             $line->loadMissing('journalEntry');
             $branchId = $line->journalEntry?->branch_id;
 
-            if ($value->branch_id !== null
+            $goodsInTransitCode = (string) config('accounting.default_accounts.goods_in_transit', '');
+            $isGoodsInTransitLine = $goodsInTransitCode !== ''
+                && (string) Account::query()->whereKey($line->account_id)->value('code') === $goodsInTransitCode;
+
+            if (! $isGoodsInTransitLine
+                && $value->branch_id !== null
                 && $branchId !== null
                 && (int) $value->branch_id !== (int) $branchId) {
                 throw new DomainException('مقدار تفصیلی متعلق به شعبهٔ سند نیست.');

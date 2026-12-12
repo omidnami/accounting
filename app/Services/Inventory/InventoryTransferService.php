@@ -2,15 +2,29 @@
 
 namespace App\Services\Inventory;
 
+use App\Enums\BranchOpeningStatus;
+use App\Enums\BranchStatus;
 use App\Enums\DocumentType;
+use App\Enums\InventoryMovementType;
+use App\Enums\ProductSerialStatus;
+use App\Models\Branch;
+use App\Models\InventoryMovement;
 use App\Models\InventoryTransfer;
+use App\Models\InventoryTransferDiscrepancy;
 use App\Models\InventoryTransferItem;
+use App\Models\InventoryTransferReceipt;
+use App\Models\InventoryTransferReceiptItem;
+use App\Models\JournalEntry;
 use App\Models\Product;
+use App\Models\ProductSerial;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Accounting\AccountingPeriodLockService;
+use App\Services\Accounting\DimensionService;
 use App\Services\Accounting\DocumentNumberService;
+use App\Services\Accounting\PostingService;
+use App\Services\Accounting\SettingService;
 use App\Support\Decimal;
 use App\Support\IdempotencyHasher;
 use Carbon\CarbonImmutable;
@@ -25,6 +39,9 @@ class InventoryTransferService
         private readonly InventoryService $inventory,
         private readonly AccountingPeriodLockService $periods,
         private readonly DocumentNumberService $documentNumbers,
+        private readonly PostingService $posting,
+        private readonly DimensionService $dimensions,
+        private readonly SettingService $settings,
     ) {}
 
     /**
@@ -45,12 +62,7 @@ class InventoryTransferService
                 if ($existing) {
                     $this->assertIdempotentMatch($existing, $requestHash, $requestPayload);
 
-                    return $existing->load([
-                        'sourceWarehouse',
-                        'destinationWarehouse',
-                        'product',
-                        'items.product',
-                    ]);
+                    return $this->detailModel($existing);
                 }
 
                 $items = $this->normalizedItems($data['items']);
@@ -61,87 +73,41 @@ class InventoryTransferService
                     throw new DomainException('انبار مبدأ و مقصد نباید یکسان باشند.');
                 }
 
-                if ($source->branch_id !== $destination->branch_id) {
-                    throw new DomainException('انتقال فعلی فقط بین انبارهای یک شعبه مجاز است.');
+                $sourceBranch = Branch::query()->findOrFail($source->branch_id);
+                $destinationBranch = Branch::query()->findOrFail($destination->branch_id);
+
+                $sourceReady = $sourceBranch->is_active
+                    && $sourceBranch->lifecycle_status === BranchStatus::Active
+                    && $sourceBranch->opening_status !== BranchOpeningStatus::Pending;
+                $destinationReady = $destinationBranch->is_active
+                    && $destinationBranch->lifecycle_status === BranchStatus::Active
+                    && $destinationBranch->opening_status !== BranchOpeningStatus::Pending;
+
+                if (! $sourceReady || ! $destinationReady) {
+                    throw new DomainException('شعبهٔ مبدأ و مقصد انتقال باید فعال و آمادهٔ عملیات باشد.');
                 }
 
-                $context = $this->periods->lockCurrentOpenPeriod(
-                    $store->id,
-                    $source->branch_id,
-                    (string) $data['transfer_date'],
-                );
-                $transfer = InventoryTransfer::query()->create([
-                    'store_id' => $store->id,
-                    'branch_id' => $source->branch_id,
-                    'source_warehouse_id' => $source->id,
-                    'destination_warehouse_id' => $destination->id,
-                    'product_id' => $items[0]['product_id'],
-                    'fiscal_year_id' => $context['fiscal_year']->id,
-                    'accounting_period_id' => $context['period']->id,
-                    'transfer_number' => $this->documentNumbers->next(
-                        $store->id,
-                        $source->branch_id,
-                        $context['fiscal_year']->id,
-                        DocumentType::InventoryTransfer,
-                    ),
-                    'transfer_date' => (string) $data['transfer_date'],
-                    'quantity' => count($items) === 1 ? $items[0]['quantity'] : null,
-                    'reference' => $data['reference'] ?? null,
-                    'notes' => $data['notes'] ?? null,
-                    'idempotency_key' => (string) $data['submission_token'],
-                    'idempotency_request_hash' => $requestHash,
-                    'created_by' => $creator->id,
-                ]);
-                $totalCost = '0.00';
-
-                foreach ($items as $itemData) {
-                    $item = InventoryTransferItem::query()->create([
-                        'inventory_transfer_id' => $transfer->id,
-                        'product_id' => $itemData['product_id'],
-                        'quantity' => $itemData['quantity'],
-                    ]);
-                    $movements = $this->inventory->transfer(
-                        sourceWarehouseId: $source->id,
-                        destinationWarehouseId: $destination->id,
-                        productId: $item->product_id,
-                        quantity: $item->quantity,
-                        movementDate: $transfer->transfer_date->toDateString(),
-                        idempotencyKey: "inventory-transfer:{$transfer->id}:item:{$item->id}",
-                        createdBy: $creator->id,
-                        reference: $transfer->transfer_number,
-                        description: 'انتقال بین انبارها',
-                        source: $transfer,
+                return $sourceBranch->id === $destinationBranch->id
+                    ? $this->completeSameBranchTransfer(
+                        $store,
+                        $data,
+                        $creator,
+                        $requestHash,
+                        $items,
+                        $source,
+                        $destination,
+                    )
+                    : $this->dispatchCrossBranchTransfer(
+                        $store,
+                        $data,
+                        $creator,
+                        $requestHash,
+                        $items,
+                        $source,
+                        $destination,
+                        $sourceBranch,
+                        $destinationBranch,
                     );
-                    $item->recordCostSnapshot(
-                        (string) $movements['out']->unit_cost,
-                        (string) $movements['out']->total_cost,
-                    );
-                    $totalCost = Decimal::add(
-                        $totalCost,
-                        $movements['out']->total_cost,
-                        Decimal::MONEY_SCALE,
-                    );
-                }
-
-                if ($transfer->quantity !== null) {
-                    $transfer->recordCostSnapshot(
-                        Decimal::divide(
-                            $totalCost,
-                            $transfer->quantity,
-                            Decimal::UNIT_COST_SCALE,
-                        ),
-                        $totalCost,
-                    );
-                } else {
-                    $transfer->recordCostSnapshot(null, $totalCost);
-                }
-
-                return $transfer->refresh()->load([
-                    'sourceWarehouse',
-                    'destinationWarehouse',
-                    'product',
-                    'items.product',
-                ]);
             }, attempts: 3);
         } catch (QueryException $exception) {
             if ((string) $exception->getCode() !== '23000') {
@@ -155,16 +121,708 @@ class InventoryTransferService
             if ($existing) {
                 $this->assertIdempotentMatch($existing, $requestHash, $requestPayload);
 
-                return $existing->load([
-                    'sourceWarehouse',
-                    'destinationWarehouse',
-                    'product',
-                    'items.product',
-                ]);
+                return $this->detailModel($existing);
             }
 
             throw $exception;
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array{product_id: int, quantity: string}>  $items
+     */
+    private function completeSameBranchTransfer(
+        Store $store,
+        array $data,
+        User $creator,
+        string $requestHash,
+        array $items,
+        Warehouse $source,
+        Warehouse $destination,
+    ): InventoryTransfer {
+        $context = $this->periods->lockCurrentOpenPeriod(
+            $store->id,
+            $source->branch_id,
+            (string) $data['transfer_date'],
+        );
+        $transfer = InventoryTransfer::query()->create([
+            'store_id' => $store->id,
+            'branch_id' => $source->branch_id,
+            'destination_branch_id' => $source->branch_id,
+            'source_warehouse_id' => $source->id,
+            'destination_warehouse_id' => $destination->id,
+            'product_id' => $items[0]['product_id'],
+            'fiscal_year_id' => $context['fiscal_year']->id,
+            'accounting_period_id' => $context['period']->id,
+            'transfer_number' => $this->documentNumbers->next(
+                $store->id,
+                $source->branch_id,
+                $context['fiscal_year']->id,
+                DocumentType::InventoryTransfer,
+            ),
+            'status' => 'posted',
+            'transfer_date' => (string) $data['transfer_date'],
+            'quantity' => count($items) === 1 ? $items[0]['quantity'] : null,
+            'reference' => $data['reference'] ?? null,
+            'notes' => $data['notes'] ?? null,
+            'dispatched_at' => now(),
+            'dispatched_by' => $creator->id,
+            'received_at' => now(),
+            'received_by' => $creator->id,
+            'idempotency_key' => (string) $data['submission_token'],
+            'idempotency_request_hash' => $requestHash,
+            'created_by' => $creator->id,
+        ]);
+        $totalCost = '0.00';
+
+        foreach ($items as $itemData) {
+            $item = InventoryTransferItem::query()->create([
+                'inventory_transfer_id' => $transfer->id,
+                'product_id' => $itemData['product_id'],
+                'quantity' => $itemData['quantity'],
+            ]);
+            $movements = $this->inventory->transfer(
+                sourceWarehouseId: $source->id,
+                destinationWarehouseId: $destination->id,
+                productId: $item->product_id,
+                quantity: $item->quantity,
+                movementDate: $transfer->transfer_date->toDateString(),
+                idempotencyKey: "inventory-transfer:{$transfer->id}:item:{$item->id}",
+                createdBy: $creator->id,
+                reference: $transfer->transfer_number,
+                description: 'انتقال بین انبارها',
+                source: $transfer,
+            );
+            $item->linkSourceMovement($movements['out']);
+            $item->recordCostSnapshot(
+                (string) $movements['out']->unit_cost,
+                (string) $movements['out']->total_cost,
+            );
+            $item->recordReceived((string) $item->quantity, (string) $item->total_cost);
+            $totalCost = Decimal::add($totalCost, $movements['out']->total_cost, 2);
+        }
+
+        if ($transfer->quantity !== null) {
+            $transfer->recordCostSnapshot(
+                Decimal::divide($totalCost, $transfer->quantity, 4),
+                $totalCost,
+            );
+        } else {
+            $transfer->recordCostSnapshot(null, $totalCost);
+        }
+
+        return $this->detailModel($transfer->refresh());
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array{product_id: int, quantity: string}>  $items
+     */
+    private function dispatchCrossBranchTransfer(
+        Store $store,
+        array $data,
+        User $creator,
+        string $requestHash,
+        array $items,
+        Warehouse $source,
+        Warehouse $destination,
+        Branch $sourceBranch,
+        Branch $destinationBranch,
+    ): InventoryTransfer {
+        $context = $this->periods->lockCurrentOpenPeriod(
+            $store->id,
+            $source->branch_id,
+            (string) $data['transfer_date'],
+        );
+        $transfer = InventoryTransfer::query()->create([
+            'store_id' => $store->id,
+            'branch_id' => $source->branch_id,
+            'destination_branch_id' => $destination->branch_id,
+            'source_warehouse_id' => $source->id,
+            'destination_warehouse_id' => $destination->id,
+            'product_id' => $items[0]['product_id'],
+            'fiscal_year_id' => $context['fiscal_year']->id,
+            'accounting_period_id' => $context['period']->id,
+            'transfer_number' => $this->documentNumbers->next(
+                $store->id,
+                $source->branch_id,
+                $context['fiscal_year']->id,
+                DocumentType::InventoryTransfer,
+            ),
+            'status' => 'in_transit',
+            'transfer_date' => (string) $data['transfer_date'],
+            'quantity' => count($items) === 1 ? $items[0]['quantity'] : null,
+            'reference' => $data['reference'] ?? null,
+            'notes' => $data['notes'] ?? null,
+            'dispatched_at' => now(),
+            'dispatched_by' => $creator->id,
+            'idempotency_key' => (string) $data['submission_token'],
+            'idempotency_request_hash' => $requestHash,
+            'created_by' => $creator->id,
+        ]);
+        $totalCost = '0.00';
+
+        foreach ($items as $itemData) {
+            $item = InventoryTransferItem::query()->create([
+                'inventory_transfer_id' => $transfer->id,
+                'product_id' => $itemData['product_id'],
+                'quantity' => $itemData['quantity'],
+            ]);
+            $movement = $this->inventory->issue(
+                warehouseId: $source->id,
+                productId: $item->product_id,
+                quantity: $item->quantity,
+                movementDate: $transfer->transfer_date->toDateString(),
+                idempotencyKey: "inventory-transfer:{$transfer->id}:dispatch:item:{$item->id}",
+                movementType: InventoryMovementType::Transfer,
+                source: $transfer,
+                createdBy: $creator->id,
+                reference: $transfer->transfer_number,
+                description: 'ارسال انتقال بین شعب',
+            );
+            $item->linkSourceMovement($movement);
+            $item->recordCostSnapshot((string) $movement->unit_cost, (string) $movement->total_cost);
+
+            if ($item->product->track_serials) {
+                ProductSerial::query()
+                    ->whereIn(
+                        'id',
+                        $movement->serialAssignments()->pluck('product_serial_id'),
+                    )
+                    ->update([
+                        'status' => ProductSerialStatus::InTransit,
+                        'warehouse_id' => null,
+                    ]);
+            }
+
+            $totalCost = Decimal::add($totalCost, $movement->total_cost, 2);
+        }
+
+        if ($transfer->quantity !== null) {
+            $transfer->recordCostSnapshot(
+                Decimal::divide($totalCost, $transfer->quantity, 4),
+                $totalCost,
+            );
+        } else {
+            $transfer->recordCostSnapshot(null, $totalCost);
+        }
+
+        $entry = $this->postDispatchEntry(
+            $store,
+            $source,
+            $sourceBranch,
+            $transfer,
+            $context['fiscal_year']->id,
+            $context['period']->id,
+            $totalCost,
+            $creator,
+        );
+        $transfer->recordDispatch($entry, $creator);
+
+        return $this->detailModel($transfer->refresh());
+    }
+
+    private function postDispatchEntry(
+        Store $store,
+        Warehouse $source,
+        Branch $sourceBranch,
+        InventoryTransfer $transfer,
+        int $fiscalYearId,
+        int $periodId,
+        string $totalCost,
+        User $creator,
+    ): JournalEntry {
+        $branchDimension = $this->dimensions->branchValue($store, $sourceBranch);
+
+        return $this->posting->post([
+            'store_id' => $store->id,
+            'branch_id' => $sourceBranch->id,
+            'fiscal_year_id' => $fiscalYearId,
+            'accounting_period_id' => $periodId,
+            'entry_date' => $transfer->transfer_date->toDateString(),
+            'description' => "ارسال انتقال بین شعب {$transfer->transfer_number}",
+            'source_type' => $transfer->getMorphClass(),
+            'source_id' => $transfer->id,
+            'warehouse_id' => $source->id,
+            'created_by' => $creator->id,
+        ], [
+            [
+                'account_id' => $this->settings->defaultAccountId('goods_in_transit', $store->id),
+                'debit' => $totalCost,
+                'credit' => '0.00',
+                'description' => 'کالای در راه بین شعب',
+                'dimensions' => [[
+                    'dimension_type_id' => $branchDimension->dimension_type_id,
+                    'dimension_value_id' => $branchDimension->id,
+                ]],
+            ],
+            [
+                'account_id' => $this->settings->defaultAccountId('inventory', $store->id),
+                'debit' => '0.00',
+                'credit' => $totalCost,
+                'description' => 'کاهش موجودی شعبهٔ مبدأ',
+            ],
+        ], $creator);
+    }
+
+    /**
+     * @param  array<int, array{transfer_item_id: int|string, quantity: string|int|float}>  $items
+     */
+    public function receive(
+        InventoryTransfer $transfer,
+        array $items,
+        string $receiptDate,
+        User $receiver,
+        string $idempotencyKey,
+        ?string $notes = null,
+    ): InventoryTransfer {
+        $receiptDate = CarbonImmutable::parse($receiptDate)->toDateString();
+        $items = $this->normalizedReceiptItems($items);
+        $payload = [
+            'transfer_id' => (int) $transfer->id,
+            'receipt_date' => $receiptDate,
+            'items' => $items,
+            'notes' => $notes,
+            'received_by' => (int) $receiver->id,
+        ];
+        $hash = IdempotencyHasher::hash('inventory.transfer.receive', $payload);
+
+        try {
+            return DB::transaction(function () use (
+                $transfer,
+                $items,
+                $receiptDate,
+                $receiver,
+                $idempotencyKey,
+                $notes,
+                $hash,
+            ): InventoryTransfer {
+                $existing = InventoryTransferReceipt::query()
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing) {
+                    if ((int) $existing->inventory_transfer_id !== (int) $transfer->id
+                        || ! hash_equals($existing->idempotency_request_hash, $hash)) {
+                        throw new DomainException('کلید تکرارپذیری قبلاً برای دریافت دیگری استفاده شده است.');
+                    }
+
+                    return $this->detailModel($transfer->refresh());
+                }
+
+                $locked = InventoryTransfer::query()
+                    ->whereKey($transfer->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if (! in_array($locked->status, ['in_transit', 'partially_received'], true)) {
+                    throw new DomainException('این انتقال در وضعیت قابل دریافت نیست.');
+                }
+
+                if ($receiptDate < $locked->transfer_date->toDateString()) {
+                    throw new DomainException('تاریخ دریافت نمی‌تواند قبل از تاریخ ارسال باشد.');
+                }
+
+                $store = Store::query()->findOrFail($locked->store_id);
+                $destinationBranch = Branch::query()->findOrFail($locked->destination_branch_id);
+                $destination = Warehouse::query()
+                    ->whereKey($locked->destination_warehouse_id)
+                    ->where('store_id', $store->id)
+                    ->where('branch_id', $destinationBranch->id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $destinationBranch->is_active || ! $destination) {
+                    throw new DomainException('شعبه یا انبار مقصد برای دریافت فعال نیست.');
+                }
+
+                $context = $this->periods->lockCurrentOpenPeriod(
+                    $store->id,
+                    $destinationBranch->id,
+                    $receiptDate,
+                );
+                $lineItems = $locked->items()->with('product')->get()->keyBy('id');
+                $computed = [];
+                $receiptQuantity = '0.000';
+                $receiptCost = '0.00';
+
+                foreach ($items as $requested) {
+                    $item = $lineItems->get($requested['transfer_item_id']);
+
+                    if (! $item) {
+                        throw new DomainException('ردیف انتقال انتخاب‌شده معتبر نیست.');
+                    }
+
+                    $remainingQuantity = $item->remainingQuantity();
+                    $remainingCost = $item->remainingCost();
+                    $quantity = $requested['quantity'];
+
+                    if (! Decimal::isPositive($quantity)
+                        || Decimal::compare($quantity, $remainingQuantity, 3) > 0) {
+                        throw new DomainException('مقدار دریافت بیش از مقدار باقی‌ماندهٔ انتقال است.');
+                    }
+
+                    $isTracked = $item->product->track_batches || $item->product->track_serials;
+
+                    if ($isTracked
+                        && Decimal::compare($quantity, $remainingQuantity, 3) !== 0) {
+                        throw new DomainException(
+                            'برای کالای لات/سریال‌دار، تحویل باید به‌صورت کامل انجام شود.',
+                        );
+                    }
+
+                    $cost = Decimal::compare($quantity, $remainingQuantity, 3) === 0
+                        ? $remainingCost
+                        : Decimal::divide(
+                            Decimal::multiply($quantity, $remainingCost, 4),
+                            $remainingQuantity,
+                            2,
+                        );
+                    $computed[] = [
+                        'item' => $item,
+                        'quantity' => $quantity,
+                        'total_cost' => $cost,
+                        'remaining_quantity' => $remainingQuantity,
+                    ];
+                    $receiptQuantity = Decimal::add($receiptQuantity, $quantity, 3);
+                    $receiptCost = Decimal::add($receiptCost, $cost, 2);
+                }
+
+                $receipt = InventoryTransferReceipt::query()->create([
+                    'inventory_transfer_id' => $locked->id,
+                    'receipt_date' => $receiptDate,
+                    'quantity' => $receiptQuantity,
+                    'total_cost' => $receiptCost,
+                    'idempotency_key' => $idempotencyKey,
+                    'idempotency_request_hash' => $hash,
+                    'received_by' => $receiver->id,
+                    'notes' => $notes,
+                ]);
+
+                foreach ($computed as $line) {
+                    /** @var InventoryTransferItem $item */
+                    $item = $line['item'];
+                    $quantity = $line['quantity'];
+                    $cost = $line['total_cost'];
+                    $sourceMovement = $item->source_movement_id === null
+                        ? null
+                        : InventoryMovement::query()->find($item->source_movement_id);
+                    $isFullFirstReceipt = $sourceMovement !== null
+                        && Decimal::isZero($item->received_quantity)
+                        && Decimal::compare($quantity, $line['remaining_quantity'], 3) === 0;
+                    $batchAllocations = [];
+                    $serialIds = [];
+
+                    if ($isFullFirstReceipt && $item->product->track_batches) {
+                        $batchAllocations = $sourceMovement->batchAssignments()
+                            ->get()
+                            ->map(fn ($assignment): array => [
+                                'product_batch_id' => (int) $assignment->product_batch_id,
+                                'quantity' => (string) $assignment->quantity,
+                                'unit_cost' => (string) $assignment->unit_cost,
+                                'total_cost' => (string) $assignment->total_cost,
+                            ])
+                            ->all();
+                    }
+
+                    if ($isFullFirstReceipt && $item->product->track_serials) {
+                        $serialIds = $sourceMovement->serialAssignments()
+                            ->pluck('product_serial_id')
+                            ->map(fn ($id): int => (int) $id)
+                            ->all();
+                    }
+
+                    $movement = $this->inventory->receive(
+                        warehouseId: $destination->id,
+                        productId: (int) $item->product_id,
+                        quantity: $quantity,
+                        unitCost: Decimal::divide($cost, $quantity, 4),
+                        movementDate: $receiptDate,
+                        idempotencyKey: "inventory-transfer:{$locked->id}:receive:{$receipt->id}:item:{$item->id}",
+                        movementType: InventoryMovementType::Transfer,
+                        source: $receipt,
+                        createdBy: $receiver->id,
+                        reference: $locked->transfer_number,
+                        description: 'دریافت انتقال بین شعب',
+                        exactTotalCost: $cost,
+                        serialIds: $serialIds,
+                        batchAllocations: $batchAllocations,
+                        costSourceMovement: $isFullFirstReceipt ? $sourceMovement : null,
+                    );
+                    $item->recordReceived($quantity, $cost);
+                    InventoryTransferReceiptItem::query()->create([
+                        'inventory_transfer_receipt_id' => $receipt->id,
+                        'inventory_transfer_item_id' => $item->id,
+                        'quantity' => $quantity,
+                        'unit_cost' => (string) $movement->unit_cost,
+                        'total_cost' => $cost,
+                    ]);
+                }
+
+                $entry = $this->postReceiveEntry(
+                    $store,
+                    $destination,
+                    $destinationBranch,
+                    $locked,
+                    $receipt,
+                    $context['fiscal_year']->id,
+                    $context['period']->id,
+                    $receiptCost,
+                    $receiver,
+                );
+                $receipt->update(['journal_entry_id' => $entry->id]);
+                $locked->recordReceipt($receiver);
+
+                return $this->detailModel($locked->refresh());
+            }, attempts: 3);
+        } catch (QueryException $exception) {
+            if ((string) $exception->getCode() !== '23000') {
+                throw $exception;
+            }
+
+            $existing = InventoryTransferReceipt::query()
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing
+                && (int) $existing->inventory_transfer_id === (int) $transfer->id
+                && hash_equals($existing->idempotency_request_hash, $hash)) {
+                return $this->detailModel($transfer->refresh());
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function postReceiveEntry(
+        Store $store,
+        Warehouse $destination,
+        Branch $destinationBranch,
+        InventoryTransfer $transfer,
+        InventoryTransferReceipt $receipt,
+        int $fiscalYearId,
+        int $periodId,
+        string $totalCost,
+        User $receiver,
+    ): JournalEntry {
+        $sourceBranch = Branch::query()->findOrFail($transfer->branch_id);
+        $branchDimension = $this->dimensions->branchValue($store, $sourceBranch);
+
+        return $this->posting->post([
+            'store_id' => $store->id,
+            'branch_id' => $destinationBranch->id,
+            'fiscal_year_id' => $fiscalYearId,
+            'accounting_period_id' => $periodId,
+            'entry_date' => CarbonImmutable::parse($receipt->receipt_date)->toDateString(),
+            'description' => "دریافت انتقال بین شعب {$transfer->transfer_number}",
+            'source_type' => $receipt->getMorphClass(),
+            'source_id' => $receipt->id,
+            'warehouse_id' => $destination->id,
+            'created_by' => $receiver->id,
+        ], [
+            [
+                'account_id' => $this->settings->defaultAccountId('inventory', $store->id),
+                'debit' => $totalCost,
+                'credit' => '0.00',
+                'description' => 'افزایش موجودی شعبهٔ مقصد',
+            ],
+            [
+                'account_id' => $this->settings->defaultAccountId('goods_in_transit', $store->id),
+                'debit' => '0.00',
+                'credit' => $totalCost,
+                'description' => 'کاهش کالای در راه بین شعب',
+                'dimensions' => [[
+                    'dimension_type_id' => $branchDimension->dimension_type_id,
+                    'dimension_value_id' => $branchDimension->id,
+                ]],
+            ],
+        ], $receiver);
+    }
+
+    public function recordDiscrepancy(
+        InventoryTransfer $transfer,
+        string $date,
+        string $reason,
+        User $actor,
+    ): InventoryTransfer {
+        if (! $actor->canManageStoreSettings()) {
+            throw new DomainException('ثبت مغایرت نیازمند تأیید مدیر است.');
+        }
+
+        $reason = trim($reason);
+        $date = CarbonImmutable::parse($date)->toDateString();
+
+        if (mb_strlen($reason) < 10) {
+            throw new DomainException('دلیل مغایرت باید حداقل ۱۰ نویسه باشد.');
+        }
+
+        return DB::transaction(function () use ($transfer, $date, $reason, $actor): InventoryTransfer {
+            $locked = InventoryTransfer::query()
+                ->whereKey($transfer->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === 'discrepancy') {
+                return $this->detailModel($locked->refresh());
+            }
+
+            if (! in_array($locked->status, ['in_transit', 'partially_received'], true)) {
+                throw new DomainException('ثبت مغایرت برای این انتقال مجاز نیست.');
+            }
+
+            if ($date < $locked->transfer_date->toDateString()) {
+                throw new DomainException('تاریخ مغایرت نمی‌تواند قبل از تاریخ ارسال باشد.');
+            }
+
+            $store = Store::query()->findOrFail($locked->store_id);
+            $sourceBranch = Branch::query()->findOrFail($locked->branch_id);
+            $source = Warehouse::query()->findOrFail($locked->source_warehouse_id);
+            $context = $this->periods->lockCurrentOpenPeriod(
+                $store->id,
+                $sourceBranch->id,
+                $date,
+            );
+            $items = $locked->items()->get();
+            $discrepancies = [];
+            $totalQuantity = '0.000';
+            $totalCost = '0.00';
+
+            foreach ($items as $item) {
+                $remainingQuantity = $item->remainingQuantity();
+                $remainingCost = $item->remainingCost();
+
+                if (! Decimal::isPositive($remainingQuantity)) {
+                    continue;
+                }
+
+                $discrepancies[] = [
+                    'item' => $item,
+                    'quantity' => $remainingQuantity,
+                    'total_cost' => $remainingCost,
+                ];
+                $totalQuantity = Decimal::add($totalQuantity, $remainingQuantity, 3);
+                $totalCost = Decimal::add($totalCost, $remainingCost, 2);
+            }
+
+            if ($discrepancies === []) {
+                throw new DomainException('مقدار باقی‌مانده‌ای برای ثبت مغایرت وجود ندارد.');
+            }
+
+            $createdDiscrepancies = [];
+
+            foreach ($discrepancies as $row) {
+                /** @var InventoryTransferItem $item */
+                $item = $row['item'];
+                $createdDiscrepancies[] = [
+                    'row' => InventoryTransferDiscrepancy::query()->create([
+                        'inventory_transfer_id' => $locked->id,
+                        'inventory_transfer_item_id' => $item->id,
+                        'quantity' => $row['quantity'],
+                        'total_cost' => $row['total_cost'],
+                        'reason' => $reason,
+                        'approved_by' => $actor->id,
+                        'approved_at' => now(),
+                    ]),
+                    'item' => $item,
+                    'quantity' => $row['quantity'],
+                    'total_cost' => $row['total_cost'],
+                ];
+            }
+
+            $entry = $totalCost === '0.00'
+                ? null
+                : $this->postDiscrepancyEntry(
+                    $store,
+                    $source,
+                    $sourceBranch,
+                    $createdDiscrepancies[0]['row'],
+                    $context['fiscal_year']->id,
+                    $context['period']->id,
+                    $totalCost,
+                    $reason,
+                    $actor,
+                    $date,
+                );
+
+            foreach ($createdDiscrepancies as $created) {
+                /** @var InventoryTransferItem $item */
+                $item = $created['item'];
+                $item->recordDiscrepancy($created['quantity'], $created['total_cost']);
+
+                if ($item->source_movement_id !== null) {
+                    $serialIds = InventoryMovement::query()
+                        ->find($item->source_movement_id)
+                        ?->serialAssignments()
+                        ->pluck('product_serial_id')
+                        ->all() ?? [];
+
+                    if ($serialIds !== []) {
+                        ProductSerial::query()
+                            ->whereIn('id', $serialIds)
+                            ->update([
+                                'status' => ProductSerialStatus::Void,
+                                'warehouse_id' => null,
+                            ]);
+                    }
+                }
+
+                if ($entry !== null) {
+                    $created['row']->update(['journal_entry_id' => $entry->id]);
+                }
+            }
+
+            $locked->recordDiscrepancy($actor);
+
+            return $this->detailModel($locked->refresh());
+        }, attempts: 3);
+    }
+
+    private function postDiscrepancyEntry(
+        Store $store,
+        Warehouse $source,
+        Branch $sourceBranch,
+        InventoryTransferDiscrepancy $discrepancy,
+        int $fiscalYearId,
+        int $periodId,
+        string $totalCost,
+        string $reason,
+        User $actor,
+        string $date,
+    ): JournalEntry {
+        $branchDimension = $this->dimensions->branchValue($store, $sourceBranch);
+
+        return $this->posting->post([
+            'store_id' => $store->id,
+            'branch_id' => $sourceBranch->id,
+            'fiscal_year_id' => $fiscalYearId,
+            'accounting_period_id' => $periodId,
+            'entry_date' => $date,
+            'description' => "مغایرت انتقال بین شعب {$discrepancy->transfer->transfer_number}",
+            'source_type' => $discrepancy->getMorphClass(),
+            'source_id' => $discrepancy->id,
+            'warehouse_id' => $source->id,
+            'created_by' => $actor->id,
+        ], [
+            [
+                'account_id' => $this->settings->defaultAccountId('inventory_adjustment_loss', $store->id),
+                'debit' => $totalCost,
+                'credit' => '0.00',
+                'description' => 'زیان مغایرت انتقال بین شعب: '.$reason,
+            ],
+            [
+                'account_id' => $this->settings->defaultAccountId('goods_in_transit', $store->id),
+                'debit' => '0.00',
+                'credit' => $totalCost,
+                'description' => 'کاهش کالای در راه به دلیل مغایرت',
+                'dimensions' => [[
+                    'dimension_type_id' => $branchDimension->dimension_type_id,
+                    'dimension_value_id' => $branchDimension->id,
+                ]],
+            ],
+        ], $actor);
     }
 
     /**
@@ -179,10 +837,14 @@ class InventoryTransferService
     ): LengthAwarePaginator {
         return InventoryTransfer::query()
             ->where('store_id', $store->id)
-            ->where('branch_id', $branchId)
+            ->where(fn ($query) => $query
+                ->where('branch_id', $branchId)
+                ->orWhere('destination_branch_id', $branchId))
             ->with([
+                'sourceBranch:id,code,name',
                 'sourceWarehouse:id,code,name',
                 'destinationWarehouse:id,code,name',
+                'destinationBranch:id,code,name',
                 'product:id,code,name,unit',
                 'items.product:id,code,name,unit',
                 'creator:id,name',
@@ -191,48 +853,179 @@ class InventoryTransferService
                 ->where(fn ($query) => $query
                     ->where('source_warehouse_id', $warehouseId)
                     ->orWhere('destination_warehouse_id', $warehouseId)))
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->orderByDesc('transfer_date')
             ->orderByDesc('id')
             ->paginate(20)
             ->withQueryString()
-            ->through(function (InventoryTransfer $transfer) use ($includeCosts): array {
-                $row = [
-                    'id' => $transfer->id,
-                    'transfer_number' => $transfer->transfer_number,
-                    'transfer_date' => $transfer->transfer_date->toDateString(),
-                    'quantity' => $transfer->quantity === null
-                        ? null
-                        : Decimal::normalize($transfer->quantity, 3),
-                    'item_count' => $transfer->items->count(),
-                    'reference' => $transfer->reference,
-                    'notes' => $transfer->notes,
-                    'source_warehouse' => $transfer->sourceWarehouse->only(['id', 'code', 'name']),
-                    'destination_warehouse' => $transfer->destinationWarehouse->only(['id', 'code', 'name']),
-                    'product' => $transfer->product->only(['id', 'code', 'name', 'unit']),
-                    'items' => $transfer->items->map(fn (InventoryTransferItem $item): array => [
-                        'product' => $item->product->only(['id', 'code', 'name', 'unit']),
-                        'quantity' => Decimal::normalize($item->quantity, 3),
-                        'unit_cost' => $includeCosts && $item->unit_cost !== null
-                            ? Decimal::normalize($item->unit_cost, 4)
-                            : null,
-                        'total_cost' => $includeCosts && $item->total_cost !== null
-                            ? Decimal::normalize($item->total_cost, 2)
-                            : null,
-                    ])->values(),
-                    'creator' => $transfer->creator?->name,
-                ];
+            ->through(fn (InventoryTransfer $transfer): array => $this->row($transfer, $branchId, $includeCosts));
+    }
 
-                if ($includeCosts) {
-                    $row['unit_cost'] = $transfer->unit_cost === null
-                        ? null
-                        : Decimal::normalize($transfer->unit_cost, 4);
-                    $row['total_cost'] = $transfer->total_cost === null
-                        ? null
-                        : Decimal::normalize($transfer->total_cost, 2);
-                }
+    /**
+     * @return array<string, mixed>
+     */
+    public function detail(InventoryTransfer $transfer, int $activeBranchId, bool $includeCosts): array
+    {
+        return [
+            ...$this->detailModel($transfer)->toArray(),
+            ...$this->row($transfer->loadMissing([
+                'items.product',
+                'items.sourceMovement',
+                'receipts.items',
+                'discrepancies',
+            ]), $activeBranchId, $includeCosts),
+            'receipts' => $transfer->receipts->map(fn (InventoryTransferReceipt $receipt): array => [
+                'id' => $receipt->id,
+                'receipt_date' => CarbonImmutable::parse($receipt->receipt_date)->toDateString(),
+                'quantity' => (string) $receipt->quantity,
+                'total_cost' => $includeCosts ? (string) $receipt->total_cost : null,
+                'notes' => $receipt->notes,
+                'journal_entry_id' => $receipt->journal_entry_id,
+            ])->values()->all(),
+            'discrepancies' => $transfer->discrepancies->map(fn (InventoryTransferDiscrepancy $row): array => [
+                'quantity' => (string) $row->quantity,
+                'total_cost' => $includeCosts ? (string) $row->total_cost : null,
+                'reason' => $row->reason,
+                'approved_at' => $row->approved_at === null
+                    ? null
+                    : CarbonImmutable::parse($row->approved_at)->toDateTimeString(),
+            ])->values()->all(),
+        ];
+    }
 
-                return $row;
-            });
+    private function detailModel(InventoryTransfer $transfer): InventoryTransfer
+    {
+        return $transfer->load([
+            'sourceBranch',
+            'sourceWarehouse',
+            'destinationWarehouse',
+            'destinationBranch',
+            'product',
+            'items.product',
+            'items.sourceMovement',
+            'creator',
+            'dispatcher',
+            'receiver',
+            'sourceJournalEntry',
+            'receipts.items',
+            'discrepancies',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function row(InventoryTransfer $transfer, int $activeBranchId, bool $includeCosts): array
+    {
+        $items = $transfer->items->map(function (InventoryTransferItem $item) use ($includeCosts): array {
+            $row = [
+                'id' => $item->id,
+                'product' => $item->product->only(['id', 'code', 'name', 'unit']),
+                'quantity' => Decimal::normalize($item->quantity, 3),
+                'received_quantity' => Decimal::normalize($item->received_quantity, 3),
+                'remaining_quantity' => $item->remainingQuantity(),
+                'discrepancy_quantity' => Decimal::normalize($item->discrepancy_quantity, 3),
+                'is_tracked' => (bool) ($item->product->track_batches || $item->product->track_serials),
+            ];
+
+            if ($includeCosts) {
+                $row['unit_cost'] = $item->unit_cost === null ? null : Decimal::normalize($item->unit_cost, 4);
+                $row['total_cost'] = $item->total_cost === null ? null : Decimal::normalize($item->total_cost, 2);
+                $row['received_total_cost'] = Decimal::normalize($item->received_total_cost, 2);
+                $row['remaining_total_cost'] = $item->remainingCost();
+            }
+
+            return $row;
+        })->values()->all();
+
+        $row = [
+            'id' => $transfer->id,
+            'transfer_number' => $transfer->transfer_number,
+            'status' => $transfer->status,
+            'status_label' => $this->statusLabel($transfer->status),
+            'transfer_date' => $transfer->transfer_date->toDateString(),
+            'dispatched_at' => $transfer->dispatched_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->dispatched_at)->toDateTimeString(),
+            'received_at' => $transfer->received_at === null
+                ? null
+                : CarbonImmutable::parse($transfer->received_at)->toDateTimeString(),
+            'quantity' => $transfer->quantity === null ? null : Decimal::normalize($transfer->quantity, 3),
+            'item_count' => count($items),
+            'reference' => $transfer->reference,
+            'notes' => $transfer->notes,
+            'source_branch' => $transfer->sourceBranch?->only(['id', 'code', 'name']),
+            'source_warehouse' => $transfer->sourceWarehouse->only(['id', 'code', 'name']),
+            'destination_warehouse' => $transfer->destinationWarehouse->only(['id', 'code', 'name']),
+            'destination_branch' => $transfer->destinationBranch?->only(['id', 'code', 'name']),
+            'product' => $transfer->product->only(['id', 'code', 'name', 'unit']),
+            'items' => $items,
+            'creator' => $transfer->creator?->name,
+            'dispatcher' => $transfer->dispatcher?->name,
+            'receiver' => $transfer->receiver?->name,
+            'source_journal_entry_id' => $transfer->source_journal_entry_id,
+            'can_receive' => (int) $transfer->destination_branch_id === $activeBranchId
+                && in_array($transfer->status, ['in_transit', 'partially_received'], true),
+            'can_record_discrepancy' => (int) $transfer->destination_branch_id === $activeBranchId
+                && in_array($transfer->status, ['in_transit', 'partially_received'], true),
+            'is_source_branch' => (int) $transfer->branch_id === $activeBranchId,
+            'is_destination_branch' => (int) $transfer->destination_branch_id === $activeBranchId,
+        ];
+
+        if ($includeCosts) {
+            $row['unit_cost'] = $transfer->unit_cost === null
+                ? null
+                : Decimal::normalize($transfer->unit_cost, 4);
+            $row['total_cost'] = $transfer->total_cost === null
+                ? null
+                : Decimal::normalize($transfer->total_cost, 2);
+        }
+
+        return $row;
+    }
+
+    private function statusLabel(string $status): string
+    {
+        return match ($status) {
+            'in_transit' => 'در راه',
+            'partially_received' => 'دریافت جزئی',
+            'received' => 'دریافت‌شده',
+            'discrepancy' => 'دارای مغایرت',
+            default => 'ثبت‌شده',
+        };
+    }
+
+    /**
+     * @param  array<int, array{transfer_item_id: int|string, quantity: string|int|float}>  $items
+     * @return array<int, array{transfer_item_id: int, quantity: string}>
+     */
+    private function normalizedReceiptItems(array $items): array
+    {
+        if ($items === []) {
+            throw new DomainException('دریافت باید حداقل یک ردیف داشته باشد.');
+        }
+
+        $normalized = [];
+        $seen = [];
+
+        foreach ($items as $item) {
+            $itemId = (int) $item['transfer_item_id'];
+            $quantity = Decimal::normalize($item['quantity'], 3);
+
+            if ($itemId <= 0 || isset($seen[$itemId]) || ! Decimal::isPositive($quantity)) {
+                throw new DomainException('ردیف‌های دریافت معتبر نیستند.');
+            }
+
+            $seen[$itemId] = true;
+            $normalized[] = [
+                'transfer_item_id' => $itemId,
+                'quantity' => $quantity,
+            ];
+        }
+
+        usort($normalized, fn (array $left, array $right): int => $left['transfer_item_id'] <=> $right['transfer_item_id']);
+
+        return $normalized;
     }
 
     private function warehouse(Store $store, int $id): Warehouse
@@ -283,7 +1076,7 @@ class InventoryTransferService
                 ->get()
                 ->map(fn (InventoryTransferItem $item): array => [
                     'product_id' => (int) $item->product_id,
-                    'quantity' => Decimal::normalize($item->quantity, Decimal::QUANTITY_SCALE),
+                    'quantity' => Decimal::normalize($item->quantity, 3),
                 ])->values()->all(),
             'transfer_date' => $transfer->transfer_date->toDateString(),
             'reference' => $transfer->reference,
@@ -328,7 +1121,7 @@ class InventoryTransferService
             }
 
             $productId = (int) ($item['product_id'] ?? 0);
-            $quantity = Decimal::normalize($item['quantity'] ?? 0, 3);
+            $quantity = Decimal::normalize($item['quantity'], 3);
 
             if ($validateProducts && ! Product::query()
                 ->whereKey($productId)
@@ -354,8 +1147,4 @@ class InventoryTransferService
 
         return $normalized->sortBy('product_id')->values()->all();
     }
-
-    /**
-     * @param  array<int, array{product_id: int, quantity: string}>  $items
-     */
 }

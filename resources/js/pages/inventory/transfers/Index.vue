@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import {
     create as createTransfer,
     index as transfersIndex,
+    show as showTransfer,
 } from '@/routes/inventory-transfers';
 
 const props = defineProps<{
@@ -23,8 +24,18 @@ const props = defineProps<{
             quantity: string;
             reference: string | null;
             notes: string | null;
+            status: string;
+            status_label: string;
+            dispatched_at: string | null;
+            source_branch: { id: number; code: string; name: string } | null;
             source_warehouse: { id: number; code: string; name: string };
             destination_warehouse: { id: number; code: string; name: string };
+            destination_branch: {
+                id: number;
+                code: string;
+                name: string;
+            } | null;
+            can_receive: boolean;
             product: { id: number; code: string; name: string; unit: string };
             items: Array<{
                 product: {
@@ -34,8 +45,10 @@ const props = defineProps<{
                     unit: string;
                 };
                 quantity: string;
-                unit_cost: string | null;
-                total_cost: string | null;
+                received_quantity: string;
+                remaining_quantity: string;
+                unit_cost?: string | null;
+                total_cost?: string | null;
             }>;
             item_count: number;
             creator: string | null;
@@ -49,7 +62,8 @@ const props = defineProps<{
         total: number;
         links: Array<{ url: string | null; label: string; active: boolean }>;
     };
-    filters: { warehouse_id: number | null };
+    filters: { warehouse_id: number | null; status: string | null };
+    active_branch_id: number;
     warehouses: Array<{
         id: number;
         code: string;
@@ -61,6 +75,7 @@ const props = defineProps<{
 
 const filters = reactive({
     warehouse_id: props.filters.warehouse_id?.toString() ?? '',
+    status: props.filters.status ?? '',
 });
 const quantity = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 3 });
 const money = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
@@ -73,7 +88,10 @@ const date = new Intl.DateTimeFormat('fa-IR', {
 const applyFilters = () => {
     router.get(
         transfersIndex(),
-        { warehouse_id: filters.warehouse_id || undefined },
+        {
+            warehouse_id: filters.warehouse_id || undefined,
+            status: filters.status || undefined,
+        },
         { preserveState: true, preserveScroll: true, replace: true },
     );
 };
@@ -81,6 +99,19 @@ const goToPage = (url: string | null) => {
     if (url) {
         router.visit(url, { preserveState: true, preserveScroll: true });
     }
+};
+const daysInTransit = (value: string | null): number | null => {
+    if (!value) {
+        return null;
+    }
+
+    const start = new Date(value);
+    const now = new Date();
+
+    return Math.max(
+        0,
+        Math.floor((now.getTime() - start.getTime()) / 86_400_000),
+    );
 };
 const pageLabel = (label: string) =>
     /^\d+$/.test(label)
@@ -110,16 +141,29 @@ defineOptions({
                     انتقال‌های انبار
                 </h1>
                 <p class="mt-2 text-sm text-muted-foreground">
-                    هر انتقال با دو حرکت خروج و ورود در یک transaction ثبت
-                    می‌شود.
+                    انتقال داخل شعبه فوری است؛ انتقال بین شعب تا تأیید دریافت
+                    شعبهٔ مقصد به‌صورت «کالای در راه» می‌ماند.
                 </p>
             </div>
-            <Button as-child class="rounded-xl">
-                <Link :href="createTransfer()">
-                    <Plus class="size-4" />
-                    انتقال جدید
-                </Link>
-            </Button>
+            <div class="flex flex-wrap gap-2">
+                <Button as-child variant="outline" class="rounded-xl">
+                    <Link
+                        :href="
+                            transfersIndex({
+                                query: { status: 'in_transit' },
+                            })
+                        "
+                    >
+                        کالای در راه
+                    </Link>
+                </Button>
+                <Button as-child class="rounded-xl">
+                    <Link :href="createTransfer()">
+                        <Plus class="size-4" />
+                        انتقال جدید
+                    </Link>
+                </Button>
+            </div>
         </section>
 
         <form
@@ -139,6 +183,17 @@ defineOptions({
                     {{ warehouse.name }}
                 </option>
             </select>
+            <select
+                v-model="filters.status"
+                class="h-10 rounded-xl border bg-background px-3 text-sm"
+            >
+                <option value="">همه وضعیت‌ها</option>
+                <option value="in_transit">در راه</option>
+                <option value="partially_received">دریافت جزئی</option>
+                <option value="received">دریافت‌شده</option>
+                <option value="discrepancy">دارای مغایرت</option>
+                <option value="posted">ثبت‌شده</option>
+            </select>
             <Button type="submit" class="h-10 rounded-xl">
                 <Search class="size-4" /> فیلتر
             </Button>
@@ -153,6 +208,7 @@ defineOptions({
                         <tr>
                             <th class="px-5 py-3">انتقال</th>
                             <th class="px-4 py-3">مسیر</th>
+                            <th class="px-4 py-3">وضعیت</th>
                             <th class="px-4 py-3">اقلام</th>
                             <th class="px-4 py-3">تاریخ</th>
                             <template v-if="can_view_costs">
@@ -181,6 +237,60 @@ defineOptions({
                                     >←</span
                                 >
                                 {{ transfer.destination_warehouse.name }}
+                                <p
+                                    v-if="transfer.source_branch"
+                                    class="mt-1 text-[10px] text-muted-foreground"
+                                >
+                                    از {{ transfer.source_branch.name }}
+                                    <template
+                                        v-if="transfer.destination_branch"
+                                    >
+                                        به
+                                        {{ transfer.destination_branch.name }}
+                                    </template>
+                                </p>
+                            </td>
+                            <td class="px-4 py-4 text-xs">
+                                <span
+                                    class="rounded-full px-2 py-1 text-[9px] font-bold"
+                                    :class="
+                                        transfer.status === 'received'
+                                            ? 'bg-emerald-500/10 text-emerald-700'
+                                            : transfer.status === 'in_transit'
+                                              ? 'bg-sky-500/10 text-sky-700'
+                                              : transfer.status ===
+                                                  'partially_received'
+                                                ? 'bg-amber-500/10 text-amber-700'
+                                                : transfer.status ===
+                                                    'discrepancy'
+                                                  ? 'bg-red-500/10 text-red-700'
+                                                  : 'bg-muted text-muted-foreground'
+                                    "
+                                >
+                                    {{ transfer.status_label }}
+                                </span>
+                                <p
+                                    v-if="
+                                        transfer.dispatched_at &&
+                                        (transfer.status === 'in_transit' ||
+                                            transfer.status ===
+                                                'partially_received')
+                                    "
+                                    class="mt-1 text-[9px] text-muted-foreground"
+                                >
+                                    {{ daysInTransit(transfer.dispatched_at) }}
+                                    روز در راه
+                                </p>
+                                <Link
+                                    :href="showTransfer(transfer.id)"
+                                    class="mt-2 block text-[10px] font-bold text-primary underline"
+                                >
+                                    {{
+                                        transfer.can_receive
+                                            ? 'مشاهده / دریافت'
+                                            : 'مشاهده جزئیات'
+                                    }}
+                                </Link>
                             </td>
                             <td class="px-4 py-4 text-xs">
                                 <p class="font-bold">
@@ -228,6 +338,27 @@ defineOptions({
                                         {{ item.product.unit }}
                                     </p>
                                 </div>
+                                <p
+                                    v-if="
+                                        transfer.status === 'in_transit' ||
+                                        transfer.status === 'partially_received'
+                                    "
+                                    class="mt-2 text-[9px] font-semibold text-sky-700"
+                                >
+                                    باقی‌مانده در راه:
+                                    {{
+                                        quantity.format(
+                                            transfer.items.reduce(
+                                                (sum, item) =>
+                                                    sum +
+                                                    Number(
+                                                        item.remaining_quantity,
+                                                    ),
+                                                0,
+                                            ),
+                                        )
+                                    }}
+                                </p>
                             </td>
                             <td class="px-4 py-4 text-xs">
                                 {{

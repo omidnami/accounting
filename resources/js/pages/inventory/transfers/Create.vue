@@ -12,8 +12,17 @@ import {
 } from '@/routes/inventory-transfers';
 
 const props = defineProps<{
+    source_branch_id: number;
+    source_warehouses: Array<{
+        id: number;
+        code: string;
+        name: string;
+        is_default: boolean;
+    }>;
+    branches: Array<{ id: number; code: string; name: string }>;
     warehouses: Array<{
         id: number;
+        branch_id: number;
         code: string;
         name: string;
         is_default: boolean;
@@ -28,8 +37,9 @@ const today = new Intl.DateTimeFormat('en-CA', {
     day: '2-digit',
 }).format(new Date());
 const defaultWarehouse =
-    props.warehouses.find((warehouse) => warehouse.is_default)?.id.toString() ??
-    '';
+    props.source_warehouses
+        .find((warehouse) => warehouse.is_default)
+        ?.id.toString() ?? '';
 type TransferLine = {
     row_id: string;
     product_id: string;
@@ -47,6 +57,7 @@ const blankLine = (): TransferLine => ({
 const form = useForm({
     submission_token: crypto.randomUUID(),
     source_warehouse_id: defaultWarehouse,
+    destination_branch_id: props.source_branch_id.toString(),
     destination_warehouse_id: '',
     items: [blankLine()],
     transfer_date: today,
@@ -59,6 +70,18 @@ watch(
         form.items = [blankLine()];
     },
 );
+watch(
+    () => form.destination_branch_id,
+    () => {
+        form.destination_warehouse_id = '';
+    },
+);
+const destinationWarehouses = () =>
+    props.warehouses.filter(
+        (warehouse) =>
+            warehouse.branch_id.toString() === form.destination_branch_id &&
+            warehouse.id.toString() !== form.source_warehouse_id,
+    );
 const addLine = () => {
     if (form.items.length < 100) {
         form.items.push(blankLine());
@@ -76,6 +99,7 @@ const lineError = (index: number, field: string) =>
 const submit = () => {
     form.transform((data) => ({
         ...data,
+        destination_branch_id: Number(data.destination_branch_id),
         items: data.items.map((item) => ({
             product_id: Number(item.product_id),
             quantity: item.quantity,
@@ -112,8 +136,9 @@ defineOptions({
                         انتقال چندکالایی بین انبارها
                     </h1>
                     <p class="mt-2 text-sm leading-7 text-muted-foreground">
-                        هر کالا با دو حرکت متناظر و بهای میانگین مبدأ منتقل
-                        می‌شود و موجودی درآمد یا هزینه ایجاد نمی‌کند.
+                        انتقال داخل شعبه فوری و بدون سند حسابداری است؛ انتقال
+                        بین شعب با کالای در راه، بهای دقیق مبدأ و تأیید دریافت
+                        شعبهٔ مقصد انجام می‌شود.
                     </p>
                 </div>
                 <Button as-child variant="outline" class="w-fit rounded-xl">
@@ -140,7 +165,7 @@ defineOptions({
                     >
                         <option value="">انتخاب مبدأ</option>
                         <option
-                            v-for="warehouse in warehouses"
+                            v-for="warehouse in source_warehouses"
                             :key="warehouse.id"
                             :value="warehouse.id"
                         >
@@ -148,6 +173,24 @@ defineOptions({
                         </option>
                     </select>
                     <InputError :message="form.errors.source_warehouse_id" />
+                </label>
+                <label class="space-y-1.5">
+                    <span class="text-xs font-semibold text-muted-foreground"
+                        >شعبهٔ مقصد</span
+                    >
+                    <select
+                        v-model="form.destination_branch_id"
+                        class="h-11 w-full rounded-xl border bg-background px-3 text-sm"
+                    >
+                        <option
+                            v-for="branch in branches"
+                            :key="branch.id"
+                            :value="branch.id"
+                        >
+                            {{ branch.name }} — {{ branch.code }}
+                        </option>
+                    </select>
+                    <InputError :message="form.errors.destination_branch_id" />
                 </label>
                 <label class="space-y-1.5">
                     <span class="text-xs font-semibold text-muted-foreground"
@@ -159,11 +202,7 @@ defineOptions({
                     >
                         <option value="">انتخاب مقصد</option>
                         <option
-                            v-for="warehouse in warehouses.filter(
-                                (item) =>
-                                    item.id.toString() !==
-                                    form.source_warehouse_id,
-                            )"
+                            v-for="warehouse in destinationWarehouses()"
                             :key="warehouse.id"
                             :value="warehouse.id"
                         >

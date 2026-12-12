@@ -36,10 +36,12 @@ function dimensionContext(): array
 it('seeds system dimension types and source-backed values', function () {
     dimensionContext();
 
-    expect(DimensionType::query()->count())->toBe(6)
+    expect(DimensionType::query()->count())->toBe(7)
         ->and(DimensionType::query()->where('code', 'party')->exists())->toBeTrue()
+        ->and(DimensionType::query()->where('code', 'branch')->exists())->toBeTrue()
         ->and(DimensionType::query()->where('code', 'warehouse')->exists())->toBeTrue()
         ->and(DimensionType::query()->where('code', 'treasury_account')->exists())->toBeTrue()
+        ->and(DimensionValue::query()->where('source_kind', 'branch')->count())->toBeGreaterThan(0)
         ->and(DimensionValue::query()->where('source_kind', 'warehouse')->count())->toBeGreaterThan(0)
         ->and(DimensionValue::query()->where('source_kind', 'treasury_account')->count())->toBeGreaterThan(0);
 });

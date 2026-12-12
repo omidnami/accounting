@@ -162,8 +162,14 @@ class BranchValuationService
         }
 
         return DB::table('inventory_transfers')
-            ->where('branch_id', $branch->id)
-            ->whereIn('status', ['pending', 'sent', 'in_transit', 'receiving'])
+            ->where(function ($query) use ($branch): void {
+                $query->where('branch_id', $branch->id);
+
+                if (Schema::hasColumn('inventory_transfers', 'destination_branch_id')) {
+                    $query->orWhere('destination_branch_id', $branch->id);
+                }
+            })
+            ->whereIn('status', ['pending', 'sent', 'in_transit', 'partially_received', 'receiving'])
             ->exists();
     }
 }

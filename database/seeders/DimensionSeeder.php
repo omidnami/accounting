@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Account;
 use App\Models\AccountDimensionRequirement;
+use App\Models\Branch;
 use App\Models\DimensionType;
 use App\Models\Party;
 use App\Models\Store;
@@ -19,6 +20,7 @@ class DimensionSeeder extends Seeder
     {
         $types = [
             'party' => ['name' => 'طرف‌حساب', 'source_kind' => 'party'],
+            'branch' => ['name' => 'شعبه', 'source_kind' => 'branch'],
             'warehouse' => ['name' => 'انبار', 'source_kind' => 'warehouse'],
             'treasury_account' => ['name' => 'حساب خزانه', 'source_kind' => 'treasury_account'],
             'cost_center' => ['name' => 'مرکز هزینه', 'source_kind' => 'custom'],
@@ -55,6 +57,10 @@ class DimensionSeeder extends Seeder
         DB::transaction(function () use ($store, $dimensions): void {
             foreach (Party::query()->where('store_id', $store->id)->get() as $party) {
                 $dimensions->partyValue($store, $party);
+            }
+
+            foreach (Branch::query()->where('store_id', $store->id)->get() as $branch) {
+                $dimensions->branchValue($store, $branch);
             }
 
             foreach (Warehouse::query()->where('store_id', $store->id)->get() as $warehouse) {

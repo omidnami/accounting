@@ -169,6 +169,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('inventory-transfers.create');
     Route::post('inventory/transfers', [InventoryTransferController::class, 'store'])
         ->name('inventory-transfers.store');
+    Route::get('inventory/transfers/{transfer}', [InventoryTransferController::class, 'show'])
+        ->name('inventory-transfers.show');
+    Route::post('inventory/transfers/{transfer}/receive', [InventoryTransferController::class, 'receive'])
+        ->name('inventory-transfers.receive');
+    Route::post('inventory/transfers/{transfer}/discrepancy', [InventoryTransferController::class, 'recordDiscrepancy'])
+        ->name('inventory-transfers.discrepancy');
     Route::patch('active-branch', [ActiveBranchController::class, 'update'])
         ->name('branches.switch');
     Route::resource('warehouses', WarehouseController::class)

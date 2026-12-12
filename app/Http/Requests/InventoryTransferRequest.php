@@ -23,14 +23,24 @@ class InventoryTransferRequest extends FormRequest
         $store = Store::query()->where('code', 'MAIN')->firstOrFail();
         $branch = app(BranchContextService::class)
             ->active($this->user(), $store);
-        $warehouseRule = Rule::exists('warehouses', 'id')
+        $sourceWarehouseRule = Rule::exists('warehouses', 'id')
             ->where('store_id', $store->id)
             ->where('branch_id', $branch->id);
+        $destinationWarehouseRule = Rule::exists('warehouses', 'id')
+            ->where('store_id', $store->id)
+            ->where('is_active', true);
 
         return [
             'submission_token' => ['required', 'uuid'],
-            'source_warehouse_id' => ['required', 'integer', $warehouseRule],
-            'destination_warehouse_id' => ['required', 'integer', $warehouseRule],
+            'source_warehouse_id' => ['required', 'integer', $sourceWarehouseRule],
+            'destination_branch_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')
+                    ->where('store_id', $store->id)
+                    ->where('is_active', true),
+            ],
+            'destination_warehouse_id' => ['required', 'integer', $destinationWarehouseRule],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => [
                 'required',
