@@ -6,6 +6,7 @@ use App\Http\Controllers\Settings\CompanySettingsController;
 use App\Http\Controllers\Settings\CurrencySettingsController;
 use App\Http\Controllers\Settings\DimensionSettingsController;
 use App\Http\Controllers\Settings\DocumentNumberingSettingsController;
+use App\Http\Controllers\Settings\MigrationPreflightController;
 use App\Http\Controllers\Settings\ModuleSettingsController;
 use App\Http\Controllers\Settings\MyActivityController;
 use App\Http\Controllers\Settings\PrintSettingsController;
@@ -89,6 +90,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('currency-settings.base');
     Route::post('settings/currency/rates', [CurrencySettingsController::class, 'storeRate'])
         ->name('currency-settings.rates.store');
+
+    Route::get('settings/cutover-readiness', [MigrationPreflightController::class, 'index'])
+        ->name('cutover-readiness.index');
+    Route::get('settings/cutover-readiness/export', [MigrationPreflightController::class, 'export'])
+        ->name('cutover-readiness.export');
 
     Route::get('settings/backups', [BackupSettingsController::class, 'index'])
         ->name('backup-settings.index');

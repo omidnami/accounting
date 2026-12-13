@@ -444,5 +444,15 @@ return [
             'sort_order' => 103,
             'roles' => ['manager'],
         ],
+        [
+            'code' => 'core.management.cutover',
+            'label' => 'آمادگی Cutover',
+            'surface' => 'sidebar',
+            'parent_code' => 'core.management',
+            'route' => 'cutover-readiness.index',
+            'icon' => 'list-checks',
+            'sort_order' => 104,
+            'roles' => ['manager'],
+        ],
     ],
 ];

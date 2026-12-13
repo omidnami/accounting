@@ -12,7 +12,7 @@ return [
     'catalog' => [
         'core' => [
             'label' => 'هستهٔ حسابداری',
-            'version' => '1.2.2',
+            'version' => '1.2.3',
             'profiles' => [],
             'provider' => null,
             'is_core' => true,

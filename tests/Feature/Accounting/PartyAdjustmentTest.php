@@ -73,6 +73,7 @@ function partyAdjustmentContext(): array
         'supplier' => $supplier,
         'ar' => $account('1103'),
         'ap' => $account('2101'),
+        'customer_advances' => $account('2105'),
         'sales' => $account('4101'),
         'expense' => $account('5105'),
         'cash' => $account('1101'),
@@ -157,6 +158,31 @@ it('increases receivable with a balanced party adjustment', function () {
         ->and($glLine->credit)->toBe('500.00')
         ->and($entry->totalDebit())->toBe('500.00')
         ->and($entry->totalCredit())->toBe('500.00');
+});
+
+it('allows party-required clearing accounts with party attribution', function () {
+    $context = partyAdjustmentContext();
+    $adjustment = app(PartyAdjustmentService::class)->post(
+        $context['store'],
+        $context['branch'],
+        $context['fiscal_year']->starts_on->toDateString(),
+        $context['customer_party']->id,
+        'increase_receivable',
+        $context['customer_advances']->id,
+        '700.00',
+        'انتقال بستانکاری مشتری به پیش‌دریافت',
+        $context['manager'],
+        (string) Str::uuid(),
+    );
+    $entry = $adjustment->journalEntry()->with('lines')->firstOrFail();
+    $advanceLine = $entry->lines->firstWhere('account_id', $context['customer_advances']->id);
+    $available = app(PartyAdjustmentService::class)->availableGlAccounts($context['store']);
+
+    expect($advanceLine)->not->toBeNull()
+        ->and($advanceLine->credit)->toBe('700.00')
+        ->and($advanceLine->party_id)->toBe($context['customer_party']->id)
+        ->and($advanceLine->dimensions()->exists())->toBeTrue()
+        ->and($available->pluck('id')->contains($context['customer_advances']->id))->toBeTrue();
 });
 
 it('decreases receivable only within the existing branch balance', function () {

@@ -266,7 +266,6 @@ class PartyAdjustmentService
             ->where('store_id', $store->id)
             ->where('level', AccountLevel::Subsidiary)
             ->where('is_active', true)
-            ->where('requires_party', false)
             ->orderBy('code')
             ->get()
             ->filter(fn (Account $account): bool => ! isset($controlCodes[$account->code]))
@@ -310,8 +309,7 @@ class PartyAdjustmentService
 
         if ($account === null
             || ! $account->isSubsidiary()
-            || ! $account->is_active
-            || $account->requires_party) {
+            || ! $account->is_active) {
             throw new DomainException('حساب تعدیل باید معین، فعال و غیرکنترلی باشد.');
         }
 
@@ -400,6 +398,7 @@ class PartyAdjustmentService
         ];
         $glLine = [
             'account_id' => $glAccount->id,
+            'party_id' => $glAccount->requires_party ? $party->id : null,
             'debit' => in_array($effect, [
                 PartyAdjustmentEffect::DecreaseReceivable,
                 PartyAdjustmentEffect::IncreasePayable,
@@ -447,8 +446,6 @@ class PartyAdjustmentService
             'card',
             'accounts_receivable',
             'accounts_payable',
-            'customer_advances',
-            'supplier_advances',
             'inventory',
             'goods_in_transit',
             'vat_receivable',

@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Services\Inventory\InventoryService;
+use App\Services\Reporting\MigrationPreflightService;
 use App\Services\Reporting\ReconciliationService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
@@ -128,7 +129,7 @@ it('blocks cutover preflight while a POS session is open', function () {
         ->where('branch_id', $branch->id)
         ->where('type', 'cash')
         ->firstOrFail();
-    DB::table('pos_sessions')->insert([
+    $sessionId = DB::table('pos_sessions')->insertGetId([
         'store_id' => $context['store']->id,
         'branch_id' => $branch->id,
         'user_id' => $context['manager']->id,
@@ -138,8 +139,43 @@ it('blocks cutover preflight while a POS session is open', function () {
         'created_at' => now(),
         'updated_at' => now(),
     ]);
+    $report = app(MigrationPreflightService::class)->report(
+        $context['store'],
+        $context['fiscalYear']->starts_on->toDateString(),
+    );
+    $issue = collect($report['issues'])->firstWhere('code', 'open_pos_session');
+
+    expect($report['ready'])->toBeFalse()
+        ->and($issue)->not->toBeNull()
+        ->and($issue['entity_type'])->toBe('pos_session')
+        ->and($issue['entity_id'])->toBe($sessionId)
+        ->and($issue['reference'])->toBe('POS-SESSION-'.$sessionId);
 
     $this->artisan('accounting:migration:preflight', [
         '--as-of' => $context['fiscalYear']->starts_on->toDateString(),
     ])->assertExitCode(1);
+});
+
+it('renders the cutover readiness page for managers and exports JSON', function () {
+    $this->withoutVite();
+    $context = reconciliationContext();
+    $accountant = User::factory()->create();
+    $accountant->forceFill(['role' => UserRole::Accountant, 'email_verified_at' => now()])->save();
+
+    $this->actingAs($context['manager'])
+        ->get(route('cutover-readiness.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/CutoverReadiness')
+            ->where('report.ready', true)
+            ->where('report.counts.blockers', 0));
+
+    $this->actingAs($context['manager'])
+        ->get(route('cutover-readiness.export'))
+        ->assertOk()
+        ->assertHeader('content-type', 'application/json');
+
+    $this->actingAs($accountant)
+        ->get(route('cutover-readiness.index'))
+        ->assertForbidden();
 });
