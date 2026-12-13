@@ -1,7 +1,7 @@
 # پذیرش فاز O — استقرار، Backup و پذیرش
 
 تاریخ: ۲۰۲۶-۱۲-۱۳
-کامیت کد: `89c5eef`
+کامیت کد: `ad39ea0`
 وضعیت کلی: `O01` تا `O05` انجام شده‌اند. O02 روی دادهٔ آزمایشی با Backup، Audit و Preflight تکمیل شد؛ اجرای همین Gate روی دادهٔ واقعی production همچنان نیازمند تأیید مالک محصول است.
 
 ---
@@ -125,7 +125,7 @@ reference, message, amount, resolution, details
 ## O04 — پذیرش Chrome و Firefox
 
 - `playwright.config.ts` با دو project: Chrome نصب‌شده و Playwright Firefox.
-- `e2e/smoke.spec.ts`: Login مدیر، سپس ۱۶ مسیر اصلی شامل فروش، خرید، کالا، انبار، انتقال، دریافت، پرداخت، گزارش‌ها، تطبیق، مالیات، کاردکس، Audit، تنظیمات شرکت، Backup و Cutover Readiness.
+- `e2e/smoke.spec.ts`: Login مدیر، سپس ۱۷ مسیر اصلی شامل فروش، خرید، کالا، انبار، انتقال، دریافت، پرداخت، گزارش‌ها، تطبیق، کالای در راه، مالیات، کاردکس، Audit، تنظیمات شرکت، Backup و Cutover Readiness.
 - اجرای واقعی:
 
 ```text
@@ -167,13 +167,23 @@ Deployment drill passed: install, migrate, seed, preflight, backup, restore, rol
 
 ## گیت نهایی
 
-- `php artisan test`: ۹۹۰ تست، ۹۸۱ موفق، ۹ skipped، ۷۵۳۹ assertion
-- `composer test`: ۹۸۱/۹۸۱ موفق
+- `php artisan test`: ۹۹۴ تست، ۹۸۵ موفق، ۹ skipped، ۷۵۷۷ assertion
+- `composer test`: ۹۸۵/۹۸۵ موفق
 - MariaDB Integration: ۹/۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript، `npm run check`، `npm run build`: سبز
 - Playwright Chrome/Firefox: ۲/۲ سبز
 - Deployment drill: سبز
 
+## بستن بدهی‌های شناخته‌شده — `ad39ea0`
+
+| بدهی | اصلاح |
+|---|---|
+| گزارش شعبه‌ای `1109` | صفحه/سرویس `reports/goods-in-transit`: ماندهٔ ۱۱۰۹ بر اساس Dimension شعبهٔ مبدأ، اختلاف با انتقال‌های باز، سن، خطوط انتقال و تفکیک شعبه |
+| AUD-06 — Account Pack کانونیکال/چندفروشگاهی | `config/account_pack.php` به‌عنوان manifest کانونیکال ۵۱ حساب، `AccountPackProvisioningService`، provisioning همهٔ Storeها، فرمان `accounting:account-pack:sync` و حفظ customization |
+| AUD-02 — Migration lock/rollback | قفل Cache سراسری deployment در `ModuleMigrationRunner`، rollback واقعی با `modules:migrate:rollback --force` و ثبت `rolled_back_at` |
+| AUD-09 — Opening | گارد گردش بعدی کالا در ابطال Opening و انتخاب شعبهٔ غیرپیش‌فرض در UI |
+
 ## باقی‌ماندهٔ باز
 
-- گزارش‌های مالی شعبه‌ای فعلی برای `1109` مبتنی بر `journal_entries.branch_id` هستند؛ تطبیق ۱۱۰۹ در O03 پوشش داده شد، اما گزارش رسمی شعبه‌ای باید در طراحی گزارش‌های بعدی Dimension-aware شود.
+- بدهی‌های قدیمی `AUD-01`/`AUD-03`/`AUD-04` همچنان جزئی هستند و به MVP پایه مسیرهای مالی فعلی مسدودکننده نیستند.
+- UAT دستی کسب‌وکار در مرورگرها همچنان برای signoff نهایی لازم است.

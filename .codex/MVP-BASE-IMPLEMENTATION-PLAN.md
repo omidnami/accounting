@@ -114,14 +114,14 @@
 | مورد | تسک | بدهی | زمان بستن | وضعیت |
 |---|---|---|---|---|
 | AUD-01 | C10 | fallback به `config('modules.enabled')` وقتی store row ندارد؛ باید fail-closed شود و hash خالی backfill شود | قبل از B03 | جزئی — fallback همچنان باز است |
-| AUD-02 | C10 | migration runner بدون tenant-level lock/upgrade-run و بدون rollback واقعی | قبل از B03 | جزئی — exit code و نسخه اصلاح شد؛ lock/rollback باقی است |
+| AUD-02 | C10 | migration runner بدون tenant-level lock/upgrade-run و بدون rollback واقعی | قبل از B03 | ✅ — lock سراسری deployment، rollback واقعی با `modules:migrate:rollback` و ثبت `rolled_back_at` |
 | AUD-03 | C11 | `user_roles`، assignment/expiry و enforcement کامل scopeهای branch/own | قبل از B05 | جزئی — scope enforce شد؛ user_roles/expiry باقی است |
 | AUD-04 | C11 | service-layer authorization در StockCount/Transfer/User/Branch/Treasury | هم‌زمان با T01 / قبل از B05 | جزئی — receipt/payment اضافه شد؛ بقیه باز |
 | AUD-05 | C12 | منوی core هنوز hard-code شده؛ override/visibility/version/cache ندارد | C12 hardening / قبل از B06 | ✅ — منوی core از دیتابیس، با گروه/فرزند، نقش‌ها، is_active/placement و version/cache |
-| AUD-06 | C13 | Pack فقط برای MAIN ساخته می‌شود و از حساب‌های زنده به‌جای manifest کانونیکال ساخته می‌شود | قبل از O02 | جزئی — hash اصلاح شد؛ canonical/multi-store باقی است |
+| AUD-06 | C13 | Pack فقط برای MAIN ساخته می‌شود و از حساب‌های زنده به‌جای manifest کانونیکال ساخته می‌شود | قبل از O02 | ✅ — manifest کانونیکال `config/account_pack.php`، provisioning برای همهٔ Storeها و فرمان `accounting:account-pack:sync` |
 | AUD-07 | C08 | یکتایی شمارهٔ شمارش/انتقال/چک هنوز در سطح store است، نه branch/FY/type | قبل از B06 | ✅ — همهٔ شماره‌های سند به `store + branch + fiscal_year + type` محدود شدند |
 | AUD-08 | C09 | گزارش مالیات reconciliation با GL VAT ندارد | قبل از O03 | ✅ — تطبیق VAT خرید/فروش در `accounting:reconcile` و صفحهٔ تطبیق اضافه شد |
-| AUD-09 | C06 | ابطال Opening بعد از حرکت انبار بعدی محدود است؛ UI inception شعبهٔ غیرپیش‌فرض ندارد | قبل از B03 | جزئی — audit و منع GL انبار اضافه شد؛ reversal/UI باقی است |
+| AUD-09 | C06 | ابطال Opening بعد از حرکت انبار بعدی محدود است؛ UI inception شعبهٔ غیرپیش‌فرض ندارد | قبل از B03 | ✅ — گارد گردش بعدی در ابطال Opening، انتخاب شعبه در UI و Audit |
 
 ## دروازه‌های شروع فاز
 
@@ -130,10 +130,10 @@
 | شروع | بدهی‌های اجباری | وضعیت فعلی |
 |---|---|---|
 | `T01` | `AUD-04` هم‌زمان با اولین سرویس خزانه | باز |
-| `B03` | `AUD-01`، `AUD-02`، `AUD-09` | جزئی |
+| `B03` | `AUD-01` | جزئی — lock/rebuild ماژول باقی است |
 | `B05` | `AUD-03`، `AUD-04` | جزئی/باز |
 | `B06` | `AUD-05`، `AUD-07` | ✅ |
-| `O02` | `AUD-06` | جزئی |
+| `O02` | `AUD-06` | ✅ |
 | `O03` | `AUD-08` | ✅ |
 
 ## گره‌هایی که در این بازبینی باز شدند
@@ -242,7 +242,7 @@
 | O01 | مدیریت Backup از پنل | ✅ | C11 | صفحهٔ Manager، جدول `backup_runs`، اجرا/وضعیت/تاریخچه/هشدار stale، checksum و Restore فقط CLI | `e7a4e79` |
 | O02 | اجرای مهاجرت و افتتاح داده‌ها | ✅ | C06، P0-05 | Preflight سطح‌سند/Issue، صفحهٔ Cutover Readiness، JSON export، Backfill ایمن Snapshot، بستن POS، اصلاح AR/AP با Audit و اصلاح باگ MySQL وضعیت `reversed`؛ دادهٔ آزمایشی `ready=true` و Parity 12/12 | `89c5eef` |
 | O03 | تطبیق مالی و عملیاتی | ✅ | T01 تا T08، D03 تا D09 | صفحه/فرمان `accounting:reconcile` با ۱۲ بررسی GL، انبار، لایه FIFO، ۱۱۰۹، AR/AP، VAT، خزانه، بانک، POS؛ نتیجهٔ محلی ۱۲ سالم/۰ هشدار/۰ خطا | `89c5eef` |
-| O04 | پذیرش دستی Chrome و Firefox | ✅ | O03 | Playwright روی Chrome و Firefox؛ ۱۶ route اصلی و Login مدیر؛ ۲/۲ تست سبز + چک‌لیست UAT | `89c5eef` |
+| O04 | پذیرش دستی Chrome و Firefox | ✅ | O03 | Playwright روی Chrome و Firefox؛ ۱۷ route اصلی و Login مدیر؛ ۲/۲ تست سبز + چک‌لیست UAT | `89c5eef` |
 | O05 | drill استقرار و rollback | ✅ | O01، O03، O04 | `scripts/deployment-drill.sh`: migrate/seed/preflight/backup/restore/rollback/forward روی SQLite موقت سبز | `e7a4e79` |
 
 ---
@@ -389,6 +389,7 @@
 | ۲۰۲۶-۱۲-۱۳ | O03 | تطبیق مالی | سرویس/صفحه/فرمان تطبیق با ۱۲ بررسی، تشخیص مغایرت انبار بدون GL، پاریتی لایه FIFO و تطبیق VAT/بانک | `e7a4e79` |
 | ۲۰۲۶-۱۲-۱۳ | O04–O05 | پذیرش و Drill | Playwright Chrome/Firefox برای ۱۵ مسیر، اسکریپت E2E با DB موقت، و drill کامل استقرار/Backup/Restore/Rollback | `e7a4e79` |
 | ۲۰۲۶-۱۲-۱۳ | O02 | تعمیر و آماده‌سازی Cutover | Preflight سطح‌سند با `entity_type/id/reference/resolution`، صفحهٔ Cutover Readiness و JSON export، Backfill پنج Snapshot با `legacy_current`، بستن شیفت POS، ابطال دو پرداخت، انتقال ۹.۳۵ میلیون بستانکاری به Advance، و Migration رفع باگ MySQL برای status=`reversed`؛ نتیجه: `ready=true` و Parity ۱۲/۱۲ | `89c5eef` |
+| ۲۰۲۶-۱۲-۱۴ | بدهی‌های Audit | بستن سه بدهی | Manifest کانونیکال و multi-store Account Pack، قفل و rollback واقعی Module Migration، گارد گردش بعدی و branch selector برای Opening، و گزارش Dimension-aware حساب ۱۱۰۹ با سن و خطوط انتقال | `ad39ea0` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | اصلاح یافته‌های خزانه | کپی `cashflow_category` در reversal، وضعیت واقعی reconciliation بانکی، اتصال Cash Flow به حساب‌های خزانه و مجوز لایهٔ سرویس T08؛ سه تست جدید | `aec683e` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | بستن بدهی‌های باقی‌مانده R1/R3/R4/R6 | فیلتر تخصیص صفر، idempotency ابطال هم‌زمان، auto-match داخل transaction ورود صورت‌حساب و پذیرش شرح خالی CSV؛ چهار تست جدید | `eb9ab9d` |
 
@@ -401,19 +402,19 @@
 | Audit انتقال | dispatch/receive/discrepancy/reversal در `audit_logs` ثبت می‌شوند | ✅ `1d24c3b` |
 | ایندکس گزارش | ایندکس `store+status+transfer_date` و `destination_branch_id+status` اضافه شد | ✅ `1d24c3b` |
 | گزارش تجمیعی کالای در راه | `branch_scope=all` فقط برای Manager و شامل `open_transit` / `partially_received` | ✅ `1d24c3b` |
-| گزارش‌های مالی شعبه‌ای و `1109` | تطبیق ۱۱۰۹ در `accounting:reconcile` اضافه شد؛ اما صورت‌های مالی/تراز شعبه‌ای فعلی بر `journal_entries.branch_id` فیلتر می‌کنند و گزارش رسمی Dimension-aware همچنان باز است | جزئی — گزارش رسمی باقی است |
+| گزارش‌های مالی شعبه‌ای و `1109` | گزارش رسمی `reports/goods-in-transit` با ماندهٔ ۱۱۰۹ بر اساس Dimension شعبهٔ مبدأ، خطاهای اختلاف، سن و خطوط انتقال باز اضافه شد | ✅ `ad39ea0` |
 
 ---
 
 # وضعیت پایهٔ فعلی
 
 - شاخه: `main`
-- آخرین کامیت: `89c5eef`
-- SQLite: ۹۹۰ تست، ۹۸۱ موفق، 9 skipped، ۷۵۳۹ assertion
+- آخرین کامیت: `ad39ea0`
+- SQLite: ۹۹۴ تست، ۹۸۵ موفق، 9 skipped، ۷۵۷۷ assertion
 - MariaDB Integration: ۹ تست هم‌زمانی، ۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript، `npm run check` و `npm run build`: سبز
-- `composer test`: ۹۸۱/۹۸۱ موفق
-- Playwright Chrome/Firefox: ۲/۲ سبز (۱۶ route)
+- `composer test`: ۹۸۵/۹۸۵ موفق
+- Playwright Chrome/Firefox: ۲/۲ سبز (۱۷ route)
 - Deployment drill: سبز (SQLite موقت)
 - Cutover Readiness (دادهٔ آزمایشی): `ready=true`، blockers=0، warnings=0، Parity 12/12
 - CI: پس از push این بازبینی ثبت می‌شود
