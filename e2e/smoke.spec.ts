@@ -26,6 +26,7 @@ test('manager can log in and open core operational pages', async ({ page }) => {
         '/payments',
         '/reports',
         '/reports/reconciliation',
+        '/reports/goods-in-transit',
         '/reports/tax',
         '/inventory/cardex',
         '/audit-logs',

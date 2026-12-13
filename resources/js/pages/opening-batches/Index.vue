@@ -7,6 +7,7 @@ import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
+    index as openingBatches,
     reverse as reverseOpening,
     store as storeOpening,
 } from '@/routes/opening-batches';
@@ -28,6 +29,7 @@ type FormLine = {
 
 const props = defineProps<{
     branch: { id: number; name: string };
+    branches: Array<{ id: number; code: string; name: string }>;
     default_scope: 'fiscal_year' | 'branch_inception' | 'warehouse_inception';
     fiscal_year: {
         id: number;
@@ -127,6 +129,13 @@ const creditTotal = () =>
 const submit = () => {
     form.post(storeOpening().url, { preserveScroll: true });
 };
+const changeBranch = () => {
+    router.get(
+        openingBatches().url,
+        { branch_id: form.branch_id },
+        { preserveScroll: true, preserveState: false },
+    );
+};
 
 const reverseBatch = (batchId: number) => {
     if (!window.confirm('افتتاحیهٔ واحد ابطال شود؟')) {
@@ -181,14 +190,22 @@ defineOptions({
                         <option value="warehouse_inception">تأسیس انبار</option>
                     </select>
                 </label>
-                <div class="space-y-1.5">
+                <label class="space-y-1.5">
                     <span class="text-xs font-semibold">شعبه</span>
-                    <div
-                        class="flex h-10 items-center rounded-xl border bg-muted/30 px-3 text-sm"
+                    <select
+                        v-model="form.branch_id"
+                        class="h-10 w-full rounded-xl border bg-background px-3 text-sm"
+                        @change="changeBranch"
                     >
-                        {{ branch.name }}
-                    </div>
-                </div>
+                        <option
+                            v-for="item in branches"
+                            :key="item.id"
+                            :value="item.id"
+                        >
+                            {{ item.name }} — {{ item.code }}
+                        </option>
+                    </select>
+                </label>
                 <div class="space-y-1.5">
                     <span class="text-xs font-semibold">سال مالی</span>
                     <div

@@ -13,6 +13,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FinancialReportsController;
 use App\Http\Controllers\FirstRunSetupController;
 use App\Http\Controllers\FiscalYearController;
+use App\Http\Controllers\GoodsInTransitReportController;
 use App\Http\Controllers\InventoryAlertController;
 use App\Http\Controllers\InventoryCardexController;
 use App\Http\Controllers\InventoryProductLookupController;
@@ -98,6 +99,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('reports.operations');
     Route::get('reports/reconciliation', ReconciliationController::class)
         ->name('reports.reconciliation');
+    Route::get('reports/goods-in-transit', GoodsInTransitReportController::class)
+        ->name('reports.goods-in-transit');
     Route::get('reports/tax', TaxReportController::class)->name('reports.tax');
     Route::get('reports/analytics', InventorySalesAnalyticsController::class)
         ->name('reports.analytics');

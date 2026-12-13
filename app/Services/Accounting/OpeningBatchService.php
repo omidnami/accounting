@@ -500,8 +500,32 @@ class OpeningBatchService
                     );
                 }
 
-                if ($sourceMovement !== null) {
-                    $usedMovementIds[] = $sourceMovement->id;
+                if ($sourceMovement === null) {
+                    throw new DomainException('حرکت منبع موجودی این افتتاحیه پیدا نشد.');
+                }
+
+                $usedMovementIds[] = $sourceMovement->id;
+                $laterExists = InventoryMovement::query()
+                    ->where('warehouse_id', $sourceMovement->warehouse_id)
+                    ->where('product_id', $sourceMovement->product_id)
+                    ->where('id', '!=', $sourceMovement->id)
+                    ->where(function ($query) use ($sourceMovement): void {
+                        $query->whereDate('movement_date', '>', $sourceMovement->movement_date)
+                            ->orWhere(function ($query) use ($sourceMovement): void {
+                                $query->whereDate('movement_date', $sourceMovement->movement_date)
+                                    ->where('id', '>', $sourceMovement->id);
+                            });
+                    })
+                    ->where(function ($query) use ($locked): void {
+                        $query->whereNull('source_type')
+                            ->orWhere('source_type', '!=', $locked->getMorphClass())
+                            ->orWhereNull('source_id')
+                            ->orWhere('source_id', '!=', $locked->id);
+                    })
+                    ->exists();
+
+                if ($laterExists) {
+                    throw new DomainException('ابطال افتتاحیه فقط زمانی مجاز است که برای کالاهای آن گردش بعدی ثبت نشده باشد.');
                 }
 
                 $this->inventory->issue(

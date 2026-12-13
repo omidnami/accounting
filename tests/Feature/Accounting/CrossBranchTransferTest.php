@@ -26,6 +26,7 @@ use App\Services\Branches\BranchValuationService;
 use App\Services\Branches\WarehouseService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\InventoryTransferService;
+use App\Services\Reporting\GoodsInTransitReportService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
 use Database\Seeders\StoreSeeder;
@@ -1284,4 +1285,66 @@ it('blocks deactivating a destination branch or warehouse while a transfer is op
             $context['destinationBranch'],
             false,
         ))->toThrow(DomainException::class);
+});
+
+it('attributes account 1109 to the source branch through the branch dimension', function () {
+    $this->withoutVite();
+    $context = crossBranchTransferContext();
+    $product = Product::query()->create([
+        'code' => 'CROSS-P-TRANSIT-REPORT',
+        'name' => 'کالای گزارش کالای در راه',
+        'purchase_price' => 100,
+        'sale_price' => 150,
+    ]);
+    app(InventoryService::class)->receive(
+        warehouseId: $context['sourceWarehouse']->id,
+        productId: $product->id,
+        quantity: 4,
+        unitCost: 100,
+        movementDate: $context['fiscalYear']->starts_on->toDateString(),
+        idempotencyKey: 'cross-transit-report-opening',
+        movementType: InventoryMovementType::Opening,
+    );
+    $transfer = app(InventoryTransferService::class)->transfer(
+        $context['store'],
+        [
+            'submission_token' => fake()->uuid(),
+            'source_warehouse_id' => $context['sourceWarehouse']->id,
+            'destination_warehouse_id' => $context['destinationWarehouse']->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '4']],
+            'transfer_date' => $context['fiscalYear']->starts_on->toDateString(),
+        ],
+        $context['manager'],
+    );
+    $reports = app(GoodsInTransitReportService::class);
+    $before = $reports->report($context['store'], now()->toDateString());
+    $sourceRow = collect($before['branches'])
+        ->firstWhere('source_branch_id', $context['sourceBranch']->id);
+
+    expect($before['summary']['reconciled'])->toBeTrue()
+        ->and($before['summary']['gl_balance'])->toBe('400.00')
+        ->and($before['summary']['open_cost'])->toBe('400.00')
+        ->and($sourceRow['gl_balance'])->toBe('400.00')
+        ->and($sourceRow['transfers'][0]['transfer_number'])->toBe($transfer->transfer_number);
+
+    $item = $transfer->items()->firstOrFail();
+    app(InventoryTransferService::class)->receive(
+        $transfer,
+        [['transfer_item_id' => $item->id, 'quantity' => '4']],
+        $context['fiscalYear']->starts_on->toDateString(),
+        $context['manager'],
+        'cross-transit-report-receive',
+    );
+    $after = $reports->report($context['store'], now()->toDateString());
+
+    expect($after['summary']['reconciled'])->toBeTrue()
+        ->and($after['summary']['gl_balance'])->toBe('0.00')
+        ->and($after['summary']['open_cost'])->toBe('0.00');
+
+    $this->actingAs($context['manager'])
+        ->get(route('reports.goods-in-transit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('reports/GoodsInTransit')
+            ->where('report.summary.reconciled', true));
 });

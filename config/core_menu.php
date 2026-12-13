@@ -309,6 +309,15 @@ return [
             'roles' => ['manager', 'accountant'],
         ],
         [
+            'code' => 'core.reports.goods_in_transit',
+            'label' => 'کالای در راه بین شعب',
+            'surface' => 'sidebar',
+            'parent_code' => 'core.reports',
+            'route' => 'reports.goods-in-transit',
+            'sort_order' => 86,
+            'roles' => ['manager', 'accountant'],
+        ],
+        [
             'code' => 'core.management',
             'label' => 'مدیریت سیستم',
             'type' => 'group',

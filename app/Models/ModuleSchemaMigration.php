@@ -18,12 +18,16 @@ class ModuleSchemaMigration extends Model
         'batch',
         'status',
         'applied_at',
+        'rolled_back_at',
         'last_error',
     ];
 
     protected function casts(): array
     {
-        return ['applied_at' => 'immutable_datetime'];
+        return [
+            'applied_at' => 'immutable_datetime',
+            'rolled_back_at' => 'immutable_datetime',
+        ];
     }
 
     /** @return BelongsTo<ModuleVersion, $this> */

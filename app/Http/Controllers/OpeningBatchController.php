@@ -46,6 +46,17 @@ class OpeningBatchController extends Controller
 
         return Inertia::render('opening-batches/Index', [
             'branch' => ['id' => $branch->id, 'name' => $branch->name],
+            'branches' => Branch::query()
+                ->where('store_id', $store->id)
+                ->where('is_active', true)
+                ->orderByDesc('is_default')
+                ->orderBy('name')
+                ->get(['id', 'code', 'name'])
+                ->map(fn (Branch $item): array => [
+                    'id' => (int) $item->id,
+                    'code' => $item->code,
+                    'name' => $item->name,
+                ]),
             'default_scope' => $branch->opening_status === BranchOpeningStatus::Pending
                 ? 'branch_inception'
                 : 'fiscal_year',
