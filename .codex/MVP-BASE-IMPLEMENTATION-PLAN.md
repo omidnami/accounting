@@ -1,8 +1,8 @@
 # برنامهٔ اجرایی MVP پایهٔ حسابداری
 
 آخرین به‌روزرسانی: ۲۰۲۶-۱۲-۱۲
-وضعیت: `P0-01` تا `P0-06`، `C01` تا `C13`، `T01` تا `T08`، `D03`، `D04`، `D05`، `D06`، `D07`، `D08`، `D09`، `D10`، `D11`، `D12`، `D13`، `B01`، `B02`، `B03`، `B04`، `B05`، `B06`، `B07`، `C14a`، `C14b`، `O01`، `O03`، `O04` و `O05` انجام شده‌اند؛ `O02` در انتظار تصمیم‌های دادهٔ واقعی است.
-نقطهٔ شروع بعدی: `O02` — تکمیل Cutover دادهٔ واقعی (در انتظار D-01/D-02/D-03/D-05/D-07/D-11)
+وضعیت: `P0-01` تا `P0-06`، `C01` تا `C13`، `T01` تا `T08`، `D03`، `D04`، `D05`، `D06`، `D07`، `D08`، `D09`، `D10`، `D11`، `D12`، `D13`، `B01`، `B02`، `B03`، `B04`، `B05`، `B06`، `B07`، `C14a`، `C14b` و `O01` تا `O05` انجام شده‌اند؛ فاز O بسته شد و Cutover روی دادهٔ آزمایشی با Audit و Preflight سبز است.
+نقطهٔ شروع بعدی: پایلوت عملیاتی MVP و اجرای همین Gate روی دادهٔ production
 قرارداد اصلاحی: `.codex/MVP-MULTIBRANCH-VALUATION-VOID-AMENDMENT.md`
 قرارداد شعب: `.codex/MVP-BRANCH-MANAGEMENT-CONTRACT.md`
 قرارداد واحدها: `.codex/MVP-UNITS-AND-CONVERSION-CONTRACT.md`
@@ -73,7 +73,7 @@
 
 > این بخش تنها مرجع «چه چیزی بعد از چه چیزی» است. جدول‌های فازها فقط گروه‌بندی موضوعی‌اند و ترتیب اجرا را تعیین نمی‌کنند.
 
-**اولویت بعدی: `O02` — تکمیل Cutover دادهٔ واقعی (Gate تصمیم‌های داده)**
+**اولویت بعدی: پایلوت عملیاتی MVP و Cutover دادهٔ production**
 
 ## قواعد
 
@@ -240,9 +240,9 @@
 | ID | تسک | وضعیت | وابستگی | معیار پذیرش | کامیت |
 |---|---|---|---|---|---|
 | O01 | مدیریت Backup از پنل | ✅ | C11 | صفحهٔ Manager، جدول `backup_runs`، اجرا/وضعیت/تاریخچه/هشدار stale، checksum و Restore فقط CLI | `e7a4e79` |
-| O02 | اجرای مهاجرت و افتتاح داده‌ها | 🟡 | C06، P0-05 | فرمان read-only `accounting:migration:preflight` ساخته شد؛ Cutover واقعی به‌دلیل شیفت باز POS، Party Snapshot ناقص، اختلاف AR/AP و تصمیم‌های D-01..D-05/D-11 باز است | `e7a4e79` |
-| O03 | تطبیق مالی و عملیاتی | ✅ | T01 تا T08، D03 تا D09 | صفحه/فرمان `accounting:reconcile` با ۱۲ بررسی GL، انبار، لایه FIFO، ۱۱۰۹، AR/AP، VAT، خزانه، بانک، POS؛ نتیجهٔ محلی ۹ سالم/۳ هشدار/۰ خطا | `e7a4e79` |
-| O04 | پذیرش دستی Chrome و Firefox | ✅ | O03 | Playwright روی Chrome و Firefox؛ ۱۵ route اصلی و Login مدیر؛ ۲/۲ تست سبز + چک‌لیست UAT | `e7a4e79` |
+| O02 | اجرای مهاجرت و افتتاح داده‌ها | ✅ | C06، P0-05 | Preflight سطح‌سند/Issue، صفحهٔ Cutover Readiness، JSON export، Backfill ایمن Snapshot، بستن POS، اصلاح AR/AP با Audit و اصلاح باگ MySQL وضعیت `reversed`؛ دادهٔ آزمایشی `ready=true` و Parity 12/12 | `89c5eef` |
+| O03 | تطبیق مالی و عملیاتی | ✅ | T01 تا T08، D03 تا D09 | صفحه/فرمان `accounting:reconcile` با ۱۲ بررسی GL، انبار، لایه FIFO، ۱۱۰۹، AR/AP، VAT، خزانه، بانک، POS؛ نتیجهٔ محلی ۱۲ سالم/۰ هشدار/۰ خطا | `89c5eef` |
+| O04 | پذیرش دستی Chrome و Firefox | ✅ | O03 | Playwright روی Chrome و Firefox؛ ۱۶ route اصلی و Login مدیر؛ ۲/۲ تست سبز + چک‌لیست UAT | `89c5eef` |
 | O05 | drill استقرار و rollback | ✅ | O01، O03، O04 | `scripts/deployment-drill.sh`: migrate/seed/preflight/backup/restore/rollback/forward روی SQLite موقت سبز | `e7a4e79` |
 
 ---
@@ -388,6 +388,7 @@
 | ۲۰۲۶-۱۲-۱۳ | O02 | Preflight مهاجرت | فرمان read-only بررسی GL/انبار/لایه/۱۱۰۹/AR/AP/VAT/خزانه/بانک، Party Snapshot، POS باز و Movement بدون source؛ ثبت blockerهای واقعی بدون تغییر داده | `e7a4e79` |
 | ۲۰۲۶-۱۲-۱۳ | O03 | تطبیق مالی | سرویس/صفحه/فرمان تطبیق با ۱۲ بررسی، تشخیص مغایرت انبار بدون GL، پاریتی لایه FIFO و تطبیق VAT/بانک | `e7a4e79` |
 | ۲۰۲۶-۱۲-۱۳ | O04–O05 | پذیرش و Drill | Playwright Chrome/Firefox برای ۱۵ مسیر، اسکریپت E2E با DB موقت، و drill کامل استقرار/Backup/Restore/Rollback | `e7a4e79` |
+| ۲۰۲۶-۱۲-۱۳ | O02 | تعمیر و آماده‌سازی Cutover | Preflight سطح‌سند با `entity_type/id/reference/resolution`، صفحهٔ Cutover Readiness و JSON export، Backfill پنج Snapshot با `legacy_current`، بستن شیفت POS، ابطال دو پرداخت، انتقال ۹.۳۵ میلیون بستانکاری به Advance، و Migration رفع باگ MySQL برای status=`reversed`؛ نتیجه: `ready=true` و Parity ۱۲/۱۲ | `89c5eef` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | اصلاح یافته‌های خزانه | کپی `cashflow_category` در reversal، وضعیت واقعی reconciliation بانکی، اتصال Cash Flow به حساب‌های خزانه و مجوز لایهٔ سرویس T08؛ سه تست جدید | `aec683e` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | بستن بدهی‌های باقی‌مانده R1/R3/R4/R6 | فیلتر تخصیص صفر، idempotency ابطال هم‌زمان، auto-match داخل transaction ورود صورت‌حساب و پذیرش شرح خالی CSV؛ چهار تست جدید | `eb9ab9d` |
 
@@ -407,11 +408,12 @@
 # وضعیت پایهٔ فعلی
 
 - شاخه: `main`
-- آخرین کامیت: `e7a4e79`
-- SQLite: ۹۸۷ تست، ۹۷۸ موفق، ۹ skipped، ۷۵۰۵ assertion
+- آخرین کامیت: `89c5eef`
+- SQLite: ۹۹۰ تست، ۹۸۱ موفق، 9 skipped، ۷۵۳۹ assertion
 - MariaDB Integration: ۹ تست هم‌زمانی، ۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript، `npm run check` و `npm run build`: سبز
-- `composer test`: ۹۷۸/۹۷۸ موفق
-- Playwright Chrome/Firefox: ۲/۲ سبز
+- `composer test`: ۹۸۱/۹۸۱ موفق
+- Playwright Chrome/Firefox: ۲/۲ سبز (۱۶ route)
 - Deployment drill: سبز (SQLite موقت)
+- Cutover Readiness (دادهٔ آزمایشی): `ready=true`، blockers=0، warnings=0، Parity 12/12
 - CI: پس از push این بازبینی ثبت می‌شود

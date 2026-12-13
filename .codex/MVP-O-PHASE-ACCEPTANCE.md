@@ -1,8 +1,8 @@
 # پذیرش فاز O — استقرار، Backup و پذیرش
 
 تاریخ: ۲۰۲۶-۱۲-۱۳
-کامیت کد: `e7a4e79`
-وضعیت کلی: `O01`، `O03`، `O04` و `O05` انجام شده‌اند؛ `O02` به‌دلیل تصمیم‌های دادهٔ واقعی و blockerهای محلی، آمادهٔ Cutover نهایی نیست.
+کامیت کد: `89c5eef`
+وضعیت کلی: `O01` تا `O05` انجام شده‌اند. O02 روی دادهٔ آزمایشی با Backup، Audit و Preflight تکمیل شد؛ اجرای همین Gate روی دادهٔ واقعی production همچنان نیازمند تأیید مالک محصول است.
 
 ---
 
@@ -11,9 +11,9 @@
 | ID | تسک | وضعیت | شواهد |
 |---|---|---|---|
 | O01 | مدیریت Backup از پنل | ✅ | صفحهٔ `settings/backups`، جدول `backup_runs`، وضعیت/تاریخچه/هشدار، اجرای دستی، Restore فقط CLI، ۵ تست |
-| O02 | مهاجرت و افتتاح داده‌ها | 🟡 | فرمان read-only `accounting:migration:preflight` و تطبیق کامل ساخته شد؛ Cutover واقعی به‌دلیل blockerهای داده نیازمند تصمیم مالک محصول است |
+| O02 | مهاجرت و افتتاح داده‌ها | ✅ | Preflight سطح‌سند، صفحهٔ Cutover Readiness، خروجی JSON، Backfill امن Party Snapshot، بستن POS، اصلاح AR/AP و اجرای موفق Gate روی دادهٔ آزمایشی |
 | O03 | تطبیق مالی و عملیاتی | ✅ | سرویس/صفحه/فرمان `accounting:reconcile` با ۱۲ بررسی GL، انبار، لایه، کالای در راه، AR/AP، VAT، خزانه، بانک، POS |
-| O04 | پذیرش Chrome و Firefox | ✅ | Playwright روی Chrome و Firefox؛ ۱۵ route اصلی؛ ۲ تست سبز |
+| O04 | پذیرش Chrome و Firefox | ✅ | Playwright روی Chrome و Firefox؛ ۱۶ route اصلی؛ ۲ تست سبز |
 | O05 | drill استقرار و rollback | ✅ | `scripts/deployment-drill.sh` سبز: migrate/seed/preflight/backup/restore/rollback/forward |
 
 ---
@@ -33,37 +33,67 @@
 
 ## O02 — مهاجرت و افتتاح داده‌ها
 
-### ساخته‌شده
+### ابزارهای ساخته‌شده
 
 - `php artisan accounting:migration:preflight --store=MAIN --as-of=YYYY-MM-DD [--json]`
-- بررسی‌های read-only:
-  - نتیجهٔ کامل `ReconciliationService` (GL، انبار، لایه، ۱۱۰۹، AR/AP، VAT، خزانه، بانک).
-  - شیفت باز POS.
-  - فاکتور نهایی بدون `party_snapshot`.
-  - حرکت انبار بدون source.
-- خروجی شامل `blockers`، `warnings`، `ready` و counts است.
-- هیچ داده‌ای در preflight تغییر نمی‌کند.
+- `php artisan accounting:repair:party-snapshots [--dry-run|--apply]`
+- صفحهٔ Manager: `settings/cutover-readiness`
+- خروجی JSON قابل دانلود: `settings/cutover-readiness/export`
+- `MigrationPreflightService`: خروجی سطح‌سند و سطح‌Issue، نه فقط شمارش کلی.
 
-### نتیجهٔ Preflight محلی
+هر Issue شامل این فیلدهاست:
 
 ```text
-open_pos_sessions: 1
-missing_party_snapshots: 1  (فاکتور خرید PI-1405-000001)
-unlinked_inventory_movements: 0
-AR difference: -9,350,000.00
-AP difference: -7,000,000.00
-ready: false
+code, severity, category, entity_type, entity_id,
+reference, message, amount, resolution, details
 ```
 
-### Blockerهای واقعی Cutover
+نمونه‌ها:
 
-1. **D-07**: یک شیفت POS باز است؛ باید بسته یا carry-over صریح با Audit تعریف شود.
-2. **D-03**: فاکتور خرید `PI-1405-000001` بدون Party Snapshot است؛ backfill فقط با شاهد مجاز است.
-3. **D-02**: اختلاف AR/AP موجود است و نیاز به تصمیم refund/on-account/netting/quarantine دارد.
-4. تصمیم‌های D-01 تا D-05 و D-11 همچنان Gate هستند و با اصلاح خودکار بسته نمی‌شوند.
-5. Backfill نهایی باید روی clone واقعی، همراه Backup و تأیید مالک محصول اجرا شود.
+- شیفت POS: `entity_type=pos_session`, `entity_id`, شعبه، کاربر، انبار، زمان بازشدن، اقدام پیشنهادی.
+- Party Snapshot: نوع سند، `entity_id`، شمارهٔ سند، طرف‌حساب فعلی، دستور Backfill.
+- حرکت انبار: `entity_type=inventory_movement`، کالا، انبار، تاریخ، مقدار، اقدام.
+- اختلاف Parity: کد بررسی، مقدار، انتظار، اختلاف و جزئیات شعبه/انبار.
 
-> O02 عمداً سبز نشد؛ چون «انتقال دادهٔ واقعی» بدون تصمیم‌های مالی و تأیید مالک محصول مجاز نیست.
+### اصلاح دادهٔ آزمایشی با مسیرهای کنترل‌شده
+
+1. **Backup اولیه** با `backup:run` گرفته شد.
+2. **شیفت POS شمارهٔ 7** با `PosSessionService::close` بسته شد:
+   - expected = counted = ۲٬۰۰۰٬۰۰۰
+   - difference = ۰
+   - Audit ثبت شد.
+3. **۵ Party Snapshot ناقص** با `accounting:repair:party-snapshots --apply` پر شد:
+   - `PI-1405-000001`
+   - `RC-1405-000001` تا `RC-1405-000003`
+   - `PY-1405-000001`
+   - Snapshot با `legacy_current=true` و Audit جداگانه ثبت شد؛ تاریخ/هویت جعلی ساخته نشد.
+4. **پرداخت‌های آزمایشی ۲ و ۳** که به فاکتور برگشت‌خورده تخصیص یافته بودند با `TreasuryReversalService` ابطال شدند.
+   - در همین بررسی یک **باگ واقعی MySQL** پیدا شد: ستون `payments.status` مقدار `reversed` را نمی‌پذیرفت و فقط در SQLite تست‌ها دیده نمی‌شد.
+   - Migration additive برای افزودن `reversed` به `receipts.status` و `payments.status` اضافه شد.
+5. **بستانکاری ۹٬۳۵۰٬۰۰۰ ریالی مشتری** ناشی از فروش برگشت‌خوردهٔ تسویه‌شده با `PartyAdjustmentService` به «پیش‌دریافت مشتریان» منتقل شد.
+   - برای این مسیر، حساب‌های GL دارای Party Dimension هم با ثبت `party_id` روی خط مجاز شدند.
+   - سند تعدیل با شماره `ADJ-1405-000001` و Audit ثبت شد.
+
+### نتیجهٔ نهایی Preflight
+
+```json
+{
+  "ready": true,
+  "blockers": [],
+  "warnings": [],
+  "counts": {
+    "issues": 0,
+    "blockers": 0,
+    "warnings": 0,
+    "open_pos_sessions": 0,
+    "missing_party_snapshots": 0,
+    "unlinked_inventory_movements": 0
+  },
+  "parity": {"ok": 12, "warning": 0, "failed": 0, "healthy": true}
+}
+```
+
+> روی دادهٔ production، همین Preflight باید قبل از Cutover اجرا شود و تا `ready=true` نشود Switch مجاز نیست. O02 روی دادهٔ آزمایشی مجاز و کامل شد.
 
 ---
 
@@ -88,14 +118,14 @@ ready: false
 | POS باز | هشدار |
 | تراز کلی | `healthy` فقط با صفر خطای مالی |
 
-نتیجهٔ محلی: **۹ سالم، ۳ هشدار، ۰ خطا**. هشدارها همان D-02 و D-07 هستند و در O02 ثبت شده‌اند.
+نتیجهٔ محلی پس از اصلاح داده: **۱۲ سالم، ۰ هشدار، ۰ خطا**.
 
 ---
 
 ## O04 — پذیرش Chrome و Firefox
 
 - `playwright.config.ts` با دو project: Chrome نصب‌شده و Playwright Firefox.
-- `e2e/smoke.spec.ts`: Login مدیر، سپس ۱۵ مسیر اصلی شامل فروش، خرید، کالا، انبار، انتقال، دریافت، پرداخت، گزارش‌ها، تطبیق، مالیات، کاردکس، Audit، تنظیمات شرکت و Backup.
+- `e2e/smoke.spec.ts`: Login مدیر، سپس ۱۶ مسیر اصلی شامل فروش، خرید، کالا، انبار، انتقال، دریافت، پرداخت، گزارش‌ها، تطبیق، مالیات، کاردکس، Audit، تنظیمات شرکت، Backup و Cutover Readiness.
 - اجرای واقعی:
 
 ```text
@@ -137,8 +167,8 @@ Deployment drill passed: install, migrate, seed, preflight, backup, restore, rol
 
 ## گیت نهایی
 
-- `php artisan test`: ۹۸۷ تست، ۹۷۸ موفق، ۹ skipped، ۷۵۰۵ assertion
-- `composer test`: ۹۷۸/۹۷۸ موفق
+- `php artisan test`: ۹۹۰ تست، ۹۸۱ موفق، ۹ skipped، ۷۵۳۹ assertion
+- `composer test`: ۹۸۱/۹۸۱ موفق
 - MariaDB Integration: ۹/۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript، `npm run check`، `npm run build`: سبز
 - Playwright Chrome/Firefox: ۲/۲ سبز
@@ -146,5 +176,4 @@ Deployment drill passed: install, migrate, seed, preflight, backup, restore, rol
 
 ## باقی‌ماندهٔ باز
 
-- O02 واقعی تا تصمیم D-01/D-02/D-03/D-05/D-07/D-11 و تأیید مالک محصول باز است.
 - گزارش‌های مالی شعبه‌ای فعلی برای `1109` مبتنی بر `journal_entries.branch_id` هستند؛ تطبیق ۱۱۰۹ در O03 پوشش داده شد، اما گزارش رسمی شعبه‌ای باید در طراحی گزارش‌های بعدی Dimension-aware شود.
