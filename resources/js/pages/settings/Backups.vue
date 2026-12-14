@@ -87,6 +87,21 @@ const formatSize = (bytes: number | null) => {
 };
 const formatDuration = (seconds: number | null) =>
     seconds === null ? '—' : `${number.format(seconds)} ثانیه`;
+const formatError = (message: string | null) => {
+    if (!message) {
+        return '';
+    }
+
+    return message
+        .replace(
+            'BACKUP_PASSPHRASE is required.',
+            'رمز عبور پشتیبان (BACKUP_PASSPHRASE) تنظیم نشده است.',
+        )
+        .replace(
+            'BACKUP_PASSPHRASE is required',
+            'رمز عبور پشتیبان (BACKUP_PASSPHRASE) تنظیم نشده است',
+        );
+};
 const statusLabel = (status: BackupRun['status']) =>
     status === 'succeeded'
         ? 'موفق'
@@ -171,7 +186,10 @@ defineOptions({
                     آخرین تلاش پشتیبان‌گیری ناموفق بوده است
                 </p>
                 <p class="mt-1 text-xs leading-6">
-                    {{ status.latest_failure_message || 'خطای نامشخص' }}
+                    {{
+                        formatError(status.latest_failure_message) ||
+                        'خطای نامشخص'
+                    }}
                 </p>
                 <p class="mt-1 text-[10px]">
                     زمان: {{ formatDateTime(status.latest_failure_at) }}
@@ -260,7 +278,7 @@ defineOptions({
                                     v-if="run.error_message"
                                     class="mt-1 max-w-[220px] text-[9px] text-red-700"
                                 >
-                                    {{ run.error_message }}
+                                    {{ formatError(run.error_message) }}
                                 </p>
                             </td>
                             <td class="px-4 py-3 text-xs">

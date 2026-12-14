@@ -43,7 +43,7 @@ class BackupService
             $passphrase = (string) config('backup.passphrase');
 
             if ($passphrase === '') {
-                throw new RuntimeException('BACKUP_PASSPHRASE is required.');
+                throw new RuntimeException('رمز عبور پشتیبان (BACKUP_PASSPHRASE) در تنظیمات سرور تعیین نشده است.');
             }
 
             File::ensureDirectoryExists($backupPath);
@@ -102,7 +102,7 @@ class BackupService
         $passphrase = (string) config('backup.passphrase');
 
         if ($passphrase === '') {
-            throw new RuntimeException('BACKUP_PASSPHRASE is required.');
+            throw new RuntimeException('رمز عبور پشتیبان (BACKUP_PASSPHRASE) در تنظیمات سرور تعیین نشده است.');
         }
 
         $temp = rtrim((string) config('backup.path'), DIRECTORY_SEPARATOR).'/.restore-'.bin2hex(random_bytes(8));

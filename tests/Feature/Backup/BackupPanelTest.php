@@ -86,3 +86,20 @@ it('reports a failed manual backup as a validation error', function () {
         ->assertRedirect()
         ->assertSessionHasErrors('backup');
 });
+
+it('returns a Persian error when the backup passphrase is not configured', function () {
+    $context = backupPanelContext();
+    config(['backup.passphrase' => null]);
+
+    $this->actingAs($context['manager'])
+        ->post(route('backup-settings.run'))
+        ->assertRedirect()
+        ->assertSessionHasErrors([
+            'backup' => 'رمز عبور پشتیبان (BACKUP_PASSPHRASE) در تنظیمات سرور تعیین نشده است.',
+        ]);
+
+    expect(BackupRun::query()
+        ->where('status', 'failed')
+        ->where('error_message', 'like', '%BACKUP_PASSPHRASE%')
+        ->exists())->toBeTrue();
+});
