@@ -25,7 +25,12 @@ import { show as showCheck } from '@/routes/checks';
 import { show as showSale } from '@/routes/sales';
 
 type PaymentMethod = 'cash' | 'bank' | 'card' | 'check';
-type ReceiptStatus = 'pending' | 'confirmed' | 'bounced' | 'cancelled';
+type ReceiptStatus =
+    | 'pending'
+    | 'confirmed'
+    | 'bounced'
+    | 'cancelled'
+    | 'reversed';
 
 const props = defineProps<{
     receipt: {
@@ -116,8 +121,25 @@ const statusMeta = {
         panelClass: 'border-border bg-muted/35 text-muted-foreground',
         message: 'این دریافت لغو شده و اثر مالی فعالی ندارد.',
     },
+    reversed: {
+        label: 'ابطال‌شده',
+        icon: CircleAlert,
+        badgeClass: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+        panelClass:
+            'border-zinc-500/20 bg-zinc-500/[.055] text-zinc-700 dark:text-zinc-300',
+        message: 'این دریافت با سند معکوس ابطال شده و اثر مالی فعالی ندارد.',
+    },
 };
-const receiptStatus = computed(() => statusMeta[props.receipt.status]);
+const receiptStatus = computed(
+    () =>
+        statusMeta[props.receipt.status] ?? {
+            label: 'نامشخص',
+            icon: CircleAlert,
+            badgeClass: 'bg-muted text-muted-foreground',
+            panelClass: 'border-border bg-muted/35 text-muted-foreground',
+            message: 'وضعیت این دریافت نامشخص است.',
+        },
+);
 const printReceipt = () => window.print();
 
 defineOptions({

@@ -21,7 +21,12 @@ import {
 } from '@/routes/receipts';
 
 type PaymentMethod = 'cash' | 'bank' | 'card' | 'check';
-type ReceiptStatus = 'pending' | 'confirmed' | 'bounced' | 'cancelled';
+type ReceiptStatus =
+    | 'pending'
+    | 'confirmed'
+    | 'bounced'
+    | 'cancelled'
+    | 'reversed';
 
 type ReceiptRow = {
     id: number;
@@ -104,7 +109,16 @@ const statusMeta = {
         label: 'لغوشده',
         className: 'bg-muted text-muted-foreground',
     },
+    reversed: {
+        label: 'ابطال‌شده',
+        className: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    },
 };
+const statusInfo = (status: ReceiptStatus) =>
+    statusMeta[status] ?? {
+        label: 'نامشخص',
+        className: 'bg-muted text-muted-foreground',
+    };
 const paginationLabel = (label: string) =>
     /^\d+$/.test(label) ? count.format(Number(label)) : '…';
 
@@ -355,10 +369,10 @@ defineOptions({
                                 <span
                                     class="rounded-full px-2.5 py-1 text-[10px] font-semibold"
                                     :class="
-                                        statusMeta[receipt.status].className
+                                        statusInfo(receipt.status).className
                                     "
                                 >
-                                    {{ statusMeta[receipt.status].label }}
+                                    {{ statusInfo(receipt.status).label }}
                                 </span>
                             </td>
                             <td class="px-5 py-4 text-left">

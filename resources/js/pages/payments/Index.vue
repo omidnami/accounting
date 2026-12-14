@@ -20,7 +20,7 @@ import {
 } from '@/routes/payments';
 
 type Method = 'cash' | 'bank' | 'card' | 'check';
-type Status = 'pending' | 'confirmed' | 'bounced' | 'cancelled';
+type Status = 'pending' | 'confirmed' | 'bounced' | 'cancelled' | 'reversed';
 
 const props = defineProps<{
     payments: {
@@ -86,7 +86,16 @@ const statusMeta: Record<Status, { label: string; className: string }> = {
         label: 'لغوشده',
         className: 'bg-muted text-muted-foreground',
     },
+    reversed: {
+        label: 'ابطال‌شده',
+        className: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    },
 };
+const statusInfo = (status: Status) =>
+    statusMeta[status] ?? {
+        label: 'نامشخص',
+        className: 'bg-muted text-muted-foreground',
+    };
 const pageLabel = (label: string) =>
     /^\d+$/.test(label) ? count.format(Number(label)) : '…';
 
@@ -275,10 +284,10 @@ defineOptions({
                                 <span
                                     class="rounded-full px-2.5 py-1 text-[10px] font-semibold"
                                     :class="
-                                        statusMeta[payment.status].className
+                                        statusInfo(payment.status).className
                                     "
                                 >
-                                    {{ statusMeta[payment.status].label }}
+                                    {{ statusInfo(payment.status).label }}
                                 </span>
                             </td>
                             <td class="px-5 py-4 text-left">

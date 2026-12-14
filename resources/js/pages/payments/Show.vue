@@ -22,7 +22,7 @@ import { show as showCheck } from '@/routes/checks';
 import { show as showPurchase } from '@/routes/purchases';
 
 type Method = 'cash' | 'bank' | 'card' | 'check';
-type Status = 'pending' | 'confirmed' | 'bounced' | 'cancelled';
+type Status = 'pending' | 'confirmed' | 'bounced' | 'cancelled' | 'reversed';
 
 const props = defineProps<{
     payment: {
@@ -102,8 +102,22 @@ const statusMeta = {
         className: 'bg-muted text-muted-foreground',
         message: 'این پرداخت لغو شده و اثر مالی فعالی ندارد.',
     },
+    reversed: {
+        label: 'ابطال‌شده',
+        icon: CircleAlert,
+        className: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+        message: 'این پرداخت با سند معکوس ابطال شده و اثر مالی فعالی ندارد.',
+    },
 };
-const status = computed(() => statusMeta[props.payment.status]);
+const status = computed(
+    () =>
+        statusMeta[props.payment.status] ?? {
+            label: 'نامشخص',
+            icon: CircleAlert,
+            className: 'bg-muted text-muted-foreground',
+            message: 'وضعیت این پرداخت نامشخص است.',
+        },
+);
 const printReceipt = () => window.print();
 
 defineOptions({
