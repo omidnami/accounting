@@ -4,7 +4,9 @@ use App\Enums\UserRole;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Invoice;
+use App\Models\PosSession;
 use App\Models\Store;
+use App\Models\TreasuryAccount;
 use App\Models\User;
 use App\Services\Reporting\AuditLogReportService;
 use Illuminate\Testing\TestResponse;
@@ -142,13 +144,13 @@ it('presents live actors and preserved actor snapshots without losing audit valu
             'name' => $context['actor']->name,
             'email' => $context['actor']->email,
         ])
-        ->and($current['old_values'])->toBe(['total' => '100.00'])
-        ->and($current['new_values'])->toBe(['total' => '125.00'])
+        ->and($current['old_values'])->toBe(['جمع' => '100.00'])
+        ->and($current['new_values'])->toBe(['جمع' => '125.00'])
         ->and($historical['actor'])->toBe([
             'name' => 'کاربر قبلی',
             'email' => 'former@example.com',
         ])
-        ->and($historical['new_values'])->toBe(['status' => 'confirmed']);
+        ->and($historical['new_values'])->toBe(['وضعیت' => 'تأییدشده']);
 });
 
 it('exports only filtered store audit rows with structured old and new values', function () {
@@ -168,7 +170,46 @@ it('exports only filtered store audit rows with structured old and new values', 
         ->and($response->headers->get('content-type'))->toBe('text/csv; charset=UTF-8')
         ->and($rows)->toHaveCount(2)
         ->and($rows->pluck(4))->not->toContain('other-store-secret')
-        ->and($rows->firstWhere(5, 'مدیر ممیزی')[9])->toBe('{"total":"125.00"}')
-        ->and($rows->firstWhere(5, 'کاربر قبلی')[9])->toBe('{"status":"confirmed"}')
+        ->and($rows->firstWhere(5, 'مدیر ممیزی')[9])->toBe('{"جمع":"125.00"}')
+        ->and($rows->firstWhere(5, 'کاربر قبلی')[9])->toBe('{"وضعیت":"تأییدشده"}')
         ->and($rows->firstWhere(5, 'کاربر قبلی')[6])->toBe('former@example.com');
+});
+
+it('localizes generic event descriptions and audit value keys', function () {
+    $context = auditLogReportContext();
+    $log = AuditLog::query()->forceCreate([
+        'store_id' => $context['store']->id,
+        'event' => 'updated',
+        'auditable_type' => TreasuryAccount::class,
+        'auditable_id' => 77,
+        'description' => 'TreasuryAccount updated',
+        'old_values' => ['is_default' => false, 'is_active' => true],
+        'new_values' => ['is_default' => true, 'is_active' => false],
+        'created_at' => now(),
+    ]);
+    $presented = app(AuditLogReportService::class)->present($log);
+
+    expect($presented['event_label'])->toBe('ویرایش')
+        ->and($presented['entity'])->toBe('TreasuryAccount')
+        ->and($presented['entity_label'])->toBe('حساب خزانه')
+        ->and($presented['description'])->toBe('ویرایش حساب خزانه')
+        ->and($presented['old_values'])->toBe(['پیش‌فرض' => 'خیر', 'فعال' => 'بله'])
+        ->and($presented['new_values'])->toBe(['پیش‌فرض' => 'بله', 'فعال' => 'خیر']);
+});
+
+it('uses the explicit Persian event label without duplicating the entity name', function () {
+    $context = auditLogReportContext();
+    $log = AuditLog::query()->forceCreate([
+        'store_id' => $context['store']->id,
+        'event' => 'pos.opened',
+        'auditable_type' => PosSession::class,
+        'auditable_id' => 12,
+        'description' => 'PosSession pos.opened',
+        'created_at' => now(),
+    ]);
+    $presented = app(AuditLogReportService::class)->present($log);
+
+    expect($presented['event_label'])->toBe('باز شدن شیفت صندوق')
+        ->and($presented['entity_label'])->toBe('شیفت صندوق')
+        ->and($presented['description'])->toBe('باز شدن شیفت صندوق');
 });

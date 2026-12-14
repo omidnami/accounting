@@ -32,7 +32,13 @@ class AuditLogController extends Controller
                 'entity' => $validated['entity'] ?? null,
                 'date' => $validated['date'] ?? null,
             ],
-            'model_options' => array_keys($reports->modelMap()),
+            'model_options' => collect($reports->modelMap())
+                ->map(fn (string $model, string $key): array => [
+                    'value' => $key,
+                    'label' => $reports->entityLabel($model),
+                ])
+                ->values()
+                ->all(),
             'summary' => $reports->summary($store),
         ]);
     }

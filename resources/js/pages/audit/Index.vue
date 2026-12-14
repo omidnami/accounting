@@ -22,7 +22,10 @@ type Event = string;
 type AuditRow = {
     id: number;
     event: Event;
+    event_label: string;
+    event_tone: 'success' | 'warning' | 'danger' | 'neutral';
     entity: string;
+    entity_label: string;
     entity_id: number;
     description: string;
     actor: { name: string; email: string } | null;
@@ -48,7 +51,7 @@ const props = defineProps<{
         entity: string | null;
         date: 'today' | '7_days' | null;
     };
-    model_options: string[];
+    model_options: Array<{ value: string; label: string }>;
     summary: {
         total: number;
         today: number;
@@ -71,33 +74,12 @@ const dateTime = new Intl.DateTimeFormat('fa-IR', {
     hour: '2-digit',
     minute: '2-digit',
 });
-const eventMeta: Record<string, { label: string; className: string }> = {
-    created: {
-        label: 'ایجاد',
-        className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-    },
-    updated: {
-        label: 'ویرایش',
-        className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-    },
-    deleted: {
-        label: 'حذف',
-        className: 'bg-red-500/10 text-red-700 dark:text-red-300',
-    },
-    failed: {
-        label: 'ناموفق',
-        className: 'bg-red-500/10 text-red-700 dark:text-red-300',
-    },
+const toneClass: Record<AuditRow['event_tone'], string> = {
+    success: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    warning: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    danger: 'bg-red-500/10 text-red-700 dark:text-red-300',
+    neutral: 'bg-muted text-muted-foreground',
 };
-const eventFallback = {
-    label: (event: string) => event,
-    className: 'bg-muted text-muted-foreground',
-};
-const eventMetaFor = (event: string) =>
-    eventMeta[event] ?? {
-        label: event,
-        className: eventFallback.className,
-    };
 const pageLabel = (label: string) =>
     /^\d+$/.test(label) ? count.format(Number(label)) : '…';
 const valuesText = (values: Record<string, unknown> | null) =>
@@ -139,7 +121,7 @@ defineOptions({
 </script>
 
 <template>
-    <Head title="Audit Log" />
+    <Head title="گزارش رویدادها" />
 
     <div class="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
         <section
@@ -150,7 +132,7 @@ defineOptions({
                 <span class="text-xs font-bold">ردپای تغییرات</span>
             </div>
             <h1 class="text-2xl font-black sm:text-3xl">
-                Audit Log عملیات مالی و امنیتی
+                گزارش رویدادهای مالی و امنیتی
             </h1>
             <p class="mt-2 max-w-3xl text-sm leading-7 text-muted-foreground">
                 ایجاد، ویرایش و حذف مدل‌های حساس همراه با کاربر، زمان، IP و
@@ -224,10 +206,10 @@ defineOptions({
                 <option value="">همه موجودیت‌ها</option>
                 <option
                     v-for="entity in model_options"
-                    :key="entity"
-                    :value="entity"
+                    :key="entity.value"
+                    :value="entity.value"
                 >
-                    {{ entity }}
+                    {{ entity.label }}
                 </option>
             </select>
             <select
@@ -278,16 +260,16 @@ defineOptions({
                                 <template v-if="log.actor">
                                     · {{ log.actor.email }}
                                 </template>
-                                · {{ log.entity }} #{{ log.entity_id }}
+                                · {{ log.entity_label }} #{{ log.entity_id }}
                             </p>
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <span
                             class="rounded-full px-2.5 py-1 text-[10px] font-semibold"
-                            :class="eventMetaFor(log.event).className"
+                            :class="toneClass[log.event_tone]"
                         >
-                            {{ eventMetaFor(log.event).label }}
+                            {{ log.event_label }}
                         </span>
                         <span
                             class="flex items-center gap-1 text-[9px] text-muted-foreground"
