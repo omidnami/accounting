@@ -455,7 +455,7 @@ return [
         ],
         [
             'code' => 'core.management.cutover',
-            'label' => 'آمادگی Cutover',
+            'label' => 'آمادگی انتقال نهایی',
             'surface' => 'sidebar',
             'parent_code' => 'core.management',
             'route' => 'cutover-readiness.index',

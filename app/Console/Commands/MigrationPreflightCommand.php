@@ -13,7 +13,7 @@ class MigrationPreflightCommand extends Command
         {--as-of= : Preflight date}
         {--json : Output JSON}';
 
-    protected $description = 'Read-only cutover preflight with row-level blockers';
+    protected $description = 'بازرسی خواندنی آمادگی انتقال نهایی با مانع‌های سطح‌سند';
 
     public function handle(MigrationPreflightService $preflight): int
     {

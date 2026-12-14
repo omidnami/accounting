@@ -38,7 +38,7 @@ class MigrationPreflightService
                 'message' => $check['label'].' — اختلاف: '.$check['difference'],
                 'amount' => $check['difference'],
                 'resolution' => $check['status'] === 'failed'
-                    ? 'اختلاف GL/زیرسیستم را قبل از Cutover تعیین تکلیف کنید.'
+                    ? 'اختلاف GL/زیرسیستم را قبل از انتقال نهایی تعیین تکلیف کنید.'
                     : 'اختلاف را بررسی و در صورت نیاز با سند کنترل‌شده اصلاح یا quarantine کنید.',
                 'details' => $check['details'],
             ];

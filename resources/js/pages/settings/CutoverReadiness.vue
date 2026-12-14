@@ -65,7 +65,7 @@ const date = new Intl.DateTimeFormat('fa-IR', {
 const formatDate = (value: string) =>
     date.format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 const severityLabel = (severity: Issue['severity']) =>
-    severity === 'blocker' ? 'مانع Cutover' : 'هشدار';
+    severity === 'blocker' ? 'مانع انتقال نهایی' : 'هشدار';
 const severityClass = (severity: Issue['severity']) =>
     severity === 'blocker'
         ? 'bg-red-500/10 text-red-700'
@@ -89,13 +89,13 @@ const exportUrl = () => exportCutover({ query: { as_of: asOf.value } }).url;
 
 defineOptions({
     layout: {
-        breadcrumbs: [{ title: 'آمادگی Cutover' }],
+        breadcrumbs: [{ title: 'آمادگی انتقال نهایی' }],
     },
 });
 </script>
 
 <template>
-    <Head title="آمادگی Cutover" />
+    <Head title="آمادگی انتقال نهایی" />
 
     <div class="space-y-6">
         <div
@@ -103,8 +103,8 @@ defineOptions({
         >
             <Heading
                 variant="small"
-                title="آمادگی Cutover و مهاجرت داده"
-                description="این صفحه فقط می‌خواند و دقیقاً نشان می‌دهد کدام سند، شیفت یا سند حسابداری مانع انتقال داده است."
+                title="آمادگی انتقال نهایی و مهاجرت داده"
+                description="این صفحه فقط می‌خواند و دقیقاً نشان می‌دهد کدام سند، شیفت یا سند حسابداری مانع انتقال نهایی داده است."
             />
             <div class="flex flex-wrap items-end gap-2">
                 <div class="grid gap-1">
@@ -150,8 +150,8 @@ defineOptions({
                     <h1 class="text-lg font-black">
                         {{
                             report.ready
-                                ? 'داده‌ها آمادهٔ Cutover هستند'
-                                : 'Cutover تا رفع blockerها مجاز نیست'
+                                ? 'داده‌ها آمادهٔ انتقال نهایی هستند'
+                                : 'انتقال نهایی تا رفع مانع‌ها مجاز نیست'
                         }}
                     </h1>
                     <p class="mt-1 text-xs leading-6 text-muted-foreground">
@@ -291,7 +291,7 @@ defineOptions({
             >
                 <CheckCircle2 class="size-8 text-emerald-600" />
                 <p class="text-sm font-black">
-                    هیچ مشکلی برای Cutover پیدا نشد.
+                    هیچ مشکلی برای انتقال نهایی پیدا نشد.
                 </p>
                 <p class="text-xs text-muted-foreground">
                     Preflight بعد از هر تغییر داده دوباره اجرا می‌شود.
