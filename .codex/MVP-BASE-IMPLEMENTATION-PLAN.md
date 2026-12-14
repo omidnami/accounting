@@ -390,6 +390,7 @@
 | ۲۰۲۶-۱۲-۱۳ | O04–O05 | پذیرش و Drill | Playwright Chrome/Firefox برای ۱۵ مسیر، اسکریپت E2E با DB موقت، و drill کامل استقرار/Backup/Restore/Rollback | `e7a4e79` |
 | ۲۰۲۶-۱۲-۱۳ | O02 | تعمیر و آماده‌سازی Cutover | Preflight سطح‌سند با `entity_type/id/reference/resolution`، صفحهٔ Cutover Readiness و JSON export، Backfill پنج Snapshot با `legacy_current`، بستن شیفت POS، ابطال دو پرداخت، انتقال ۹.۳۵ میلیون بستانکاری به Advance، و Migration رفع باگ MySQL برای status=`reversed`؛ نتیجه: `ready=true` و Parity ۱۲/۱۲ | `89c5eef` |
 | ۲۰۲۶-۱۲-۱۴ | بدهی‌های Audit | بستن سه بدهی | Manifest کانونیکال و multi-store Account Pack، قفل و rollback واقعی Module Migration، گارد گردش بعدی و branch selector برای Opening، و گزارش Dimension-aware حساب ۱۱۰۹ با سن و خطوط انتقال | `ad39ea0` |
+| ۲۰۲۶-۱۲-۱۴ | گزارش رویدادها | فارسی‌سازی Audit Log | ترجمهٔ نام موجودیت‌ها، کدهای رویداد، شرح خودکار، کلید مقادیر و وضعیت‌های رایج در صفحه و CSV؛ برچسب‌های ناشناخته fallback امن دارند | `39516c7` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | اصلاح یافته‌های خزانه | کپی `cashflow_category` در reversal، وضعیت واقعی reconciliation بانکی، اتصال Cash Flow به حساب‌های خزانه و مجوز لایهٔ سرویس T08؛ سه تست جدید | `aec683e` |
 | ۲۰۲۶-۱۲-۰۸ | ممیزی T01–T08 | بستن بدهی‌های باقی‌مانده R1/R3/R4/R6 | فیلتر تخصیص صفر، idempotency ابطال هم‌زمان، auto-match داخل transaction ورود صورت‌حساب و پذیرش شرح خالی CSV؛ چهار تست جدید | `eb9ab9d` |
 
@@ -409,11 +410,11 @@
 # وضعیت پایهٔ فعلی
 
 - شاخه: `main`
-- آخرین کامیت: `ad39ea0`
-- SQLite: ۹۹۴ تست، ۹۸۵ موفق، 9 skipped، ۷۵۷۷ assertion
+- آخرین کامیت: `39516c7`
+- SQLite: ۹۹۷ تست، ۹۸۸ موفق، 9 skipped، ۷۵۹۲ assertion
 - MariaDB Integration: ۹ تست هم‌زمانی، ۹ موفق، ۳۵ assertion
 - Pint، PHPStan، TypeScript، `npm run check` و `npm run build`: سبز
-- `composer test`: ۹۸۵/۹۸۵ موفق
+- `composer test`: ۹۸۸/۹۸۸ موفق
 - Playwright Chrome/Firefox: ۲/۲ سبز (۱۷ route)
 - Deployment drill: سبز (SQLite موقت)
 - Cutover Readiness (دادهٔ آزمایشی): `ready=true`، blockers=0، warnings=0، Parity 12/12
