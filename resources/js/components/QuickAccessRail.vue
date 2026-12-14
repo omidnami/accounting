@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
+import { LogOut } from '@lucide/vue';
+import { computed } from 'vue';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useQuickActions } from '@/composables/useQuickActions';
+import { useInitials } from '@/composables/useInitials';
+import { logout } from '@/routes';
+import { edit as editProfile } from '@/routes/profile';
 
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const { getInitials } = useInitials();
 const quickActions = useQuickActions();
 </script>
 
@@ -42,5 +51,44 @@ const quickActions = useQuickActions();
                 </span>
             </Link>
         </nav>
+
+        <div class="mt-auto border-t border-border/60 px-2 pt-3 pb-1">
+            <Link
+                :href="editProfile()"
+                class="mx-auto flex w-fit rounded-full ring-offset-2 ring-offset-background transition-shadow hover:ring-2 hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                title="پروفایل من"
+                aria-label="پروفایل من"
+            >
+                <Avatar class="size-9 overflow-hidden rounded-full">
+                    <AvatarImage
+                        v-if="user.avatar"
+                        :src="user.avatar"
+                        :alt="user.name"
+                    />
+                    <AvatarFallback
+                        class="rounded-full bg-primary/10 text-[11px] font-black text-primary"
+                    >
+                        {{ getInitials(user.name) }}
+                    </AvatarFallback>
+                </Avatar>
+            </Link>
+            <p
+                class="mt-2 truncate text-center text-[9px] leading-4 font-semibold text-muted-foreground"
+                :title="user.name"
+            >
+                {{ user.name }}
+            </p>
+            <Link
+                :href="logout.url()"
+                method="post"
+                as="button"
+                class="mx-auto mt-1 flex w-fit items-center gap-1 rounded-lg px-2 py-1 text-[9px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                title="خروج از حساب"
+                @click="router.flushAll()"
+            >
+                <LogOut class="size-3" />
+                خروج
+            </Link>
+        </div>
     </aside>
 </template>

@@ -39,6 +39,8 @@ const mainNavItems = useMainNavigation({ groupAccountOperations: true });
         <div class="hidden sm:block">
             <BranchSwitcher />
         </div>
-        <AccountMenu />
+        <div class="lg:hidden">
+            <AccountMenu />
+        </div>
     </header>
 </template>
