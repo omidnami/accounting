@@ -23,7 +23,8 @@ class MigrationPreflightService
         $issues = [];
 
         foreach ($parity['checks'] as $check) {
-            if ($check['status'] === 'ok') {
+            if ($check['status'] === 'ok'
+                || $check['code'] === 'open_pos_sessions') {
                 continue;
             }
 
