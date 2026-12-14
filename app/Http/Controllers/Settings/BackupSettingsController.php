@@ -7,6 +7,7 @@ use App\Models\BackupRun;
 use App\Models\Store;
 use App\Services\Audit\AuditLogService;
 use App\Services\Backup\BackupService;
+use App\Services\Backup\EncryptedArchiveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -113,10 +114,20 @@ class BackupSettingsController extends Controller
 
         abort_if($path === null, 404);
 
-        return response()->download($path, basename($path), [
+        try {
+            $prepared = app(EncryptedArchiveService::class)->prepareForDownload($path);
+        } catch (Throwable $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        $response = response()->download($prepared['path'], basename($path), [
             'Content-Type' => 'application/octet-stream',
             'Cache-Control' => 'private, no-store',
         ]);
+
+        return $prepared['temporary']
+            ? $response->deleteFileAfterSend(true)
+            : $response;
     }
 
     public function restore(Request $request, BackupService $backups): RedirectResponse
@@ -153,7 +164,28 @@ class BackupSettingsController extends Controller
             ]);
         }
 
-        return $this->performRestore($request, $backups, $file->getRealPath());
+        $path = $file->getRealPath();
+        $archive = app(EncryptedArchiveService::class);
+
+        if (! $archive->isSelfContained($path)) {
+            $local = $this->existingBackupPath($file->getClientOriginalName());
+
+            if ($local === null || ! is_file($local.'.meta.json')) {
+                throw ValidationException::withMessages([
+                    'backup_file' => 'این فایل با فرمت قدیمی است و فایل meta همراه آن نیست. فایل را دوباره از لیست پشتیبان‌ها دانلود کنید.',
+                ]);
+            }
+
+            copy($local.'.meta.json', $path.'.meta.json');
+
+            try {
+                return $this->performRestore($request, $backups, $path);
+            } finally {
+                @unlink($path.'.meta.json');
+            }
+        }
+
+        return $this->performRestore($request, $backups, $path);
     }
 
     private function performRestore(

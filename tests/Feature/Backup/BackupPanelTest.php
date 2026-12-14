@@ -111,7 +111,12 @@ it('downloads existing backups only for managers', function () {
     $directory = sys_get_temp_dir().'/accounting-backup-download-'.bin2hex(random_bytes(6));
     File::ensureDirectoryExists($directory);
     $file = 'backup-20261214-120000-abc12345.bak.enc';
-    file_put_contents($directory.'/'.$file, 'encrypted-content');
+    $meta = ['version' => 1, 'algorithm' => 'aes-256-cbc-pbkdf2', 'hmac' => str_repeat('a', 64)];
+    file_put_contents($directory.'/'.$file, 'legacy-encrypted-content');
+    file_put_contents(
+        $directory.'/'.$file.'.meta.json',
+        json_encode($meta, JSON_THROW_ON_ERROR),
+    );
     config(['backup.path' => $directory]);
 
     $this->actingAs($context['manager'])
@@ -168,7 +173,11 @@ it('restores an uploaded backup file after explicit confirmation', function () {
         ->post(route('backup-settings.restore-upload'), [
             'backup_file' => UploadedFile::fake()->createWithContent(
                 'customer-backup.bak.enc',
-                'encrypted-content',
+                "ACCOUNTING-BACKUP-V1\n".json_encode([
+                    'version' => 1,
+                    'algorithm' => 'aes-256-cbc-pbkdf2',
+                    'hmac' => str_repeat('a', 64),
+                ], JSON_THROW_ON_ERROR)."\nencrypted-content",
             ),
             'confirm' => true,
         ])

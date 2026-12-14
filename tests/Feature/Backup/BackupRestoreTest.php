@@ -43,6 +43,8 @@ it('creates an encrypted backup and restores both database and files', function 
     ]);
 
     $backup = app(BackupService::class)->create();
+    $downloadCopy = $directory.'/downloaded-copy.bak.enc';
+    copy($backup, $downloadCopy);
 
     expect(is_file($backup))->toBeTrue()
         ->and(is_file($backup.'.meta.json'))->toBeTrue()
@@ -55,7 +57,7 @@ it('creates an encrypted backup and restores both database and files', function 
     DB::connection('backup_test')->table('stores')->where('code', 'BACKUP-STORE')->update(['name' => 'Changed store']);
     File::put($files.'/sample.txt', 'changed-file');
 
-    app(BackupService::class)->restore($backup, database: true, files: true);
+    app(BackupService::class)->restore($downloadCopy, database: true, files: true);
 
     expect(DB::connection('backup_test')->table('stores')->where('code', 'BACKUP-STORE')->value('name'))
         ->toBe('Original store')
@@ -79,6 +81,33 @@ it('refuses to decrypt a tampered backup', function () {
     expect(fn () => app(EncryptedArchiveService::class)
         ->decrypt($encrypted, $directory.'/decrypted.txt', 'correct-passphrase'))
         ->toThrow(RuntimeException::class, 'integrity check failed');
+
+    File::deleteDirectory($directory);
+});
+
+it('decrypts legacy sidecar backups and converts them for a single-file download', function () {
+    $directory = sys_get_temp_dir().'/accounting-backup-legacy-'.bin2hex(random_bytes(6));
+    File::ensureDirectoryExists($directory);
+    $source = $directory.'/payload.txt';
+    $encrypted = $directory.'/new-format.bak.enc';
+    $legacy = $directory.'/legacy.bak.enc';
+    file_put_contents($source, 'legacy-backup-content');
+    $archive = app(EncryptedArchiveService::class);
+    $archive->encrypt($source, $encrypted, 'legacy-passphrase');
+    $raw = (string) file_get_contents($encrypted);
+    $parts = explode("\n", $raw, 3);
+    file_put_contents($legacy, $parts[2]);
+    copy($encrypted.'.meta.json', $legacy.'.meta.json');
+    $decrypted = $directory.'/decrypted.txt';
+    $archive->decrypt($legacy, $decrypted, 'legacy-passphrase');
+    $prepared = $archive->prepareForDownload($legacy);
+    $fromPrepared = $directory.'/prepared.txt';
+    $archive->decrypt($prepared['path'], $fromPrepared, 'legacy-passphrase');
+
+    expect(File::get($decrypted))->toBe('legacy-backup-content')
+        ->and(File::get($fromPrepared))->toBe('legacy-backup-content')
+        ->and(File::get($prepared['path']))->toStartWith("ACCOUNTING-BACKUP-V1\n")
+        ->and($prepared['temporary'])->toBeTrue();
 
     File::deleteDirectory($directory);
 });
