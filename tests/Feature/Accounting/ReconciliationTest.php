@@ -173,7 +173,8 @@ it('renders the cutover readiness page for managers and exports JSON', function 
     $this->actingAs($context['manager'])
         ->get(route('cutover-readiness.export'))
         ->assertOk()
-        ->assertHeader('content-type', 'application/json');
+        ->assertHeader('content-type', 'application/json')
+        ->assertHeader('content-disposition');
 
     $this->actingAs($accountant)
         ->get(route('cutover-readiness.index'))

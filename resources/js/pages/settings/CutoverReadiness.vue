@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import {
     CheckCircle2,
     Download,
@@ -119,9 +119,14 @@ defineOptions({
                     <RefreshCw class="size-4" /> بررسی دوباره
                 </Button>
                 <Button as-child variant="outline" class="h-10 rounded-xl">
-                    <Link :href="exportUrl()">
-                        <Download class="size-4" /> خروجی JSON
-                    </Link>
+                    <a
+                        :href="exportUrl()"
+                        target="_blank"
+                        rel="noopener"
+                        download
+                    >
+                        <Download class="size-4" /> دانلود JSON
+                    </a>
                 </Button>
             </div>
         </div>
