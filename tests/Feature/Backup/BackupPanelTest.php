@@ -7,6 +7,8 @@ use App\Models\User;
 use App\Services\Backup\BackupService;
 use Database\Seeders\AccountingSetupSeeder;
 use Database\Seeders\AccountSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia as Assert;
 use Mockery\MockInterface;
 
@@ -102,4 +104,74 @@ it('returns a Persian error when the backup passphrase is not configured', funct
         ->where('status', 'failed')
         ->where('error_message', 'like', '%BACKUP_PASSPHRASE%')
         ->exists())->toBeTrue();
+});
+
+it('downloads existing backups only for managers', function () {
+    $context = backupPanelContext();
+    $directory = sys_get_temp_dir().'/accounting-backup-download-'.bin2hex(random_bytes(6));
+    File::ensureDirectoryExists($directory);
+    $file = 'backup-20261214-120000-abc12345.bak.enc';
+    file_put_contents($directory.'/'.$file, 'encrypted-content');
+    config(['backup.path' => $directory]);
+
+    $this->actingAs($context['manager'])
+        ->get(route('backup-settings.download', ['file' => $file]))
+        ->assertOk()
+        ->assertDownload($file);
+
+    $accountant = User::factory()->create();
+    $accountant->forceFill(['role' => UserRole::Accountant])->save();
+    $this->actingAs($accountant)
+        ->get(route('backup-settings.download', ['file' => $file]))
+        ->assertForbidden();
+
+    $this->actingAs($context['manager'])
+        ->get(route('backup-settings.download', ['file' => '../secret.bak.enc']))
+        ->assertNotFound();
+
+    File::deleteDirectory($directory);
+});
+
+it('restores an existing backup from the panel and logs the user out', function () {
+    $context = backupPanelContext();
+    $directory = sys_get_temp_dir().'/accounting-backup-restore-'.bin2hex(random_bytes(6));
+    File::ensureDirectoryExists($directory);
+    $file = 'backup-20261214-120000-def67890.bak.enc';
+    file_put_contents($directory.'/'.$file, 'encrypted-content');
+    config(['backup.path' => $directory]);
+    $this->mock(BackupService::class, function (MockInterface $mock): void {
+        $mock->shouldReceive('restore')
+            ->once()
+            ->andReturnNull();
+    });
+
+    $this->actingAs($context['manager'])
+        ->post(route('backup-settings.restore'), [
+            'file_name' => $file,
+            'confirm' => true,
+        ])
+        ->assertRedirect(route('login'))
+        ->assertSessionHas('status');
+
+    File::deleteDirectory($directory);
+});
+
+it('restores an uploaded backup file after explicit confirmation', function () {
+    $context = backupPanelContext();
+    $this->mock(BackupService::class, function (MockInterface $mock): void {
+        $mock->shouldReceive('restore')
+            ->once()
+            ->andReturnNull();
+    });
+
+    $this->actingAs($context['manager'])
+        ->post(route('backup-settings.restore-upload'), [
+            'backup_file' => UploadedFile::fake()->createWithContent(
+                'customer-backup.bak.enc',
+                'encrypted-content',
+            ),
+            'confirm' => true,
+        ])
+        ->assertRedirect(route('login'))
+        ->assertSessionHas('status');
 });

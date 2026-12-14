@@ -5,12 +5,17 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Models\BackupRun;
 use App\Models\Store;
+use App\Services\Audit\AuditLogService;
 use App\Services\Backup\BackupService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class BackupSettingsController extends Controller
@@ -77,7 +82,7 @@ class BackupSettingsController extends Controller
                 'latest_failure_message' => $latestFailure?->error_message,
                 'retention_days' => (int) config('backup.retention_days', 30),
                 'schedule' => 'روزانه ۰۲:۰۰',
-                'restore_command' => 'php artisan backup:restore <file> --database --files',
+                'passphrase_configured' => trim((string) config('backup.passphrase')) !== '',
             ],
         ]);
     }
@@ -99,6 +104,134 @@ class BackupSettingsController extends Controller
         ]);
 
         return to_route('backup-settings.index');
+    }
+
+    public function download(Request $request, string $file): BinaryFileResponse
+    {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $path = $this->existingBackupPath($file);
+
+        abort_if($path === null, 404);
+
+        return response()->download($path, basename($path), [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function restore(Request $request, BackupService $backups): RedirectResponse
+    {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $validated = $request->validate([
+            'file_name' => ['required', 'string', 'max:255'],
+            'confirm' => ['accepted'],
+        ]);
+        $path = $this->existingBackupPath((string) $validated['file_name']);
+
+        if ($path === null) {
+            throw ValidationException::withMessages([
+                'restore' => 'فایل پشتیبان انتخاب‌شده پیدا نشد.',
+            ]);
+        }
+
+        return $this->performRestore($request, $backups, $path);
+    }
+
+    public function restoreUpload(Request $request, BackupService $backups): RedirectResponse
+    {
+        abort_unless($request->user()?->canManageStoreSettings(), 403);
+        $validated = $request->validate([
+            'backup_file' => ['required', 'file', 'max:1048576'],
+            'confirm' => ['accepted'],
+        ]);
+        /** @var UploadedFile $file */
+        $file = $validated['backup_file'];
+
+        if (! str_ends_with(strtolower($file->getClientOriginalName()), '.bak.enc')) {
+            throw ValidationException::withMessages([
+                'backup_file' => 'فایل بازگردانی باید از نوع .bak.enc باشد.',
+            ]);
+        }
+
+        return $this->performRestore($request, $backups, $file->getRealPath());
+    }
+
+    private function performRestore(
+        Request $request,
+        BackupService $backups,
+        string $path,
+    ): RedirectResponse {
+        $lockPath = storage_path('framework/cache/backup-restore.lock');
+        File::ensureDirectoryExists(dirname($lockPath));
+        $lock = fopen($lockPath, 'c');
+
+        if ($lock === false || ! flock($lock, LOCK_EX | LOCK_NB)) {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+
+            throw ValidationException::withMessages([
+                'restore' => 'یک عملیات بازگردانی دیگر در حال اجراست.',
+            ]);
+        }
+
+        set_time_limit(0);
+
+        try {
+            $backups->restore($path, database: true, files: true);
+            $store = Store::query()->where('code', 'MAIN')->first();
+
+            if ($store !== null) {
+                app(AuditLogService::class)->record(
+                    'backup_restored',
+                    $store,
+                    [],
+                    ['file' => basename($path)],
+                    'بازگردانی پشتیبان '.basename($path),
+                );
+            }
+        } catch (Throwable $exception) {
+            throw ValidationException::withMessages([
+                'restore' => 'بازگردانی ناموفق بود: '.$exception->getMessage(),
+            ]);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()
+            ->route('login')
+            ->with('status', 'بازگردانی پشتیبان با موفقیت انجام شد. لطفاً دوباره وارد شوید.');
+    }
+
+    private function existingBackupPath(string $file): ?string
+    {
+        $name = basename($file);
+
+        if ($name !== $file
+            || ! str_ends_with(strtolower($name), '.bak.enc')
+            || str_contains($name, '..')) {
+            return null;
+        }
+
+        $root = realpath((string) config('backup.path'));
+        $path = rtrim((string) config('backup.path'), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$name;
+
+        if ($root === false || ! is_file($path)) {
+            return null;
+        }
+
+        $real = realpath($path);
+
+        if ($real === false || ! str_starts_with($real, $root.DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+
+        return $real;
     }
 
     private function mainStore(): Store

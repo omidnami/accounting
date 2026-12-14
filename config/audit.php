@@ -128,6 +128,7 @@ return [
         'party_snapshot_backfilled' => 'تکمیل Party Snapshot',
         'sales_snapshot_backfilled' => 'تکمیل Party Snapshot فروش',
         'account_pack_provisioned' => 'اعمال بستهٔ حساب‌ها',
+        'backup_restored' => 'بازگردانی پشتیبان',
         'branch_activated' => 'فعال‌سازی شعبه',
         'branch_deactivated' => 'غیرفعال‌سازی شعبه',
         'branch_default_changed' => 'تغییر شعبهٔ پیش‌فرض',

@@ -4,17 +4,24 @@ import { computed } from 'vue';
 import {
     CheckCircle2,
     DatabaseBackup,
+    Download,
     FileClock,
     Play,
+    RotateCcw,
+    ShieldAlert,
     ShieldCheck,
     TriangleAlert,
+    Upload,
     XCircle,
 } from '@lucide/vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
+    download as downloadBackup,
     index as backupSettings,
+    restore as restoreBackup,
+    restoreUpload as restoreBackupUpload,
     run as runBackup,
 } from '@/routes/backup-settings';
 
@@ -51,14 +58,62 @@ const props = defineProps<{
         latest_failure_message: string | null;
         retention_days: number;
         schedule: string;
-        restore_command: string;
+        passphrase_configured: boolean;
     };
 }>();
 
 const runForm = useForm({});
+const restoreForm = useForm({
+    file_name: '',
+    confirm: false,
+});
+const uploadForm = useForm<{ backup_file: File | null; confirm: boolean }>({
+    backup_file: null,
+    confirm: false,
+});
 const backupError = computed(
     () => (runForm.errors as Record<string, string | undefined>).backup,
 );
+const restoreError = computed(
+    () =>
+        (restoreForm.errors as Record<string, string | undefined>).restore ??
+        (uploadForm.errors as Record<string, string | undefined>).restore,
+);
+const uploadFileError = computed(
+    () => (uploadForm.errors as Record<string, string | undefined>).backup_file,
+);
+const downloadHref = (file: string) => downloadBackup(file).url;
+const restoreExisting = (file: string) => {
+    if (
+        !window.confirm(
+            'کل دیتابیس و فایل‌های برنامه با این پشتیبان جایگزین می‌شوند. ادامه می‌دهید؟',
+        )
+    ) {
+        return;
+    }
+
+    restoreForm.file_name = file;
+    restoreForm.confirm = true;
+    restoreForm.post(restoreBackup().url, { preserveScroll: true });
+};
+const selectUpload = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    uploadForm.backup_file = input.files?.[0] ?? null;
+};
+const submitUpload = () => {
+    if (
+        !window.confirm(
+            'کل دیتابیس و فایل‌های برنامه با فایل آپلودشده جایگزین می‌شوند. ادامه می‌دهید؟',
+        )
+    ) {
+        return;
+    }
+
+    uploadForm.post(restoreBackupUpload().url, {
+        forceFormData: true,
+        preserveScroll: true,
+    });
+};
 const dateTime = new Intl.DateTimeFormat('fa-IR', {
     year: 'numeric',
     month: 'short',
@@ -162,6 +217,21 @@ defineOptions({
         <InputError :message="backupError" />
 
         <section
+            v-if="!status.passphrase_configured"
+            class="flex items-start gap-3 rounded-2xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-900"
+        >
+            <ShieldAlert class="mt-0.5 size-5 shrink-0" />
+            <div>
+                <p class="font-black">رمزگذاری پشتیبان تنظیم نشده است</p>
+                <p class="mt-1 text-xs leading-6">
+                    برای اجرای پشتیبان‌گیری و بازگردانی، مقدار
+                    <code class="font-mono">BACKUP_PASSPHRASE</code> باید در
+                    تنظیمات محیط سرور تعیین شود.
+                </p>
+            </div>
+        </section>
+
+        <section
             v-if="status.stale"
             class="flex items-start gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-900"
         >
@@ -263,6 +333,7 @@ defineOptions({
                             <th class="px-4 py-3">اجراکننده</th>
                             <th class="px-4 py-3">فایل</th>
                             <th class="px-4 py-3">حجم</th>
+                            <th class="px-5 py-3">عملیات</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y">
@@ -307,6 +378,43 @@ defineOptions({
                             <td class="px-4 py-3 text-xs tabular-nums">
                                 {{ formatSize(run.file_size) }}
                             </td>
+                            <td class="px-5 py-3">
+                                <div
+                                    v-if="
+                                        run.status === 'succeeded' &&
+                                        run.file_name
+                                    "
+                                    class="flex flex-wrap gap-1"
+                                >
+                                    <Button
+                                        as-child
+                                        variant="ghost"
+                                        size="sm"
+                                        class="h-8 rounded-lg text-primary"
+                                    >
+                                        <a :href="downloadHref(run.file_name)">
+                                            <Download class="size-3.5" />
+                                            دانلود
+                                        </a>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        class="h-8 rounded-lg text-amber-700"
+                                        :disabled="restoreForm.processing"
+                                        @click="restoreExisting(run.file_name)"
+                                    >
+                                        <RotateCcw class="size-3.5" />
+                                        بازگردانی
+                                    </Button>
+                                </div>
+                                <span
+                                    v-else
+                                    class="text-xs text-muted-foreground"
+                                    >—</span
+                                >
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -343,21 +451,67 @@ defineOptions({
             </div>
         </section>
 
+        <section
+            class="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-5"
+        >
+            <h2
+                class="flex items-center gap-2 text-sm font-black text-amber-900"
+            >
+                <Upload class="size-4" />
+                بازگردانی از فایل دانلودشده
+            </h2>
+            <p class="mt-2 text-xs leading-6 text-muted-foreground">
+                فایل <code class="font-mono">.bak.enc</code> را انتخاب کنید. کل
+                دیتابیس و فایل‌های برنامه با این پشتیبان جایگزین می‌شوند و پس از
+                بازگردانی باید دوباره وارد شوید.
+            </p>
+            <form class="mt-4 space-y-3" @submit.prevent="submitUpload">
+                <input
+                    type="file"
+                    accept=".enc,.bak.enc"
+                    class="block w-full cursor-pointer rounded-xl border bg-background px-3 py-2 text-xs file:ml-2 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-primary"
+                    @change="selectUpload"
+                />
+                <InputError :message="uploadFileError" />
+                <label class="flex items-start gap-2 text-xs leading-6">
+                    <input
+                        v-model="uploadForm.confirm"
+                        type="checkbox"
+                        class="mt-1 size-4 rounded border"
+                    />
+                    <span>
+                        می‌دانم بازگردانی، داده‌های فعلی را با این پشتیبان
+                        جایگزین می‌کند و از این کار مطمئن هستم.
+                    </span>
+                </label>
+                <InputError :message="uploadForm.errors.confirm" />
+                <div
+                    v-if="restoreError"
+                    class="rounded-xl bg-red-500/10 p-3 text-xs text-red-700"
+                >
+                    {{ restoreError }}
+                </div>
+                <Button
+                    type="submit"
+                    class="rounded-xl bg-amber-700 text-white hover:bg-amber-800"
+                    :disabled="uploadForm.processing || !uploadForm.backup_file"
+                >
+                    <RotateCcw class="size-4" />
+                    بازگردانی از فایل آپلودشده
+                </Button>
+            </form>
+        </section>
+
         <section class="rounded-2xl border border-primary/15 bg-primary/5 p-5">
             <h2 class="flex items-center gap-2 text-sm font-black">
                 <ShieldCheck class="size-4 text-primary" />
-                بازیابی کنترل‌شده
+                نکتهٔ امنیتی
             </h2>
             <p class="mt-2 text-xs leading-6 text-muted-foreground">
-                بازیابی از پنل عمداً غیرفعال است. Restore فقط از خط فرمان و پس
-                از تأیید و تهیهٔ پشتیبان جدید انجام می‌شود.
+                بازگردانی فقط برای Manager فعال است و قبل از اجرا یک تأیید
+                دوباره می‌گیرد. برای بازگردانی مطمئن، ابتدا از وضعیت فعلی یک
+                پشتیبان جدید بگیرید.
             </p>
-            <code
-                class="mt-3 block overflow-x-auto rounded-xl border bg-background px-3 py-2 font-mono text-[10px]"
-                dir="ltr"
-            >
-                {{ status.restore_command }}
-            </code>
         </section>
     </div>
 </template>

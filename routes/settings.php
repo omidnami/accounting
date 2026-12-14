@@ -101,6 +101,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('settings/backups', [BackupSettingsController::class, 'run'])
         ->middleware('throttle:3,1')
         ->name('backup-settings.run');
+    Route::get('settings/backups/download/{file}', [BackupSettingsController::class, 'download'])
+        ->where('file', '[A-Za-z0-9._-]+')
+        ->name('backup-settings.download');
+    Route::post('settings/backups/restore', [BackupSettingsController::class, 'restore'])
+        ->middleware('throttle:3,1')
+        ->name('backup-settings.restore');
+    Route::post('settings/backups/restore-upload', [BackupSettingsController::class, 'restoreUpload'])
+        ->middleware('throttle:3,1')
+        ->name('backup-settings.restore-upload');
 
     Route::get('settings/print', [PrintSettingsController::class, 'edit'])
         ->name('print-settings.edit');
