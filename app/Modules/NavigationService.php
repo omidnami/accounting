@@ -121,25 +121,30 @@ class NavigationService
     private function tree(array $items): array
     {
         $byId = collect($items)->keyBy('id');
+        $build = function (?int $parentId) use (&$build, $byId): array {
+            return $byId
+                ->filter(function (array $item) use ($parentId): bool {
+                    if ($parentId === null) {
+                        return $item['parent_id'] === null;
+                    }
 
-        return collect($items)
-            ->sortBy([
-                ['sort_order', 'asc'],
-                ['code', 'asc'],
-            ])
-            ->filter(fn (array $item): bool => $item['parent_id'] === null
-                || $byId->has((int) $item['parent_id']))
-            ->map(function (array $item) use ($items): array {
-                $item['children'] = collect($items)
-                    ->where('parent_id', $item['id'])
-                    ->sortBy('sort_order')
-                    ->values()
-                    ->all();
+                    return $item['parent_id'] !== null
+                        && (int) $item['parent_id'] === $parentId;
+                })
+                ->sortBy([
+                    ['sort_order', 'asc'],
+                    ['code', 'asc'],
+                ])
+                ->map(function (array $item) use (&$build): array {
+                    $item['children'] = $build((int) $item['id']);
 
-                return $item;
-            })
-            ->filter(fn (array $item): bool => $item['href'] !== null || $item['children'] !== [])
-            ->values()
-            ->all();
+                    return $item;
+                })
+                ->filter(fn (array $item): bool => $item['href'] !== null || $item['children'] !== [])
+                ->values()
+                ->all();
+        };
+
+        return $build(null);
     }
 }

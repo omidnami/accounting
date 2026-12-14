@@ -225,6 +225,21 @@ it('tracks navigation versions and bumps module state on lifecycle changes', fun
     expect($after['module_state_version'])->toBeGreaterThan($before['module_state_version']);
 });
 
+it('nests child menu items under their parent and never renders them at the sidebar root', function () {
+    syncNavigationCatalog();
+    $store = navigationStore();
+    $manager = navigationUser(UserRole::Manager);
+    $sidebar = collect(app(NavigationService::class)->forUser($store, $manager)['sidebar']);
+    $inventory = $sidebar->firstWhere('code', 'core.inventory');
+
+    expect($sidebar->pluck('code')->all())
+        ->not->toContain('core.inventory.products')
+        ->not->toContain('core.inventory.warehouses')
+        ->and($sidebar->pluck('id')->duplicates()->isEmpty())->toBeTrue()
+        ->and(collect($inventory['children'] ?? [])->pluck('code')->all())
+        ->toContain('core.inventory.products', 'core.inventory.warehouses', 'core.inventory.transfers');
+});
+
 it('serves the core menu from the database with role visibility', function () {
     syncNavigationCatalog();
     $store = navigationStore();
